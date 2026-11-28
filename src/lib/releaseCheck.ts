@@ -38,6 +38,25 @@ function resolveProvider(input: string | URL): { provider: (typeof providers)[nu
   return { provider, reference };
 }
 
+export async function fetchReleaseNotesForVersion(
+  source: TrackedSource,
+  version: string | undefined,
+  dependencies: Pick<ReleaseCheckDependencies, "fetchReleaseMetadata">,
+): Promise<string | undefined> {
+  if (!version?.trim()) return undefined;
+  const { provider, reference } = resolveProvider(source.url);
+  const apiUrls = provider.releaseByTagApiUrls
+    ? provider.releaseByTagApiUrls(reference, version)
+    : provider.releaseApiUrls(reference);
+  try {
+    const payload = await dependencies.fetchReleaseMetadata(apiUrls);
+    const release = provider.normalize(payload) as Release;
+    return release.body ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function checkSourceFlow(
   source: TrackedSource,
   platform: Platform | null,

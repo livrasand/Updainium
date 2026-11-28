@@ -10,6 +10,8 @@ export type TrackedSource = {
   version: string;
   releaseDate?: string;
   releaseNotes?: string;
+  installedReleaseNotes?: string;
+  installedReleaseNotesVersion?: string;
   assetName: string;
   assetUrl: string;
   checkedAt: string;
@@ -130,6 +132,8 @@ export function isValidTrackedSource(value: unknown): value is TrackedSource {
     typeof source.version === "string" &&
     (source.releaseDate === undefined || typeof source.releaseDate === "string") &&
     (source.releaseNotes === undefined || typeof source.releaseNotes === "string") &&
+    (source.installedReleaseNotes === undefined || typeof source.installedReleaseNotes === "string") &&
+    (source.installedReleaseNotesVersion === undefined || typeof source.installedReleaseNotesVersion === "string") &&
     typeof source.assetName === "string" &&
     typeof source.assetUrl === "string" &&
     typeof source.checkedAt === "string" &&

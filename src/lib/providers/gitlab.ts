@@ -23,5 +23,11 @@ export const gitlabProvider: Provider = {
       `${origin}/api/v4/projects/${encodeURIComponent(reference.repositoryPath)}/releases/permalink/latest`,
     ];
   },
+  releaseByTagApiUrls(reference, tag) {
+    const origin = new URL(reference.url).origin;
+    return [
+      `${origin}/api/v4/projects/${encodeURIComponent(reference.repositoryPath)}/releases/${encodeURIComponent(tag)}`,
+    ];
+  },
   normalize: normalizeRelease,
 };

@@ -10,10 +10,33 @@
   import { getSetting, getSettings, loadSettings, setSetting, updateSettings, type Settings } from "#lib/settings.svelte";
   import { normalizeUpdateCheckInterval, updateCheckIntervals, type UpdateCheckInterval } from "#lib/updateSchedule";
   import { showSnackbar } from "#lib/snackbar.svelte";
+  import { clearReleaseNotesTranslationCache, preloadTranslationModel } from "#lib/releaseNotes";
 
   let backgroundEnabled = $state(false);
   let startOnLogin = $state(false);
   let updateCheckInterval = $state<UpdateCheckInterval>("disabled");
+  let releaseNotesTranslationEnabled = $state(false);
+  let releaseNotesTranslationLanguage = $state("en");
+  let translationCacheStatus = $state("");
+
+  function clearTranslationCache(): void {
+    const removed = clearReleaseNotesTranslationCache();
+    translationCacheStatus = removed === 1 ? "Cleared 1 saved translation." : `Cleared ${removed} saved translations.`;
+  }
+  let releaseNotesTranslationConfirmOpen = $state(false);
+  let releaseNotesTranslationPending = $state(false);
+  let releaseNotesTranslationDownloadProgress = $state<string | null>(null);
+  let releaseNotesTranslationDownloadPct = $state(0);
+  let releaseNotesTranslationDialog = $state<HTMLDialogElement>();
+
+  $effect(() => {
+    if (!releaseNotesTranslationDialog) return;
+    if (releaseNotesTranslationConfirmOpen && !releaseNotesTranslationDialog.open) {
+      releaseNotesTranslationDialog.showModal();
+    } else if (!releaseNotesTranslationConfirmOpen && releaseNotesTranslationDialog.open) {
+      releaseNotesTranslationDialog.close();
+    }
+  });
   const updateCheckLabels: Record<UpdateCheckInterval, string> = {
     disabled: "Off",
     hourly: "Hourly",
@@ -404,6 +427,8 @@
     await loadSettings();
     backgroundEnabled = getSettings().backgroundEnabled;
     updateCheckInterval = normalizeUpdateCheckInterval(getSetting("plugins.updateChecks.interval"));
+    releaseNotesTranslationEnabled = getSetting("plugins.releaseNotes.enabled") === true;
+    releaseNotesTranslationLanguage = (getSetting("plugins.releaseNotes.language") as string) || "en";
     try {
       startOnLogin = await isEnabled();
     } catch (cause) {
@@ -428,6 +453,60 @@
       if (enabled) await enable();
       else await disable();
       startOnLogin = enabled;
+    } catch (cause) {
+      showSnackbar(messageOf(cause), 6000, "error");
+    }
+  }
+
+  async function requestReleaseNotesTranslationEnabled(enabled: boolean): Promise<void> {
+    if (!enabled) {
+      void setReleaseNotesTranslationEnabled(false);
+      return;
+    }
+    releaseNotesTranslationConfirmOpen = true;
+  }
+
+  async function setReleaseNotesTranslationEnabled(enabled: boolean): Promise<void> {
+    try {
+      await setSetting("plugins.releaseNotes.enabled", enabled);
+      releaseNotesTranslationEnabled = enabled;
+    } catch (cause) {
+      showSnackbar(messageOf(cause), 6000, "error");
+    }
+  }
+
+  async function confirmReleaseNotesTranslation(): Promise<void> {
+    releaseNotesTranslationPending = true;
+    releaseNotesTranslationDownloadProgress = "Downloading translation model…";
+    releaseNotesTranslationDownloadPct = 0;
+    try {
+      await preloadTranslationModel("en", releaseNotesTranslationLanguage, (status) => {
+        releaseNotesTranslationDownloadProgress = status;
+        // Parse percentage if present
+        const match = status.match(/(\d+)%/);
+        if (match) releaseNotesTranslationDownloadPct = Number(match[1]);
+      });
+      await setReleaseNotesTranslationEnabled(true);
+      releaseNotesTranslationConfirmOpen = false;
+      releaseNotesTranslationDownloadProgress = null;
+      releaseNotesTranslationDownloadPct = 0;
+      showSnackbar("Local translation enabled.", 4000, "info");
+    } catch (cause) {
+      releaseNotesTranslationDownloadProgress = `Failed: ${cause instanceof Error ? cause.message : String(cause)}`;
+      showSnackbar(`Model download failed: ${cause instanceof Error ? cause.message : String(cause)}`, 6000, "error");
+    } finally {
+      releaseNotesTranslationPending = false;
+    }
+  }
+
+  function cancelReleaseNotesTranslation(): void {
+    releaseNotesTranslationConfirmOpen = false;
+  }
+
+  async function setReleaseNotesTranslationLanguage(language: string): Promise<void> {
+    try {
+      await setSetting("plugins.releaseNotes.language", language);
+      releaseNotesTranslationLanguage = language;
     } catch (cause) {
       showSnackbar(messageOf(cause), 6000, "error");
     }
@@ -526,13 +605,104 @@
               {#each updateCheckIntervals as interval, index (interval)}
                 <span
                   class:active={interval === updateCheckInterval}
-                  
-                  
+
+
                   style="left: calc(16px + (100% - 32px) * {index / (updateCheckIntervals.length - 1)});"
                 >{updateCheckLabels[interval]}</span>
               {/each}
             </div>
           </div>
+        </div>
+      </section>
+      <section class="settings-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="release-notes-translation-heading" style="margin-top: 24px;">
+        <h2 id="release-notes-translation-heading">Release notes translation</h2>
+        <div class="group-body">
+          <label class="setting-row">
+            <span class="setting-copy">
+              <strong>Translate release notes locally</strong>
+              <span>Translate release notes on this device. No release content is sent to external services.</span>
+            </span>
+            <span class="material-switch">
+              <input
+                type="checkbox"
+                checked={releaseNotesTranslationEnabled}
+                disabled={!ready || busy}
+                onchange={(event) => {
+                  const checked = event.currentTarget.checked;
+                  event.currentTarget.checked = releaseNotesTranslationEnabled;
+                  if (checked) run(() => requestReleaseNotesTranslationEnabled(true));
+                  else run(() => requestReleaseNotesTranslationEnabled(false));
+                }}
+              />
+              <span class="switch-track"></span>
+            </span>
+          </label>
+          <label class="field">Preferred language
+            <select
+              bind:value={releaseNotesTranslationLanguage}
+              disabled={!ready || busy || !releaseNotesTranslationEnabled}
+              onchange={() => run(() => setReleaseNotesTranslationLanguage(releaseNotesTranslationLanguage))}
+            >
+              <option value="sq">Shqip (Albanian)</option>
+              <option value="ar">العربية (Arabic)</option>
+              <option value="az">Azərbaycan (Azerbaijani)</option>
+              <option value="bn">বাংলা (Bengali)</option>
+              <option value="eu">Euskara (Basque)</option>
+              <option value="bs">Bosanski (Bosnian)</option>
+              <option value="bg">Български (Bulgarian)</option>
+              <option value="ca">Català (Catalan)</option>
+              <option value="zh-CN">简体中文 (Chinese Simplified)</option>
+              <option value="zh-TW">繁體中文 (Chinese Traditional)</option>
+              <option value="hr">Hrvatski (Croatian)</option>
+              <option value="cs">Čeština (Czech)</option>
+              <option value="da">Dansk (Danish)</option>
+              <option value="nl">Nederlands (Dutch)</option>
+              <option value="en">English</option>
+              <option value="et">Eesti (Estonian)</option>
+              <option value="fi">Suomi (Finnish)</option>
+              <option value="fr">Français (French)</option>
+              <option value="gl">Galego (Galician)</option>
+              <option value="de">Deutsch (German)</option>
+              <option value="el">Ελληνικά (Greek)</option>
+              <option value="gu">ગુજરાતી (Gujarati)</option>
+              <option value="he">עברית (Hebrew)</option>
+              <option value="hi">हिन्दी (Hindi)</option>
+              <option value="hu">Magyar (Hungarian)</option>
+              <option value="is">Íslenska (Icelandic)</option>
+              <option value="id">Bahasa Indonesia (Indonesian)</option>
+              <option value="it">Italiano (Italian)</option>
+              <option value="ja">日本語 (Japanese)</option>
+              <option value="kn">ಕನ್ನಡ (Kannada)</option>
+              <option value="ko">한국어 (Korean)</option>
+              <option value="lv">Latviešu (Latvian)</option>
+              <option value="lt">Lietuvių (Lithuanian)</option>
+              <option value="ms">Bahasa Melayu (Malay)</option>
+              <option value="ml">മലയാളം (Malayalam)</option>
+              <option value="nb">Norsk bokmål (Norwegian Bokmål)</option>
+              <option value="fa">فارسی (Persian)</option>
+              <option value="pl">Polski (Polish)</option>
+              <option value="pt">Português (Portuguese)</option>
+              <option value="ro">Română (Romanian)</option>
+              <option value="ru">Русский (Russian)</option>
+              <option value="sr">Српски (Serbian)</option>
+              <option value="sk">Slovenčina (Slovak)</option>
+              <option value="sl">Slovenščina (Slovenian)</option>
+              <option value="es">Español (Spanish)</option>
+              <option value="sv">Svenska (Swedish)</option>
+              <option value="ta">தமிழ் (Tamil)</option>
+              <option value="te">తెలుగు (Telugu)</option>
+              <option value="th">ไทย (Thai)</option>
+              <option value="tr">Türkçe (Turkish)</option>
+              <option value="uk">Українська (Ukrainian)</option>
+              <option value="vi">Tiếng Việt (Vietnamese)</option>
+            </select>
+          </label>
+          <div class="actions">
+            <button class="secondary" type="button" disabled={busy} onclick={clearTranslationCache}>Clear translation cache</button>
+          </div>
+          {#if translationCacheStatus}
+            <p style="margin: 0 26px 18px; font-size: 13px;">{translationCacheStatus}</p>
+          {/if}
         </div>
       </section>
       <section class="settings-group backup-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="backup-heading">
@@ -697,6 +867,27 @@
     <div class="actions"><button class="secondary" disabled={cancellingGithub} onclick={cancelGithub}>{cancellingGithub ? "Cancelling…" : "Cancel"}</button></div>
   </div>
 </dialog>
+{#if releaseNotesTranslationConfirmOpen}
+  <dialog bind:this={releaseNotesTranslationDialog} class="release-notes-translation-dialog" aria-labelledby="rnt-dialog-title" oncancel={(event) => { event.preventDefault(); cancelReleaseNotesTranslation(); }}>
+    <h2 id="rnt-dialog-title">Enable local translation?</h2>
+    <div class="group-body">
+      <p>Local translation may require significant memory and storage. A comfortable setup is at least 4 GB of RAM (8 GB recommended) and roughly 60–140 MB per language model. Models are downloaded on demand when you first translate.</p>
+      <p>If local translation is unavailable or fails, Updainium keeps showing the original release notes.</p>
+      {#if releaseNotesTranslationDownloadProgress}
+        <p class="release-notes-translation-legend">{releaseNotesTranslationDownloadProgress}</p>
+        <div class="progress-track" aria-hidden="true">
+          <span style="width: {releaseNotesTranslationDownloadPct}%"></span>
+        </div>
+      {/if}
+      <div class="actions">
+        <button class="secondary" type="button" disabled={releaseNotesTranslationPending} onclick={cancelReleaseNotesTranslation}>Cancel</button>
+        <button type="button" disabled={releaseNotesTranslationPending} onclick={confirmReleaseNotesTranslation}>
+          {releaseNotesTranslationPending ? "Downloading…" : "Download and enable"}
+        </button>
+      </div>
+    </div>
+  </dialog>
+{/if}
 
 <style>
   :global(*) { box-sizing: border-box; }
@@ -706,7 +897,8 @@
   .github-progress { width: min(440px, calc(100vw - 40px)); padding: 0; border: 1px solid var(--border); border-radius: 24px; color: var(--text); background: var(--surface-raised); box-shadow: 0 16px 64px #0004; }
   .github-progress::backdrop { background: #0006; }
   .progress-track { height: 4px; overflow: hidden; border-radius: 4px; background: var(--surface-muted); margin-top: 12px; }
-  .progress-track span { display: block; width: 40%; height: 100%; background: var(--accent); animation: github-progress 1.2s ease-in-out infinite alternate; }
+  .progress-track span { display: block; height: 100%; background: var(--accent); animation: github-progress 1.2s ease-in-out infinite alternate; }
+  .progress-track span[style] { animation: none; transition: width 0.2s ease; }
   @keyframes github-progress { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
   @media (prefers-reduced-motion: reduce) { .progress-track span { animation: none; width: 100%; } }
   .backup-group { margin-top: 24px; }
@@ -719,7 +911,11 @@
   button:disabled { opacity: .5; cursor: default; }
   button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
   .field { display: grid; gap: 8px; margin: 16px 0; font-weight: 500; }
-  .field input, .field select { width: 100%; min-width: 0; padding: 12px; border: 1px solid var(--border); border-radius: 12px; color: var(--text); background: var(--surface-raised); font: inherit; }
+  .field input, .field select { width: 100%; min-width: 0; padding: 12px 16px; border: 1px solid var(--border); border-radius: 12px; color: var(--text); background: var(--surface-raised); font: inherit; transition: border-color .16s ease, box-shadow .16s ease; }
+  .field select { appearance: none; -webkit-appearance: none; -moz-appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='%2356515d' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; background-size: 20px; padding-right: 40px; cursor: pointer; }
+  .field select:hover:not(:disabled) { border-color: var(--accent); }
+  .field select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent); }
+  .field select:disabled { opacity: .5; cursor: default; }
   .check-field { display: flex; align-items: center; gap: 10px; margin: 20px 0 0; }
   .check-field input { accent-color: var(--accent); }
   .account-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; }
@@ -738,6 +934,13 @@
   .page-heading p { margin: 9px 0 0; color: var(--muted); font-size: 14px; }
   .settings-group { max-width: 760px; overflow: hidden; border: 1px solid transparent; border-radius: 24px; background: var(--surface); }
   .settings-group { transition: opacity .2s ease; }
+  .release-notes-translation-legend { margin: 12px 0 0; padding: 0; color: var(--muted, #56515d); font-size: 13px; line-height: 1.5; }
+  .settings-group .field { margin-top: 12px; }
+  .release-notes-translation-dialog { width: min(480px, calc(100vw - 40px)); padding: 0; border: 1px solid var(--border); border-radius: 24px; color: var(--text); background: var(--surface-raised); box-shadow: 0 16px 64px #0004; }
+  .release-notes-translation-dialog::backdrop { background: #0006; }
+  .release-notes-translation-dialog h2 { margin: 0; padding: 22px 26px 12px; color: var(--text); font-size: 20px; font-weight: 500; }
+  .release-notes-translation-dialog .group-body { padding: 0 26px 24px; }
+  .release-notes-translation-dialog .group-body p { color: var(--muted); line-height: 1.55; margin: 0 0 12px; }
   .settings-group.review-dimmed { opacity: .3; }
   .review-panel { border-color: var(--accent); box-shadow: 0 4px 24px color-mix(in srgb, var(--accent) 12%, transparent); scroll-margin-top: 24px; }
   @media (prefers-reduced-motion: reduce) {
@@ -762,8 +965,8 @@
   .interval-input:disabled { cursor: default; opacity: .5; }
   .interval-stops { position: relative; height: 40px; font-size: 12px; color: var(--muted); }
   .interval-stops span { position: absolute; top: 8px; transform: translateX(-50%); white-space: nowrap; width: 64px; text-align: center; letter-spacing: 0.3px; font-weight: 500; }
-  
-  
+
+
   .interval-stops .active { color: var(--accent); font-weight: 600; }
   .setting-copy { display: grid; gap: 6px; }
   .setting-copy strong { color: var(--text); font-size: 15px; font-weight: 500; }

@@ -16,5 +16,8 @@ export const githubProvider: Provider = {
   releaseApiUrls(reference) {
     return [`https://api.github.com/repos/${reference.repositoryPath}/releases/latest`];
   },
+  releaseByTagApiUrls(reference, tag) {
+    return [`https://api.github.com/repos/${reference.repositoryPath}/releases/tags/${encodeURIComponent(tag)}`];
+  },
   normalize: normalizeRelease,
 };
