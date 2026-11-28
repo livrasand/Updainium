@@ -1987,7 +1987,7 @@ import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
 <div class="app-shell">
   <aside class="sidebar">
     <a class="brand" href="/" aria-label="Updainium, home">
-      <img class="brand-logo" src="/logo.svg" alt="" />
+      <img class="brand-logo" src={import.meta.env.VITE_RELEASE_CHANNEL === "canary" ? "/logo-canary.svg" : import.meta.env.VITE_RELEASE_CHANNEL === "beta" ? "/logo-beta.svg" : "/logo.svg"} alt="" />
       <span>updainium</span>
     </a>
     <div class="sidebar-label">Library</div>

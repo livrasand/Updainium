@@ -1,12 +1,23 @@
 name: Publish release
 
 on:
+  push:
+    branches:
+      - beta
   workflow_dispatch:
     inputs:
       tag_name:
         description: Release tag (for example, v0.1.0)
         required: true
         type: string
+      release_channel:
+        description: Release channel to publish
+        required: false
+        default: stable
+        type: choice
+        options:
+          - stable
+          - beta
       prerelease:
         description: Mark the GitHub release as a prerelease
         required: false
@@ -25,6 +36,12 @@ on:
 
 permissions:
   contents: write  # needed by the publish job to create the GitHub release
+
+env:
+  RELEASE_CHANNEL: ${{ github.event_name == 'push' && 'canary' || inputs.release_channel || 'stable' }}
+  RELEASE_TAG: ${{ github.event_name == 'push' && format('canary-{0}', github.sha) || inputs.tag_name }}
+  RELEASE_PRERELEASE: ${{ github.event_name == 'push' && 'true' || inputs.prerelease }}
+  VITE_RELEASE_CHANNEL: ${{ github.event_name == 'push' && 'canary' || inputs.release_channel || 'stable' }}
 
 jobs:
   build:
@@ -51,6 +68,49 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential curl wget file libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev libwebkit2gtk-4.1-dev patchelf rpm
       - run: npm ci
+      - name: Bump canary version
+        if: github.event_name == 'push'
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          node - <<'NODE'
+          const fs = require("fs");
+          const runNumber = process.env.RUN_NUMBER;
+          const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+          const base = pkg.version.split("-")[0];
+          const parts = base.split(".").map(Number);
+          parts[1] = (parts[1] ?? 0) + 1;
+          parts[2] = 0;
+          const nextBase = parts.join(".");
+          const version = `${nextBase}-canary.${runNumber}`;
+          pkg.version = version;
+          fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
+
+          let cargo = fs.readFileSync("src-tauri/Cargo.toml", "utf8");
+          cargo = cargo.replace(/^version = ".*"$/m, `version = "${version}"`);
+          fs.writeFileSync("src-tauri/Cargo.toml", cargo);
+
+          const tauri = JSON.parse(fs.readFileSync("src-tauri/tauri.conf.json", "utf8"));
+          tauri.version = version;
+          fs.writeFileSync("src-tauri/tauri.conf.json", JSON.stringify(tauri, null, 2) + "\n");
+
+          process.env.CANARY_VERSION = version;
+          fs.writeFileSync(process.env.GITHUB_ENV, `CANARY_VERSION=${version}\n`, { flag: "a" });
+          console.log(`Canary version: ${version}`);
+          NODE
+      - name: Open version bump pull request
+        if: github.event_name == 'push' && runner.os == 'Linux'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          branch="canary/version-${{ github.run_number }}"
+          git checkout -b "$branch"
+          git add package.json src-tauri/Cargo.toml src-tauri/tauri.conf.json
+          git commit -m "Bump version to $CANARY_VERSION" || exit 0
+          git push origin "$branch"
+          gh pr create --base beta --head "$branch" --title "Bump version to $CANARY_VERSION" --body "Automated canary version bump." || true
       - run: npm run tauri -- build --bundles ${{ matrix.bundles }}
         env:
           # Let the macOS bundler lay out the DMG window (background and icon
@@ -112,8 +172,8 @@ jobs:
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG_NAME: ${{ inputs.tag_name }}
-          PRERELEASE: ${{ inputs.prerelease }}
+          TAG_NAME: ${{ env.RELEASE_TAG }}
+          PRERELEASE: ${{ env.RELEASE_PRERELEASE }}
           CREATE_DISCUSSION: ${{ inputs.create_discussion }}
           DISCUSSION_CATEGORY: ${{ inputs.discussion_category }}
         run: |
