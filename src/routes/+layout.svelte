@@ -314,9 +314,71 @@
     await uninstallTheme(name);
     showSnackbar(`Theme uninstalled: ${name}`);
   }
+
+  // Single app-wide tooltip. Rendered once, fixed to the viewport, so no ancestor
+  // (overflow, transform, stacking context, sheets) can clip or cover it.
+  type TooltipState = { text: string; x: number; y: number; flipped: boolean };
+  let tooltip = $state<TooltipState | null>(null);
+  let tooltipTarget: HTMLElement | null = null;
+  let tooltipTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function tooltipOwner(node: EventTarget | null): HTMLElement | null {
+    return node instanceof Element ? (node.closest("[data-tooltip]") as HTMLElement | null) : null;
+  }
+
+  function showTooltip(target: HTMLElement): void {
+    clearTimeout(tooltipTimer);
+    tooltipTarget = target;
+    tooltipTimer = setTimeout(() => {
+      const text = target.getAttribute("data-tooltip");
+      if (!text || tooltipTarget !== target || !target.isConnected) return;
+      const rect = target.getBoundingClientRect();
+      const margin = 60;
+      const x = Math.min(Math.max(rect.left + rect.width / 2, margin), window.innerWidth - margin);
+      const flipped = rect.bottom + 40 > window.innerHeight;
+      tooltip = { text, x, y: flipped ? rect.top - 6 : rect.bottom + 6, flipped };
+    }, 300);
+  }
+
+  function hideTooltip(): void {
+    clearTimeout(tooltipTimer);
+    tooltipTarget = null;
+    tooltip = null;
+  }
+
+  function onTooltipEnter(event: MouseEvent | FocusEvent): void {
+    const owner = tooltipOwner(event.target);
+    if (owner && owner !== tooltipTarget) showTooltip(owner);
+  }
+
+  function onTooltipLeave(event: MouseEvent | FocusEvent): void {
+    const owner = tooltipOwner(event.target);
+    if (!owner) return;
+    const next = (event as MouseEvent).relatedTarget as Node | null;
+    if (next && owner.contains(next)) return;
+    hideTooltip();
+  }
 </script>
 
 {@render children()}
+<svelte:window
+  onmouseover={onTooltipEnter}
+  onmouseout={onTooltipLeave}
+  onfocusin={onTooltipEnter}
+  onfocusout={onTooltipLeave}
+  onmousedown={hideTooltip}
+  onkeydown={hideTooltip}
+  onscroll={hideTooltip}
+  onresize={hideTooltip}
+/>
+{#if tooltip}
+  <div
+    class="app-tooltip"
+    class:flipped={tooltip.flipped}
+    role="tooltip"
+    style="left: {tooltip.x}px; top: {tooltip.y}px;"
+  >{tooltip.text}</div>
+{/if}
 <CommandPalette />
 {#if snackbar.open}
   <div
@@ -338,14 +400,9 @@
 {/if}
 
 <style>
-  :global([data-tooltip]) {
-    position: relative;
-  }
-  :global([data-tooltip]::after) {
-    content: attr(data-tooltip);
-    position: absolute;
-    top: calc(100% + 6px);
-    left: 50%;
+  .app-tooltip {
+    position: fixed;
+    z-index: 2147483000;
     transform: translateX(-50%);
     padding: 6px 10px;
     border-radius: 6px;
@@ -356,14 +413,13 @@
     line-height: 1.2;
     white-space: nowrap;
     pointer-events: none;
-    opacity: 0;
-    z-index: 60;
-    transition: opacity 0.15s ease;
+    box-shadow: 0 2px 8px rgb(0 0 0 / 25%);
+    animation: app-tooltip-in 0.15s ease;
   }
-  :global([data-tooltip]:hover::after),
-  :global([data-tooltip]:focus-visible::after) {
-    opacity: 1;
-    transition-delay: 0.3s;
+  .app-tooltip.flipped { transform: translate(-50%, -100%); }
+  @keyframes app-tooltip-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
   }
   .snackbar { position: fixed; right: 0; bottom: 24px; left: 0; z-index: 60; display: flex; width: fit-content; max-width: min(560px, calc(100vw - 40px)); max-height: 60vh; align-items: center; gap: 8px; margin: 0 auto; overflow-y: auto; padding: 12px 10px 12px 18px; border-radius: 10px; background: #2f2b36; box-shadow: 0 8px 24px rgb(24 19 32 / 28%); color: #f4f1f8; font: 13px/1.45 "Roboto", "Segoe UI", sans-serif; white-space: pre-line; }
   .snackbar.error { background: #7f2c2c; color: #fff; }

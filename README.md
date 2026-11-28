@@ -1,3 +1,5 @@
+<!-- translate-readme:badges -->
+
 <picture><source srcset="./static/docs_logo_dark.png" media="(prefers-color-scheme: dark)" /> <img src="./static/docs_logo_light.png" alt="Updainium Logo" /></picture>
 
 # [Updainium](https://github.com/livrasand/Updainium)

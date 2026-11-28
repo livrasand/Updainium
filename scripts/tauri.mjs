@@ -15,12 +15,12 @@ if (subcommand === "dev") {
   cliArgs = ["build", "--config", `src-tauri/tauri.${channel}.conf.json`, ...rest];
 }
 
-const isWindows = process.platform === "win32";
-const bin = isWindows
-  ? path.join("node_modules", ".bin", "tauri.cmd")
-  : path.join("node_modules", ".bin", "tauri");
+// Run the Tauri CLI entrypoint with the current Node binary. Spawning
+// node_modules/.bin/tauri.cmd directly fails on Windows with EINVAL in
+// Node 22.23+, and shell: true would mangle JSON --config arguments.
+const cliEntry = path.join("node_modules", "@tauri-apps", "cli", "tauri.js");
 
-const child = spawn(bin, cliArgs, {
+const child = spawn(process.execPath, [cliEntry, ...cliArgs], {
   stdio: "inherit",
   shell: false,
   cwd: process.cwd(),

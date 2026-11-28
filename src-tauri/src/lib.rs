@@ -95,6 +95,36 @@ fn prepare_linux_rendering() {
 #[cfg(not(target_os = "linux"))]
 fn prepare_linux_rendering() {}
 
+#[tauri::command]
+async fn download_and_decompress_model(app: tauri::AppHandle, url: String, expected_hash: Option<String>) -> Result<tauri::ipc::Response, String> {
+    let client = reqwest::Client::new();
+    let response = client.get(&url).send().await.map_err(|e| e.to_string())?;
+    if !response.status().is_success() {
+        return Err(format!("HTTP {}", response.status()));
+    }
+    let compressed = response.bytes().await.map_err(|e| e.to_string())?;
+    eprintln!("Downloaded {} bytes from {}", compressed.len(), url);
+
+    // Decompress zstd
+    let decompressed = zstd::stream::decode_all(&compressed[..])
+        .map_err(|e| format!("zstd decompression failed: {}", e))?;
+    eprintln!("Decompressed {} -> {} bytes", compressed.len(), decompressed.len());
+
+    // Verify SHA-256 of decompressed data if provided
+    if let Some(hash) = expected_hash {
+        let mut hasher = Sha256::new();
+        hasher.update(&decompressed);
+        let result = hasher.finalize();
+        let hex = format!("{:x}", result);
+        if hex != hash {
+            return Err(format!("SHA-256 mismatch: expected {}, got {}", hash, hex));
+        }
+    }
+
+    // Binary response: reaches JS as an ArrayBuffer instead of a huge JSON number array.
+    Ok(tauri::ipc::Response::new(decompressed))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     prepare_linux_rendering();
@@ -211,6 +241,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             deep_link::take_pending_deep_links,
+            download_and_decompress_model,
             backup::export_settings_file,
             backup::import_settings_file,
             github::github_status,
