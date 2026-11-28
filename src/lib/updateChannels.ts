@@ -1,10 +1,10 @@
 import type { TrackedSource } from "./catalog.ts";
 import { extractVersionNumbers, versionsEqual, hasUpdate as hasVersionUpdate, resolveInstalledVersion } from "./versionComparison.ts";
 
-export type UpdateChannel = "stable" | "beta";
+export type UpdateChannel = "stable" | "pre-release";
 
 export function normalizeChannel(value: unknown): UpdateChannel {
-  return value === "beta" ? "beta" : "stable";
+  return value === "pre-release" || value === "beta" ? "pre-release" : "stable";
 }
 
 export function getUpdateChannel(source: TrackedSource | null | undefined): UpdateChannel {
@@ -145,7 +145,7 @@ export function filterReleasesForChannel(
   channel: UpdateChannel,
 ): string[] {
   return (releases ?? []).filter((release) =>
-    channel === "beta" ? true : isStableVersion(release),
+    channel === "pre-release" ? true : isStableVersion(release),
   );
 }
 

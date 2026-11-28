@@ -4,6 +4,7 @@ import { githubProvider } from "./providers/github.ts";
 import { gitlabProvider } from "./providers/gitlab.ts";
 import type { TrackedSource } from "./catalog";
 import type { Release } from "./providers/types";
+import { getUpdateChannel } from "./updateChannels.ts";
 
 export type ReleaseCheckDependencies = {
   fetchReleaseMetadata: (apiUrls: string[]) => Promise<unknown>;
@@ -36,6 +37,46 @@ function resolveProvider(input: string | URL): { provider: (typeof providers)[nu
     throw new Error("The URL must point to a public repository.");
   }
   return { provider, reference };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function publishedAt(item: Record<string, unknown>): number {
+  const value =
+    item.published_at ?? item.released_at ?? item.created_at;
+  return typeof value === "string" ? new Date(value).getTime() : 0;
+}
+
+export function pickRelease(
+  payload: unknown,
+  channel: "stable" | "pre-release",
+): unknown {
+  const list = Array.isArray(payload) ? payload : [payload];
+  if (list.length === 0) return payload;
+  if (list.length === 1) return list[0];
+
+  const candidates = list.filter(isRecord);
+  if (candidates.length === 0) return list[0];
+
+  const isDraft = (item: Record<string, unknown>) => item.draft === true;
+  const isPre = (item: Record<string, unknown>) => item.prerelease === true;
+
+  let best: Record<string, unknown> | undefined;
+  for (const item of candidates) {
+    if (isDraft(item)) continue;
+    if (channel === "stable" && isPre(item)) continue;
+    if (channel === "pre-release" && !isPre(item)) continue;
+    if (!best || publishedAt(item) > publishedAt(best)) best = item;
+  }
+
+  if (best) return best;
+
+  const fallback = candidates
+    .filter((item) => !isDraft(item))
+    .sort((a, b) => publishedAt(b) - publishedAt(a))[0];
+  return fallback ?? candidates[0];
 }
 
 export async function fetchReleaseNotesForVersion(
@@ -75,9 +116,11 @@ export async function checkSourceFlow(
       }
     }
 
-    const apiUrls = provider.releaseApiUrls(reference);
+    const apiUrls = provider.releaseApiUrls(reference, getUpdateChannel(source));
     const payload = await dependencies.fetchReleaseMetadata(apiUrls);
-    const release = provider.normalize(payload) as Release;
+    const release = provider.normalize(
+      pickRelease(payload, getUpdateChannel(source)),
+    ) as Release;
     const assets = release.assets ?? [];
 
     const asset = platform

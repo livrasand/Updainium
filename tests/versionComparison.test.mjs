@@ -6,6 +6,7 @@ import {
   hasUpdate,
   versionsEqual,
   isInstalledVersionCurrent,
+  getReleaseChannel,
 } from "../src/lib/versionComparison.ts";
 
 test("extractVersionNumbers handles dotted and spaced versions", () => {
@@ -40,4 +41,23 @@ test("versionsEqual and isInstalledVersionCurrent handle missing values", () => 
   assert.equal(versionsEqual("1.2.3", "1.2.4"), false);
   assert.equal(isInstalledVersionCurrent("1.2.3", "1.2.3"), true);
   assert.equal(isInstalledVersionCurrent("", "1.2.3"), false);
+});
+
+test("getReleaseChannel classifies stable and pre-release versions", () => {
+  assert.equal(getReleaseChannel("v1.2.3"), "stable");
+  assert.equal(getReleaseChannel("1.2.3"), "stable");
+  assert.equal(getReleaseChannel("v1.2.3-beta.1"), "pre-release");
+  assert.equal(getReleaseChannel("v1.2.3-alpha"), "pre-release");
+  assert.equal(getReleaseChannel("v1.2.3-rc.2"), "pre-release");
+  assert.equal(getReleaseChannel("v1.2.3-nightly.20261120"), "pre-release");
+  assert.equal(getReleaseChannel("v1.2.3-canary"), "canary");
+});
+
+test("hasUpdate does not offer canary to a pre-release installed channel", () => {
+  assert.equal(hasUpdate("v1.0.0-beta.1", "v1.0.0-canary", "pre-release", "canary"), false);
+  assert.equal(hasUpdate("v1.0.0-beta.1", "v1.0.1-beta.2", "pre-release", "pre-release"), true);
+});
+
+test("hasUpdate does not offer pre-release to a stable installed channel", () => {
+  assert.equal(hasUpdate("v1.2.3", "v1.2.4-beta.1", "stable", "pre-release"), false);
 });

@@ -26,7 +26,7 @@ export type TrackedSource = {
   signatureIdentity?: string;
   lastKnownInstalledVersion?: string;
   installedVersionSource?: "detected" | "manual";
-  updateChannel?: "stable" | "beta";
+  updateChannel?: "stable" | "pre-release";
   skippedVersion?: string;
   ignoredUntil?: string;
   ignoreIndefinitely?: boolean;
@@ -154,7 +154,7 @@ export function isValidTrackedSource(value: unknown): value is TrackedSource {
     (source.iconUrl === undefined || typeof source.iconUrl === "string") &&
     (source.updateChannel === undefined ||
       source.updateChannel === "stable" ||
-      source.updateChannel === "beta") &&
+      source.updateChannel === "pre-release") &&
     (source.skippedVersion === undefined || typeof source.skippedVersion === "string") &&
     (source.ignoredUntil === undefined || typeof source.ignoredUntil === "string") &&
     (source.ignoreIndefinitely === undefined || typeof source.ignoreIndefinitely === "boolean") &&

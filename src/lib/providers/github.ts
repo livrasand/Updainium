@@ -13,7 +13,10 @@ export const githubProvider: Provider = {
   repoApiUrl(reference) {
     return `https://api.github.com/repos/${reference.repositoryPath}`;
   },
-  releaseApiUrls(reference) {
+  releaseApiUrls(reference, channel) {
+    if (channel === "pre-release") {
+      return [`https://api.github.com/repos/${reference.repositoryPath}/releases`];
+    }
     return [`https://api.github.com/repos/${reference.repositoryPath}/releases/latest`];
   },
   releaseByTagApiUrls(reference, tag) {
