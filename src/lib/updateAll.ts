@@ -143,7 +143,7 @@ export function isEligibleForUpdateAll(
   // not participate in Smart Update All.
   if (isIgnored(source)) return false;
   if (source.skippedVersion && isSkippedVersion(source, source.version)) return false;
-  const channel = source.updateChannel === "beta" ? "beta" : "stable";
+  const channel = source.updateChannel === "pre-release" ? "pre-release" : "stable";
   if (channel === "stable" && isPrereleaseVersion(source.version)) return false;
   const installed = resolveInstalledForSource(source, installedVersions);
   if (!installed) return false;

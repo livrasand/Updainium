@@ -12,7 +12,8 @@
   import { assetForExtension, assetForPlatform, formats, type Platform } from "#lib/assets";
   import { type TrackedSource } from "#lib/catalog";
 import { translateReleaseNotes } from "#lib/releaseNotes";
-  import { isIgnored } from "#lib/updateChannels";
+  import { isIgnored, getUpdateChannel } from "#lib/updateChannels";
+  import { pickRelease } from "#lib/releaseCheck";
   import { isIntelOnly as isIntelOnlySource, isDiscontinued as isDiscontinuedSource, hasCheckFailure, isFavorite as isFavoriteSource, isRecent as isRecentSource } from "#lib/applicationFilters";
   import { registerCommand } from "#lib/commands";
   import { loadUserPlugins, resolveProvider } from "#lib/registry";
@@ -75,7 +76,7 @@ import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
   let sourceAppIdentifier = $state("");
   let sourceExtension = $state("");
   let sourceArchitecture = $state<Architecture>("auto");
-  let editUpdateChannel = $state<"stable" | "beta">("stable");
+  let editUpdateChannel = $state<"stable" | "pre-release">("stable");
   let editSkippedVersion = $state("");
   let editIgnoredUntil = $state("");
   let editIgnoreDays = $state("");
@@ -853,9 +854,9 @@ import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
         } catch {
         }
       }
-      const apiUrls = provider.releaseApiUrls(reference);
+      const apiUrls = provider.releaseApiUrls(reference, getUpdateChannel(source));
       const payload = await invoke<unknown>("fetch_release_metadata", { apiUrls });
-      const release = provider.normalize(payload);
+      const release = provider.normalize(pickRelease(payload, getUpdateChannel(source)));
       const assets = release.assets ?? [];
       const asset = platform
         ? source.assetExtension
@@ -1235,7 +1236,7 @@ import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
     persistSources();
   }
 
-  function setUpdateChannel(source: TrackedSource, channel: "stable" | "beta"): void {
+  function setUpdateChannel(source: TrackedSource, channel: "stable" | "pre-release"): void {
     sources = sources.map((item) => (item.id === source.id ? { ...item, updateChannel: channel } : item));
     persistSources();
   }
@@ -2149,7 +2150,7 @@ import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
                   Update channel
                   <select bind:value={editUpdateChannel} style="width:100%;">
                     <option value="stable">Stable</option>
-                    <option value="beta">Beta</option>
+                    <option value="pre-release">Pre-release</option>
                   </select>
                 </label>
               </div>

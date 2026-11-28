@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { checkSourceFlow } from "../src/lib/releaseCheck.ts";
+import { checkSourceFlow, pickRelease } from "../src/lib/releaseCheck.ts";
 
 const source = {
   id: "source-1",
@@ -88,4 +88,48 @@ test("checkSourceFlow records metadata fetch failures", async () => {
   assert.equal(result.ok, false);
   assert.equal(result.error, "network down");
   assert.equal(result.source.error, "network down");
+});
+
+test("pickRelease passes a single payload through unchanged", () => {
+  const single = { tag_name: "v1.0.0", prerelease: false };
+  assert.equal(pickRelease(single, "stable"), single);
+  assert.equal(pickRelease(single, "pre-release"), single);
+});
+
+test("pickRelease stable channel skips prereleases and picks latest", () => {
+  const payload = [
+    { tag_name: "v2.0.0-rc.1", prerelease: true, published_at: "2026-11-20T00:00:00.000Z" },
+    { tag_name: "v1.2.3", prerelease: false, published_at: "2026-11-15T00:00:00.000Z" },
+    { tag_name: "v1.2.2", prerelease: false, published_at: "2026-11-10T00:00:00.000Z" },
+  ];
+  const picked = pickRelease(payload, "stable");
+  assert.equal(picked.tag_name, "v1.2.3");
+});
+
+test("pickRelease pre-release channel picks latest prerelease", () => {
+  const payload = [
+    { tag_name: "v2.0.0", prerelease: false, published_at: "2026-11-20T00:00:00.000Z" },
+    { tag_name: "v2.0.0-beta.1", prerelease: true, published_at: "2026-11-18T00:00:00.000Z" },
+    { tag_name: "v1.2.3-alpha", prerelease: true, published_at: "2026-11-10T00:00:00.000Z" },
+  ];
+  const picked = pickRelease(payload, "pre-release");
+  assert.equal(picked.tag_name, "v2.0.0-beta.1");
+});
+
+test("pickRelease pre-release channel falls back to latest release when no prerelease", () => {
+  const payload = [
+    { tag_name: "v2.0.0", prerelease: false, published_at: "2026-11-20T00:00:00.000Z" },
+    { tag_name: "v1.2.3", prerelease: false, published_at: "2026-11-15T00:00:00.000Z" },
+  ];
+  const picked = pickRelease(payload, "pre-release");
+  assert.equal(picked.tag_name, "v2.0.0");
+});
+
+test("pickRelease ignores drafts", () => {
+  const payload = [
+    { tag_name: "v2.0.0", prerelease: true, draft: true, published_at: "2026-11-20T00:00:00.000Z" },
+    { tag_name: "v1.2.3", prerelease: true, published_at: "2026-11-10T00:00:00.000Z" },
+  ];
+  const picked = pickRelease(payload, "pre-release");
+  assert.equal(picked.tag_name, "v1.2.3");
 });

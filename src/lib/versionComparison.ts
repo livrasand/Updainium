@@ -1,6 +1,6 @@
 export type InstalledVersionSource = "detected" | "manual";
 
-export type ReleaseChannel = "stable" | "beta" | "canary";
+export type ReleaseChannel = "stable" | "pre-release" | "canary";
 
 export interface VersionedSource {
   id: string;
@@ -18,21 +18,20 @@ export function extractVersionNumbers(value: string | null | undefined): number[
 function normalizeChannel(value: unknown): ReleaseChannel {
   const normalized = String(value ?? "").trim().toLowerCase();
   if (normalized === "canary") return "canary";
-  if (normalized === "beta") return "beta";
+  if (normalized === "pre-release" || normalized === "beta") return "pre-release";
   return "stable";
 }
 
 function channelRank(channel: ReleaseChannel): number {
   if (channel === "canary") return 0;
-  if (channel === "beta") return 1;
+  if (channel === "pre-release") return 1;
   return 2;
 }
 
 function versionChannel(value: string | null | undefined): ReleaseChannel {
   const text = String(value ?? "");
   if (/canary/i.test(text)) return "canary";
-  if (/beta/i.test(text)) return "beta";
-  if (/alpha|rc|pre|dev|nightly|preview/i.test(text) || /-/.test(text)) return "beta";
+  if (/beta|alpha|rc|pre|dev|nightly|preview/i.test(text) || /-/.test(text)) return "pre-release";
   return "stable";
 }
 
@@ -162,7 +161,7 @@ export function hasUpdate(
   const installedCh = normalizeChannel(installedChannel ?? versionChannel(installedVersion));
   const latestCh = normalizeChannel(latestChannel ?? versionChannel(latestVersion));
   if (installedCh === "stable" && latestCh !== "stable") return false;
-  if (installedCh === "beta" && latestCh === "canary") return false;
+  if (installedCh === "pre-release" && latestCh === "canary") return false;
   return compareVersions(latestVersion, installedVersion) > 0;
 }
 
