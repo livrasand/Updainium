@@ -72,6 +72,7 @@ jobs:
         if: github.event_name == 'push'
         env:
           RUN_NUMBER: ${{ github.run_number }}
+        shell: bash
         run: |
           node - <<'NODE'
           const fs = require("fs");
