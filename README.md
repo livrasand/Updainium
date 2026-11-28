@@ -2,11 +2,26 @@
 
 <picture><source srcset="./static/docs_logo_dark.png" media="(prefers-color-scheme: dark)" /> <img src="./static/docs_logo_light.png" alt="Updainium Logo" /></picture>
 
+<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium-1.5.2_x64-setup.exe">
+  <img src="./static/os/windows.png"> Windows (x64)
+</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium-1.5.2_x64_en-US.msi">
+  <img src="./static/os/windows.png"> Windows (MSI)
+</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.5.2_amd64.AppImage">
+  <img src="./static/os/linux.png"> Linux (AppImage)
+</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.5.2_amd64.deb">
+  <img src="./static/os/linux.png"> Linux (DEB)
+</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium-1.5.2-1.x86_64.rpm">
+  <img src="./static/os/linux.png"> Linux (RPM)
+</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.5.2_aarch64.dmg">
+  <picture><source srcset="./static/os/apple.png" media="(prefers-color-scheme: dark)" /> <img src="./static/os/apple.svg" width="14" /></picture> macOS (Apple Silicon)
+</a>
+
 # [Updainium](https://github.com/livrasand/Updainium)
 
 Install and update desktop apps directly from their official releases.
 
 [![Downloads](https://img.shields.io/github/downloads/livrasand/Updainium/total)](https://github.com/livrasand/Updainium/releases)
+
 
 ## What is Updainium?
 
