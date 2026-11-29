@@ -49,6 +49,7 @@ jobs:
           LANG_NAME: 简体中文
           FLAG: cn
           SOURCE_LANG: en
+          SHOW_PERCENTAGE: "false"
 
       - name: Wait before next translation
         run: sleep 30
@@ -61,6 +62,7 @@ jobs:
           LANG_NAME: हिन्दी
           FLAG: in
           SOURCE_LANG: en
+          SHOW_PERCENTAGE: "false"
 
       - name: Wait before next translation
         run: sleep 30
@@ -73,6 +75,7 @@ jobs:
           LANG_NAME: Español
           FLAG: es
           SOURCE_LANG: en
+          SHOW_PERCENTAGE: "false"
 
       - name: Wait before next translation
         run: sleep 30
@@ -85,6 +88,7 @@ jobs:
           LANG_NAME: العربية
           FLAG: sa
           SOURCE_LANG: en
+          SHOW_PERCENTAGE: "false"
 
       - name: Wait before next translation
         run: sleep 30
@@ -97,6 +101,7 @@ jobs:
           LANG_NAME: Français
           FLAG: fr
           SOURCE_LANG: en
+          SHOW_PERCENTAGE: "false"
 
       - name: Wait before next translation
         run: sleep 30
@@ -109,6 +114,7 @@ jobs:
           LANG_NAME: বাংলা
           FLAG: bd
           SOURCE_LANG: en
+          SHOW_PERCENTAGE: "false"
 
       - name: Wait before next translation
         run: sleep 30
@@ -121,6 +127,7 @@ jobs:
           LANG_NAME: Português
           FLAG: pt
           SOURCE_LANG: en
+          SHOW_PERCENTAGE: "false"
 
       - name: Wait before next translation
         run: sleep 30
@@ -133,6 +140,7 @@ jobs:
           LANG_NAME: Bahasa Indonesia
           FLAG: id
           SOURCE_LANG: en
+          SHOW_PERCENTAGE: "false"
 
       - name: Wait before next translation
         run: sleep 30
@@ -145,6 +153,7 @@ jobs:
           LANG_NAME: اردو
           FLAG: pk
           SOURCE_LANG: en
+          SHOW_PERCENTAGE: "false"
 
       - name: Commit and push translations
         id: commit-translations

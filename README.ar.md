@@ -1,5 +1,5 @@
 <!-- translate-readme:badges -->
-[![العربية](https://custom-icon-badges.demolab.com/badge/%D8%A7%D9%84%D8%B9%D8%B1%D8%A8%D9%8A%D8%A9-100%25-white.svg?logo=ghtr-ar&labelColor=white&color=white)](README.ar.md)
+[![العربية](https://custom-icon-badges.demolab.com/badge/%D8%A7%D9%84%D8%B9%D8%B1%D8%A8%D9%8A%D8%A9--white.svg?logo=ghtr-ar&labelColor=white&color=white)](README.ar.md)
 
 <picture><source srcset="./static/docs_logo_dark.png" media="(prefers-color-scheme: dark)" /> <img src="./static/docs_logo_light.png" alt="Updainium Logo" /></picture>
 

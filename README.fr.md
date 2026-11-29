@@ -1,5 +1,5 @@
 <!-- translate-readme:badges -->
-[![Français](https://custom-icon-badges.demolab.com/badge/Fran%C3%A7ais-100%25-white.svg?logo=ghtr-fr&labelColor=white&color=white)](README.fr.md)
+[![Français](https://custom-icon-badges.demolab.com/badge/Fran%C3%A7ais--white.svg?logo=ghtr-fr&labelColor=white&color=white)](README.fr.md)
 
 <picture><source srcset="./static/docs_logo_dark.png" media="(prefers-color-scheme: dark)" /> <img src="./static/docs_logo_light.png" alt="Updainium Logo" /></picture>
 

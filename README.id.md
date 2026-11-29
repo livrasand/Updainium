@@ -1,5 +1,5 @@
 <!-- translate-readme:badges -->
-[![Bahasa Indonesia](https://custom-icon-badges.demolab.com/badge/Bahasa%20Indonesia-100%25-white.svg?logo=ghtr-id&labelColor=white&color=white)](README.id.md)
+[![Bahasa Indonesia](https://custom-icon-badges.demolab.com/badge/Bahasa%20Indonesia--white.svg?logo=ghtr-id&labelColor=white&color=white)](README.id.md)
 
 <picture><source srcset="./static/docs_logo_dark.png" media="(prefers-color-scheme: dark)" /> <img src="./static/docs_logo_light.png" alt="Updainium Logo" /></picture>
 
