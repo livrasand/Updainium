@@ -170,7 +170,21 @@ jobs:
           FLAG: pk
           SOURCE_LANG: en
 
+      - name: Commit and push translations
+        id: commit-translations
+        run: |
+          git add README.md README.*.md 2>/dev/null || true
+          if git diff --cached --quiet; then
+            echo "changed=false" >> $GITHUB_OUTPUT
+            echo "No translation changes to commit"
+          else
+            git commit -m "docs: update README translations"
+            git push origin automation/readme-translations
+            echo "changed=true" >> $GITHUB_OUTPUT
+          fi
+
       - name: Create or update Pull Request
+        if: steps.commit-translations.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ secrets.TRANSLATION_TOKEN }}
         run: |
