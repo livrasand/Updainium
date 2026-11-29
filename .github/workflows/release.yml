@@ -101,6 +101,25 @@ jobs:
         if: runner.os == 'Linux' && matrix.target == 'aarch64-unknown-linux-gnu'
         run: |
           sudo dpkg --add-architecture arm64
+          # Restrict the default (amd64) apt sources to amd64 so they don't 404 on arm64,
+          # and pull arm64 packages from ports.ubuntu.com instead.
+          if [ -f /etc/apt/sources.list ]; then
+            sudo sed -i 's/^deb http/deb [arch=amd64] http/' /etc/apt/sources.list
+          fi
+          for f in /etc/apt/sources.list.d/*.list; do
+            [ -e "$f" ] || continue
+            sudo sed -i 's/^deb http/deb [arch=amd64] http/' "$f"
+          done
+          for f in /etc/apt/sources.list.d/*.sources; do
+            [ -e "$f" ] || continue
+            sudo sed -i 's/^Architectures:.*/Architectures: amd64/' "$f"
+          done
+          printf '%s\n' \
+            'deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports jammy main restricted universe multiverse' \
+            'deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports jammy-updates main restricted universe multiverse' \
+            'deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports jammy-backports main restricted universe multiverse' \
+            'deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports jammy-security main restricted universe multiverse' \
+            | sudo tee /etc/apt/sources.list.d/arm64-ports.list > /dev/null
           sudo apt-get update
           sudo apt-get install -y build-essential gcc-aarch64-linux-gnu libc6-dev-arm64-cross \
             libxdo-dev:arm64 libssl-dev:arm64 librsvg2-dev:arm64 \
