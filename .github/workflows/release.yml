@@ -47,11 +47,40 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Linux x64
           - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            rustTargets: x86_64-unknown-linux-gnu
             bundles: deb,rpm,appimage
+          # Linux ARM64
+          - os: ubuntu-22.04
+            target: aarch64-unknown-linux-gnu
+            rustTargets: aarch64-unknown-linux-gnu
+            bundles: deb,rpm,appimage
+          # Windows x64
           - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            rustTargets: x86_64-pc-windows-msvc
             bundles: msi,nsis
+          # Windows ARM64
+          - os: windows-latest
+            target: aarch64-pc-windows-msvc
+            rustTargets: aarch64-pc-windows-msvc
+            bundles: msi
+          # macOS Apple Silicon
           - os: macos-latest
+            target: aarch64-apple-darwin
+            rustTargets: aarch64-apple-darwin
+            bundles: dmg
+          # macOS Intel x64
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            rustTargets: x86_64-apple-darwin
+            bundles: dmg
+          # macOS Universal (ARM64 + x64)
+          - os: macos-latest
+            target: universal-apple-darwin
+            rustTargets: aarch64-apple-darwin,x86_64-apple-darwin
             bundles: dmg
     runs-on: ${{ matrix.os }}
     steps:
@@ -61,12 +90,14 @@ jobs:
           node-version: 22
           cache: npm
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rustTargets }}
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential curl wget file libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev libwebkit2gtk-4.1-dev patchelf rpm
       - run: npm ci
-      - run: npm run tauri -- build --bundles ${{ matrix.bundles }}
+      - run: npm run tauri -- build --bundles ${{ matrix.bundles }} --target ${{ matrix.target }}
         env:
           # Let the macOS bundler lay out the DMG window (background and icon
           # positions) instead of skipping it because of the CI environment.
@@ -74,15 +105,17 @@ jobs:
       - name: Build portable Windows zip
         if: runner.os == 'Windows'
         run: |
-          npm run tauri -- build --no-bundle --config '{ "app": { "appDirectoriesOverride": "./app-data" } }'
+          npm run tauri -- build --no-bundle --target ${{ matrix.target }} --config '{ "app": { "appDirectoriesOverride": "./app-data" } }'
           $version = (Get-Content src-tauri/tauri.conf.json | ConvertFrom-Json).version
-          $out = "src-tauri/target/release/bundle/portable"
+          $out = "src-tauri/target/${{ matrix.target }}/release/bundle/portable"
           New-Item -ItemType Directory -Force -Path $out | Out-Null
-          Compress-Archive -Path "src-tauri/target/release/updainium.exe" -DestinationPath "$out/Updainium_${version}_x64_portable.zip" -Force
+          $arch = if ("${{ matrix.target }}".StartsWith("aarch64")) { "arm64" } else { "x64" }
+          Compress-Archive -Path "src-tauri/target/${{ matrix.target }}/release/updainium.exe" -DestinationPath "$out/Updainium_${version}_${arch}_portable.zip" -Force
       - name: Verify Linux glibc baseline
         if: runner.os == 'Linux'
         run: |
-          highest="$(objdump -T src-tauri/target/release/updainium | grep -oE 'GLIBC_[0-9.]+' | sort -uV | tail -n1)"
+          binary="src-tauri/target/${{ matrix.target }}/release/updainium"
+          highest="$(objdump -T "$binary" | grep -oE 'GLIBC_[0-9.]+' | sort -uV | tail -n1)"
           echo "Newest required glibc symbol: $highest"
           if [ "$(printf '%s\nGLIBC_2.35\n' "$highest" | sort -uV | tail -n1)" != "GLIBC_2.35" ]; then
             echo "The Linux binary requires $highest, which is newer than the supported GLIBC_2.35 baseline."
@@ -91,7 +124,7 @@ jobs:
       - name: Verify macOS ad-hoc signature
         if: runner.os == 'macOS'
         run: |
-          dmg_path="$(find src-tauri/target/release/bundle/dmg -maxdepth 1 -name '*.dmg' -print -quit)"
+          dmg_path="$(find src-tauri/target/${{ matrix.target }}/release/bundle/dmg -maxdepth 1 -name '*.dmg' -print -quit)"
           test -n "$dmg_path"
           mount_path="$RUNNER_TEMP/updainium-dmg"
           mkdir -p "$mount_path"
@@ -102,8 +135,8 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$app_path"
       - uses: actions/upload-artifact@v4
         with:
-          name: bundles-${{ runner.os }}
-          path: src-tauri/target/release/bundle
+          name: bundles-${{ matrix.target }}
+          path: src-tauri/target/${{ matrix.target }}/release/bundle
           if-no-files-found: error
 
   publish:
