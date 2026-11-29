@@ -2,19 +2,27 @@
 
 <picture><source srcset="./static/docs_logo_dark.png" media="(prefers-color-scheme: dark)" /> <img src="./static/docs_logo_light.png" alt="Updainium Logo" /></picture>
 
+<div align="center">
+
 <a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium-1.5.2_x64-setup.exe">
   <img src="./static/os/windows.png"> Windows (x64)
 </a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium-1.5.2_x64_en-US.msi">
   <img src="./static/os/windows.png"> Windows (MSI)
-</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.5.2_amd64.AppImage">
+</a>
+<br>
+<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.5.2_amd64.AppImage">
   <img src="./static/os/linux.png"> Linux (AppImage)
 </a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.5.2_amd64.deb">
   <img src="./static/os/linux.png"> Linux (DEB)
 </a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium-1.5.2-1.x86_64.rpm">
   <img src="./static/os/linux.png"> Linux (RPM)
-</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.5.2_aarch64.dmg">
+</a>
+<br>
+<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.5.2_aarch64.dmg">
   <picture><source srcset="./static/os/apple.png" media="(prefers-color-scheme: dark)" /> <img src="./static/os/apple.svg" width="14" /></picture> macOS (Apple Silicon)
 </a>
+
+</div>
 
 # [Updainium](https://github.com/livrasand/Updainium)
 
@@ -31,23 +39,6 @@ Inspired by [Obtainium](https://github.com/ImranR98/Obtainium), Updainium brings
 
 **Updainium is not a package manager.** It does not replace apt, dnf, pacman, winget, or Homebrew. It is for apps that **aren't in your distro's repositories** — AppImages, standalone EXEs, DMGs, and other release assets published directly by developers on GitHub, GitLab, Gitea, Forgejo, or Codeberg.
 
-**Who it is for**
-
-- Developers and power users who install desktop apps from GitHub, GitLab, Gitea, or Forgejo releases.
-- People who work across Windows, macOS, and Linux and want one update workflow everywhere.
-- Anyone who wants to read release notes and approve installers instead of accepting invisible background updates.
-- Maintainers who publish installers as release assets and want a desktop-native way to follow upstream projects.
-
-**Not for:** OS packages (apt, dnf, pacman, winget, Homebrew), drivers, Android APKs, or fully unattended updates. Use your package manager, [Obtainium](https://github.com/ImranR98/Obtainium), or the vendor's own updater for those.
-
-### Use cases
-
-- **GitHub Release apps** — Gram, Obsidian, VS Code Insiders, Bitwarden, Signal, and any app published as `.exe`, `.msi`, `.dmg`, `.AppImage`, `.deb`, `.rpm`, or `.tar.gz` on GitHub/GitLab/Codeberg releases.
-- **Self-hosted forges** — Apps from your company's Gitea/Forgejo/GitLab instance.
-- **Cross-platform workflow** — Same update process on Windows, macOS, and Linux without learning three different tools.
-- **Manual approval** — You read release notes, verify checksums, and decide when to install.
-- **Extensible via plugins** — Unlike tools such as topgrade, Updainium is a platform. Write a plugin to support any Git hosting platform (Bitbucket, Sourcehut, custom forges) or add custom update logic.
-
 ## Start in three steps
 
 1. **Add a source.** Paste an HTTPS repository URL — for example `https://github.com/livrasand/Updainium` — or drag an installed app, executable, or package-owned file onto the window.
@@ -60,49 +51,20 @@ Inspired by [Obtainium](https://github.com/ImranR98/Obtainium), Updainium brings
 
 ## Features
 
-### Release tracking
+Top features:
 
-- **GitHub, GitLab, Gitea, and Forgejo support** out of the box, including self-hosted instances and Codeberg.
-- **Latest release metadata** with tag, publication date, release notes, and downloadable assets.
-- **Update badges and last-checked times** so you can see what needs attention at a glance.
-- **Installed-version detection** from macOS app bundles, the Windows uninstall registry, and Linux package metadata. You can also set an older installed version manually to preview an update.
-- **Tray mode and start on login**, both optional and off by default. Release checks run when the app opens and when you press **Check for updates**.
+- <picture><source srcset="./static/features_icons/code_24dp_FFFFFF_FILL0_wght400_GRAD0_opsz24.svg" media="(prefers-color-scheme: dark)" /><img src="./static/features_icons/code_24dp_1F1F1F_FILL0_wght400_GRAD0_opsz24.svg" width="16" height="16" /></picture> **GitHub, GitLab, Gitea, and Forgejo support** out of the box, including self-hosted instances and Codeberg — and thanks to local plugins, practically any source can be added.
+- <picture><source srcset="./static/features_icons/info_24dp_FFFFFF_FILL0_wght400_GRAD0_opsz24.svg" media="(prefers-color-scheme: dark)" /><img src="./static/features_icons/info_24dp_1F1F1F_FILL0_wght400_GRAD0_opsz24.svg" width="16" height="16" /></picture> **Installed-version detection** from macOS app bundles, the Windows uninstall registry, and Linux package metadata.
+- <picture><source srcset="./static/features_icons/cloud_download_24dp_FFFFFF_FILL0_wght400_GRAD0_opsz24.svg" media="(prefers-color-scheme: dark)" /><img src="./static/features_icons/cloud_download_24dp_1F1F1F_FILL0_wght400_GRAD0_opsz24.svg" width="16" height="16" /></picture> **HTTPS-only downloads** with progress reporting, local cache, pause/resume, and SHA-256 hash verification.
+- **Graceful update flow** — closes running apps before download and reopens them after the update; no silent installs.
+- <picture><source srcset="./static/features_icons/delete_24dp_FFFFFF_FILL0_wght400_GRAD0_opsz24.svg" media="(prefers-color-scheme: dark)" /><img src="./static/features_icons/delete_24dp_1F1F1F_FILL0_wght400_GRAD0_opsz24.svg" width="16" height="16" /></picture> **Uninstall support** for macOS apps, Windows uninstall entries, and Linux deb/rpm packages (after confirmation).
+- <picture><source srcset="./static/features_icons/search_24dp_FFFFFF_FILL0_wght400_GRAD0_opsz24.svg" media="(prefers-color-scheme: dark)" /><img src="./static/features_icons/search_24dp_1F1F1F_FILL0_wght400_GRAD0_opsz24.svg" width="16" height="16" /></picture> **Searchable app library** with repository icons, source details, release notes, and update state.
+- **JSON import/export and GitHub Gist backups** with credentials stored in the OS credential store (Keychain, Credential Manager, Secret Service).
+- <picture><source srcset="./static/features_icons/palette_24dp_FFFFFF_FILL0_wght400_GRAD0_opsz24.svg" media="(prefers-color-scheme: dark)" /><img src="./static/features_icons/palette_24dp_1F1F1F_FILL0_wght400_GRAD0_opsz24.svg" width="16" height="16" /></picture> **Custom themes** (`.css` files), injectable `styles.css`, startup `init.js`, command palette (`Cmd/Ctrl+Shift+P`), and customizable keybindings.
+- <picture><source srcset="./static/features_icons/extension_24dp_FFFFFF_FILL0_wght400_GRAD0_opsz24.svg" media="(prefers-color-scheme: dark)" /><img src="./static/features_icons/extension_24dp_1F1F1F_FILL0_wght400_GRAD0_opsz24.svg" width="16" height="16" /></picture> **Local plugins** — add providers, commands, and keybindings via an `updainium.json` manifest or a single `.js` file.
+- <picture><source srcset="./static/features_icons/link_2_24dp_FFFFFF_FILL0_wght400_GRAD0_opsz24.svg" media="(prefers-color-scheme: dark)" /><img src="./static/features_icons/link_2_24dp_1F1F1F_FILL0_wght400_GRAD0_opsz24.svg" width="16" height="16" /></picture> **Deep-link entry point** via the `updainium://` scheme (`add`, `app`, `apps`, `refresh` actions).
 
-### Downloads and verification
-
-- **Platform-aware asset selection** based on OS, architecture, and your preferred extension.
-- **HTTPS-only downloads** through the Rust backend, with progress reporting and a local cache.
-- **SHA-256 hash certificate** showing the checksum published by the source and the checksum of the file you downloaded.
-- **No silent installs.** Updainium opens the installer; it does not run an unattended installation.
-- **Graceful update flow.** If the tracked app is running, Updainium can close it before the download and reopen it after the update. Updating Updainium itself stays manual.
-- **Uninstall support** for identified macOS apps, Windows uninstall entries, and Linux deb/rpm packages, always after confirmation.
-- **Reopen downloaded installers** without downloading them again.
-
-### Library and desktop integration
-
-- **Searchable app library** with repository icons, source details, release notes, and update state.
-- **Drag and drop** an installed app, executable, or package-owned file to help identify the source.
-- **Per-app source settings** for extension, architecture, and installed app identifier.
-- **Start on login** and **keep running in the background** options.
-- **Persistent settings** stored in a versioned `settings.json` in the app configuration directory.
-
-### Backups and migration
-
-- **JSON import and export** with a full preview, merge, or replace modes.
-- **GitHub Gist backups** with revision history, restore previews, shared-gist imports, and optional main-backup selection per account.
-- **Credential-safe by design.** Tokens live in the OS credential store — macOS Keychain, Windows Credential Manager, or Linux Secret Service — not in `localStorage` or backup files. See [docs/backups.md](docs/backups.md).
-
-### Customization and extensibility
-
-- **Custom themes** through CSS variables and installable `.css` files. Drop a theme in `themes/`, or use the command palette to install and switch themes. See [docs/themes.md](docs/themes.md).
-- **Injectable styles** with `styles.css` for quick tweaks without a full theme.
-- **Startup scripts** with `init.js`, executed when Updainium launches in the WebView context.
-- **Command palette** with `Cmd/Ctrl+Shift+P`, plus customizable keybindings in `keymap.json`.
-- **Local plugins** — Updainium's competitive advantage. Plugins add providers, commands, and keybindings. A plugin can be a directory with an `updainium.json` manifest or a single `.js` file. This makes Updainium a platform, not just an updater: anyone can write a plugin for their favorite forge (GitLab, Codeberg, Gitea, Bitbucket, Sourcehut, or any Git hosting platform). See [docs/providers.md](docs/providers.md).
-- **Deep-link entry point.** Updainium registers the `updainium://` scheme and validates `add`, `app`, `apps`, and `refresh` actions in the native layer, ready for launcher and automation integrations.
-
-> [!WARNING]
-> Themes, `init.js`, and plugins are trusted code. They run in the WebView with the same access as the application UI and are not sandboxed. Install only code you have reviewed.
+See [docs/features.md](docs/features.md) for the full feature list.
 
 ## Manifesto
 
@@ -150,6 +112,8 @@ Bug reports, documentation, translations, tests and plugin ideas are welcome.
 - Read [CONTRIBUTING.md](CONTRIBUTING.md)
 - Browse [good first issues](https://github.com/livrasand/Updainium/issues)
 - Start a discussion in [Discussions](https://github.com/livrasand/Updainium/discussions)
+
+> **Development branches:** I use the `beta` branch for active development (canary with each commit, `beta` every few days or weeks). The `main` branch is for the stable release only, published after the `beta` stabilizes for a few weeks or months.
 
 You can use GitHub Codespaces for online development:
 
