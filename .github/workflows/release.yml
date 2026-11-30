@@ -101,25 +101,60 @@ jobs:
         if: runner.os == 'Linux' && matrix.target == 'aarch64-unknown-linux-gnu'
         run: |
           sudo dpkg --add-architecture arm64
-          # Restrict the default (amd64) apt sources to amd64 so they don't 404 on arm64,
-          # and pull arm64 packages from ports.ubuntu.com instead.
-          if [ -f /etc/apt/sources.list ]; then
-            sudo sed -i 's/^deb http/deb [arch=amd64] http/' /etc/apt/sources.list
-          fi
-          for f in /etc/apt/sources.list.d/*.list; do
-            [ -e "$f" ] || continue
-            sudo sed -i 's/^deb http/deb [arch=amd64] http/' "$f"
-          done
-          for f in /etc/apt/sources.list.d/*.sources; do
-            [ -e "$f" ] || continue
-            sudo sed -i 's/^Architectures:.*/Architectures: amd64/' "$f"
-          done
+          # Restrict every existing apt source to amd64 so arm64 is never requested
+          # from archive/security.ubuntu.com (which do not serve arm64), and pull
+          # arm64 packages from ports.ubuntu.com instead. Handles both the legacy
+          # one-line (.list) and the DEB822 (.sources) formats, including files
+          # that do not declare an Architectures field at all.
+          sudo python3 - <<'PY'
+          import glob, os, re
+
+          for path in ['/etc/apt/sources.list'] + sorted(glob.glob('/etc/apt/sources.list.d/*')):
+              if not os.path.isfile(path):
+                  continue
+              if path.endswith('.sources'):
+                  text = open(path).read()
+                  # Process each blank-line-separated stanza.
+                  stanzas = re.split(r'(\n\s*\n)', text)
+                  new = []
+                  for chunk in stanzas:
+                      if re.search(r'(?im)^\s*URIs\s*:', chunk):
+                          if re.search(r'^Architectures:\s*', chunk, re.M):
+                              chunk = re.sub(r'^Architectures:.*$', 'Architectures: amd64', chunk, flags=re.M)
+                          else:
+                              chunk = chunk.rstrip('\n') + '\nArchitectures: amd64\n'
+                      new.append(chunk)
+                  text = ''.join(new)
+                  text = re.sub(r'\n{3,}', '\n\n', text)
+                  if not text.endswith('\n'):
+                      text += '\n'
+                  open(path, 'w').write(text)
+              elif path.endswith('.list') or path == '/etc/apt/sources.list':
+                  lines = open(path).read().splitlines()
+                  out = []
+                  for line in lines:
+                      m = re.match(r'^(deb(?:-src)?)(?:\s+)(.*)$', line)
+                      if m:
+                          prefix, rest = m.groups()
+                          rest = rest.strip()
+                          bm = re.match(r'^(\[[^\]]*\])\s+(.*)$', rest)
+                          if bm:
+                              bracket, url = bm.groups()
+                              opts = [o for o in bracket[1:-1].split() if not o.startswith('arch=')]
+                              opts.insert(0, 'arch=amd64')
+                              line = f"{prefix} [{' '.join(opts)}] {url}"
+                          elif rest.startswith('http') or rest.startswith('ftp'):
+                              line = f"{prefix} [arch=amd64] {rest}"
+                      out.append(line)
+                  open(path, 'w').write('\n'.join(out) + '\n')
+          PY
           printf '%s\n' \
             'deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports jammy main restricted universe multiverse' \
             'deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports jammy-updates main restricted universe multiverse' \
             'deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports jammy-backports main restricted universe multiverse' \
             'deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports jammy-security main restricted universe multiverse' \
             | sudo tee /etc/apt/sources.list.d/arm64-ports.list > /dev/null
+          sudo rm -rf /var/lib/apt/lists/*
           sudo apt-get update
           sudo apt-get install -y build-essential gcc-aarch64-linux-gnu libc6-dev-arm64-cross \
             libxdo-dev:arm64 libssl-dev:arm64 librsvg2-dev:arm64 \
