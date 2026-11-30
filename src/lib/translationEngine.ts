@@ -1,9 +1,9 @@
+import { t } from "./i18n.ts";
+
 const PROD_ENDPOINT = "https://firefox.settings.services.mozilla.com";
 const COLLECTION = "translations-models-v2";
 const CDN_ROOT = "https://firefox-settings-attachments.cdn.mozilla.net";
 const SUPPORTED_MAJOR = 3;
-
-// --- IndexedDB cache for model files ---
 
 const DB_NAME = "updainium-translation-models";
 const DB_VERSION = 2;
@@ -51,8 +51,6 @@ async function setCachedFile(key: string, data: Uint8Array): Promise<void> {
   } catch {}
 }
 
-// --- Remote Settings ---
-
 export async function fetchRecords(): Promise<string> {
   const url = `${PROD_ENDPOINT}/v1/buckets/main/collections/${COLLECTION}/records`;
   const res = await fetch(url);
@@ -85,12 +83,10 @@ export function parseRecords(body: string): any[] {
 
 export function resolveRoute(body: string, src: string, trg: string): { kind: string; src?: string; trg?: string; pivot?: string } {
   const records = parseRecords(body);
-  // Check if direct model exists
   const hasDirect = records.some(r => r.fileType === "model" && r.sourceLanguage === src && r.targetLanguage === trg);
   if (hasDirect) {
     return { kind: "direct", src, trg };
   }
-  // Check pivot through English
   const hasLeg1 = records.some(r => r.fileType === "model" && r.sourceLanguage === src && r.targetLanguage === "en");
   const hasLeg2 = records.some(r => r.fileType === "model" && r.sourceLanguage === "en" && r.targetLanguage === trg);
   if (hasLeg1 && hasLeg2 && src !== "en" && trg !== "en") {
@@ -160,7 +156,6 @@ async function ensureFile(record: any, onProgress?: (done: number, total?: numbe
   const cacheKey = `${record.sourceLanguage}-${record.targetLanguage}/${record.name}`;
   const cached = await getCachedFile(cacheKey);
   if (cached) {
-    // Verify hash if available
     if (record.decompressedHash) {
       const got = await sha256Hex(cached);
       if (got === record.decompressedHash) return cached;
@@ -169,14 +164,12 @@ async function ensureFile(record: any, onProgress?: (done: number, total?: numbe
     }
   }
 
-  // Download and decompress using Rust backend (zstd)
   const url = cdnUrl(record.location);
   const expected = record.decompressedHash ?? null;
   console.log(`Downloading+decompressing ${record.name}: expected hash ${expected}`);
   const bytes = await downloadAndDecompressModel(url, expected);
   console.log(`Downloaded+decompressed ${record.name}: ${bytes.length} bytes`);
 
-  // Cache
   await setCachedFile(cacheKey, bytes);
   return bytes;
 }
@@ -214,8 +207,6 @@ async function ensureModel(
   return { model: modelBytes, srcVocab, trgVocab, lex };
 }
 
-// --- Translation worker (WASM runs off the UI thread) ---
-
 let worker: Worker | null = null;
 let nextRequestId = 1;
 const pendingRequests = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void }>();
@@ -232,7 +223,7 @@ function getWorker(): Worker {
       else pending.reject(new Error(error));
     };
     worker.onerror = (event: ErrorEvent) => {
-      const error = new Error(event.message || "Translation worker crashed");
+      const error = new Error(event.message || t("translation.workerCrashed"));
       for (const pending of pendingRequests.values()) pending.reject(error);
       pendingRequests.clear();
       worker?.terminate();
@@ -250,14 +241,10 @@ function callWorker(message: Record<string, unknown>): Promise<any> {
   });
 }
 
-// --- Translator class ---
-
 export class TranslationEngine {
   private key: string | null = null;
   private pivot: string | undefined;
 
-  // Model download and caching stay on the main thread (they need Tauri invoke);
-  // the WASM translator is built and run inside the worker.
   async load(src: string, trg: string, onProgress?: (name: string, done: number, total?: number) => void): Promise<void> {
     const body = await fetchRecords();
     const route = resolveRoute(body, src, trg);
@@ -275,7 +262,7 @@ export class TranslationEngine {
   }
 
   async translate(text: string): Promise<string> {
-    if (!this.key) throw new Error("Translator not loaded");
+    if (!this.key) throw new Error(t("translation.notLoaded"));
     const { text: translated } = await callWorker({ type: "translate", key: this.key, text });
     return translated;
   }

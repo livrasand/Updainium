@@ -1,4 +1,5 @@
 import { TranslationEngine, cleanTranslationText } from "./translationEngine";
+import { t } from "./i18n.ts";
 
 export type ReleaseNotesTranslationCacheEntry = {
   sourceId: string;
@@ -26,7 +27,6 @@ export const noOpReleaseNotesTranslator: ReleaseNotesTranslator = {
   },
 };
 
-// v2: earlier entries contain byte-fallback mojibake (emojis), so they are ignored.
 const cachePrefix = "updainium.releaseNotes.translation.v2.";
 
 function cacheKey(sourceId: string, version: string, language: string): string {
@@ -66,10 +66,8 @@ export function setCachedReleaseNotesTranslation(entry: ReleaseNotesTranslationC
   } catch {}
 }
 
-// Track loaded engines by language pair (in-memory, per-session)
 const engineCache = new Map<string, TranslationEngine>();
 
-// Persist downloaded language pairs across sessions so isTranslationModelLoaded works after app restart
 const DOWNLOADED_PAIRS_KEY = "updainium.translated.pairs";
 function getDownloadedPairs(): Set<string> {
   try {
@@ -87,7 +85,6 @@ function saveDownloadedPairs(pairs: Set<string>): void {
 
 export function isTranslationModelLoaded(sourceLanguage: string, targetLanguage: string): boolean {
   const key = `${sourceLanguage}-${targetLanguage}`;
-  // Check both in-memory cache and persisted state
   return engineCache.has(key) || getDownloadedPairs().has(key);
 }
 
@@ -103,7 +100,7 @@ export async function preloadTranslationModel(
 
   try {
     const engine = new TranslationEngine();
-    onProgress?.("Downloading translation model...");
+    onProgress?.(t("releaseNotes.downloadingModel"));
     await engine.load(sourceLanguage, targetLanguage, (name, done, total) => {
       if (total) {
         const pct = Math.round((done / total) * 100);
@@ -113,7 +110,6 @@ export async function preloadTranslationModel(
       }
     });
     engineCache.set(engineKey, engine);
-    // Persist that this language pair has been downloaded
     const pairs = getDownloadedPairs();
     pairs.add(engineKey);
     saveDownloadedPairs(pairs);
@@ -132,13 +128,11 @@ export async function translateReleaseNotes(
   sourceLanguage: string = "en",
   onProgress?: (status: string) => void,
 ): Promise<TranslationResult> {
-  // Check cache first
   const cached = getCachedReleaseNotesTranslation(sourceId, version, targetLanguage);
   if (cached && cached.original === text) {
     return { translated: cleanTranslationText(cached.translated), usedFallback: cached.translated === text };
   }
 
-  // Don't translate if source and target are the same
   if (sourceLanguage === targetLanguage) {
     return { translated: text, usedFallback: false };
   }
@@ -149,7 +143,7 @@ export async function translateReleaseNotes(
 
     if (!engine) {
       engine = new TranslationEngine();
-      onProgress?.("Downloading translation model...");
+      onProgress?.(t("releaseNotes.downloadingModel"));
       await engine.load(sourceLanguage, targetLanguage, (name, done, total) => {
         if (total) {
           const pct = Math.round((done / total) * 100);
@@ -161,9 +155,7 @@ export async function translateReleaseNotes(
       engineCache.set(engineKey, engine);
     }
 
-    onProgress?.("Translating...");
-    // Preserve markdown image references before translating,
-    // then restore them after so the translated text keeps image links.
+    onProgress?.(t("releaseNotes.translating"));
     const [cleanText, imagePlaceholders] = preserveImageReferences(text);
     const translated = cleanTranslationText(await engine.translate(cleanText));
     const finalTranslated = restoreImageReferences(translated, imagePlaceholders);
@@ -186,11 +178,7 @@ export async function translateReleaseNotes(
   }
 }
 
-// Preserve markdown image references during translation.
-// Bergamot WASM doesn't handle markdown image syntax like ![alt](url),
-// so we temporarily replace them with placeholders, translate, then restore.
 function preserveImageReferences(text: string): [string, string[]] {
-  // Match markdown image syntax: ![alt text](url) or ![alt](url)
   const imageRegex = /!\[[^\]]*\]\([^)]*\)/g;
   const placeholders: string[] = [];
   const placeholderRegex = /!\[[^\]]*\]\([^)]*\)/g;
@@ -221,5 +209,3 @@ export function preferredReleaseNotesLanguage(): string {
     return "en";
   }
 }
-
-

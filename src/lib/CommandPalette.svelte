@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { executeCommand, findCommands, registerCommand, type Command } from "./commands";
   import { showSnackbar } from "./snackbar.svelte";
+  import { t } from "./i18n.ts";
 
   let open = $state(false);
   let query = $state("");
@@ -69,8 +70,8 @@
   onMount(() => {
     const dispose = registerCommand({
       id: "command.palette",
-      title: "Toggle command palette",
-      category: "View",
+      title: t("commandPalette.toggle"),
+      category: t("commandPalette.category"),
       keywords: ["commands", "search"],
       run: togglePalette,
     });
@@ -86,7 +87,7 @@
       if (event.target === event.currentTarget) closePalette();
     }}
   >
-    <div class="palette" role="dialog" aria-modal="true" aria-label="Command palette">
+    <div class="palette" role="dialog" aria-modal="true" aria-label={t("commandPalette.title")}>
       <div class="palette-input-row">
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" aria-hidden="true" width="24" height="24">
           <defs>
@@ -104,8 +105,8 @@
           bind:value={query}
           oninput={onInput}
           onkeydown={onKeydown}
-          placeholder="Type a command…"
-          aria-label="Search commands"
+          placeholder={t("commandPalette.placeholder")}
+          aria-label={t("commandPalette.search")}
           role="combobox"
           aria-expanded="true"
           aria-controls="command-list"
@@ -116,7 +117,7 @@
         />
         <kbd>Esc</kbd>
       </div>
-      <div class="palette-list" id="command-list" role="listbox" aria-label="Commands">
+      <div class="palette-list" id="command-list" role="listbox" aria-label={t("commandPalette.commands")}>
         {#each commands as command, index (command.id)}
           <button
             class="palette-item"
@@ -135,13 +136,13 @@
             {/if}
           </button>
         {:else}
-          <div class="palette-empty">No commands match “{query}”.</div>
+          <div class="palette-empty">{t("commandPalette.noMatches", { query })}</div>
         {/each}
       </div>
       <div class="palette-footer">
-        <span><kbd>↑</kbd><kbd>↓</kbd> navigate</span>
-        <span><kbd>Enter</kbd> run</span>
-        <span><kbd>Esc</kbd> close</span>
+        <span><kbd>↑</kbd><kbd>↓</kbd> {t("commandPalette.navigate")}</span>
+        <span><kbd>Enter</kbd> {t("commandPalette.run")}</span>
+        <span><kbd>Esc</kbd> {t("commandPalette.close")}</span>
       </div>
     </div>
   </div>

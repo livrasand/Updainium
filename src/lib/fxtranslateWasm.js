@@ -1,13 +1,3 @@
-// @ts-nocheck
-/* @ts-self-types="./fxtranslate_wasm.d.ts" */
-
-/**
- * A translation engine callable from JavaScript.
- *
- * Owns its [`Engine`] (and, transitively, owned copies of the model bytes — the
- * engine borrows nothing from the `Uint8Array`s passed to the constructor), so
- * it stays valid across `translate` calls without the host holding the buffers.
- */
 class Translator {
     __destroy_into_raw() {
         const ptr = this.__wbg_ptr;
@@ -395,7 +385,6 @@ function __wbg_get_imports() {
             getDataViewMemory0().setInt32(arg0 + 4 * 0, ptr1, true);
         },
         __wbindgen_cast_0000000000000001: function(arg0, arg1) {
-            // Cast intrinsic for `Ref(String) -> Externref`.
             const ret = getStringFromWasm0(arg0, arg1);
             return ret;
         },
@@ -534,7 +523,6 @@ if (!('encodeInto' in cachedTextEncoder)) {
 
 let WASM_VECTOR_LEN = 0;
 
-// @ts-nocheck
 let _wasm = null;
 let wasmModule = null;
 let wasmInstance = null;
@@ -554,7 +542,6 @@ export function getWasm() {
   return _wasm;
 }
 
-// Create a proxy that delegates to _wasm at call time
 const wasm = new Proxy({}, {
   get(target, prop) {
     return getWasm()[prop];

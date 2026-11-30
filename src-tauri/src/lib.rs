@@ -10,9 +10,9 @@ use std::{
     time::Duration,
 };
 mod backup;
+mod deep_link;
 mod github;
 mod process;
-mod deep_link;
 use sha2::{Digest, Sha256};
 #[cfg(not(target_os = "macos"))]
 use tauri::menu::Submenu;
@@ -96,7 +96,11 @@ fn prepare_linux_rendering() {
 fn prepare_linux_rendering() {}
 
 #[tauri::command]
-async fn download_and_decompress_model(app: tauri::AppHandle, url: String, expected_hash: Option<String>) -> Result<tauri::ipc::Response, String> {
+async fn download_and_decompress_model(
+    _app: tauri::AppHandle,
+    url: String,
+    expected_hash: Option<String>,
+) -> Result<tauri::ipc::Response, String> {
     let client = reqwest::Client::new();
     let response = client.get(&url).send().await.map_err(|e| e.to_string())?;
     if !response.status().is_success() {
@@ -105,12 +109,14 @@ async fn download_and_decompress_model(app: tauri::AppHandle, url: String, expec
     let compressed = response.bytes().await.map_err(|e| e.to_string())?;
     eprintln!("Downloaded {} bytes from {}", compressed.len(), url);
 
-    // Decompress zstd
     let decompressed = zstd::stream::decode_all(&compressed[..])
         .map_err(|e| format!("zstd decompression failed: {}", e))?;
-    eprintln!("Decompressed {} -> {} bytes", compressed.len(), decompressed.len());
+    eprintln!(
+        "Decompressed {} -> {} bytes",
+        compressed.len(),
+        decompressed.len()
+    );
 
-    // Verify SHA-256 of decompressed data if provided
     if let Some(hash) = expected_hash {
         let mut hasher = Sha256::new();
         hasher.update(&decompressed);
@@ -121,7 +127,6 @@ async fn download_and_decompress_model(app: tauri::AppHandle, url: String, expec
         }
     }
 
-    // Binary response: reaches JS as an ArrayBuffer instead of a huge JSON number array.
     Ok(tauri::ipc::Response::new(decompressed))
 }
 
@@ -173,8 +178,6 @@ pub fn run() {
 
             deep_link::install(app);
 
-            // A link that launched the app is stored by the plugin (macOS open-url event,
-            // or argv on Windows/Linux). Links received while running arrive via on_open_url.
             let startup_urls: Vec<String> = app
                 .deep_link()
                 .get_current()
@@ -188,18 +191,43 @@ pub fn run() {
 
             let open_url_handle = app.handle().clone();
             app.deep_link().on_open_url(move |event| {
-                let urls: Vec<String> = event.urls().into_iter().map(|url| url.to_string()).collect();
+                let urls: Vec<String> = event
+                    .urls()
+                    .into_iter()
+                    .map(|url| url.to_string())
+                    .collect();
                 deep_link::handle_urls(&open_url_handle, &urls);
                 show_main_window(&open_url_handle);
             });
 
-            let status = MenuItem::with_id(app, "update-status", "No update checks yet", false, None::<&str>)?;
-            let show_updates = MenuItem::with_id(app, "show-updates", "Show available updates", true, None::<&str>)?;
-            let check_now = MenuItem::with_id(app, "check-now", "Check for updates now", true, None::<&str>)?;
+            let status = MenuItem::with_id(
+                app,
+                "update-status",
+                "No update checks yet",
+                false,
+                None::<&str>,
+            )?;
+            let show_updates = MenuItem::with_id(
+                app,
+                "show-updates",
+                "Show available updates",
+                true,
+                None::<&str>,
+            )?;
+            let check_now = MenuItem::with_id(
+                app,
+                "check-now",
+                "Check for updates now",
+                true,
+                None::<&str>,
+            )?;
             let open = MenuItem::with_id(app, "open", "Open Updainium", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let separator = PredefinedMenuItem::separator(app)?;
-            let menu = Menu::with_items(app, &[&status, &show_updates, &check_now, &separator, &open, &quit])?;
+            let menu = Menu::with_items(
+                app,
+                &[&status, &show_updates, &check_now, &separator, &open, &quit],
+            )?;
             app.manage(TrayStatusItem(status));
             let icon = app
                 .default_window_icon()
@@ -316,7 +344,15 @@ fn open_in_editor(path: String) -> Result<(), String> {
                 return Ok(());
             }
         }
-        for editor in ["xdg-open", "gnome-text-editor", "gedit", "kate", "xed", "mousepad", "nano"] {
+        for editor in [
+            "xdg-open",
+            "gnome-text-editor",
+            "gedit",
+            "kate",
+            "xed",
+            "mousepad",
+            "nano",
+        ] {
             if Command::new(editor).arg(&path).spawn().is_ok() {
                 return Ok(());
             }
@@ -338,7 +374,10 @@ fn show_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
 struct TrayStatusItem(MenuItem<tauri::Wry>);
 
 #[tauri::command]
-fn set_tray_update_status(status: tauri::State<'_, TrayStatusItem>, count: usize) -> Result<(), String> {
+fn set_tray_update_status(
+    status: tauri::State<'_, TrayStatusItem>,
+    count: usize,
+) -> Result<(), String> {
     let text = match count {
         0 => "Everything is up to date".to_string(),
         1 => "1 update available".to_string(),
@@ -1330,10 +1369,7 @@ fn save_download_meta(
 }
 
 #[tauri::command]
-async fn cancel_download(
-    app: tauri::AppHandle,
-    download_id: String,
-) -> Result<(), String> {
+async fn cancel_download(app: tauri::AppHandle, download_id: String) -> Result<(), String> {
     let state = app.state::<DownloadsState>();
     let downloads = state.downloads.lock().await;
     if let Some(control) = downloads.get(&download_id) {
@@ -1344,10 +1380,7 @@ async fn cancel_download(
 }
 
 #[tauri::command]
-async fn pause_download(
-    app: tauri::AppHandle,
-    download_id: String,
-) -> Result<(), String> {
+async fn pause_download(app: tauri::AppHandle, download_id: String) -> Result<(), String> {
     let state = app.state::<DownloadsState>();
     let downloads = state.downloads.lock().await;
     if let Some(control) = downloads.get(&download_id) {
@@ -1357,10 +1390,7 @@ async fn pause_download(
 }
 
 #[tauri::command]
-async fn resume_download(
-    app: tauri::AppHandle,
-    download_id: String,
-) -> Result<(), String> {
+async fn resume_download(app: tauri::AppHandle, download_id: String) -> Result<(), String> {
     let state = app.state::<DownloadsState>();
     let downloads = state.downloads.lock().await;
     if let Some(control) = downloads.get(&download_id) {
@@ -1395,7 +1425,10 @@ async fn download_release_asset_resilient(
         new_control
     };
 
-    let directory = app.path().app_cache_dir().map_err(|error| error.to_string())?;
+    let directory = app
+        .path()
+        .app_cache_dir()
+        .map_err(|error| error.to_string())?;
     fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
 
     #[cfg(unix)]
@@ -1428,7 +1461,9 @@ async fn download_release_asset_resilient(
         etag = meta.etag;
         last_modified = meta.last_modified;
     } else if temporary.exists() {
-        received = fs::metadata(&temporary).map_err(|error| error.to_string())?.len();
+        received = fs::metadata(&temporary)
+            .map_err(|error| error.to_string())?
+            .len();
     }
 
     let mut attempt = 0;
@@ -1455,10 +1490,7 @@ async fn download_release_asset_resilient(
             .header(reqwest::header::USER_AGENT, "Updainium");
 
         if received > 0 {
-            request = request.header(
-                reqwest::header::RANGE,
-                format!("bytes={}-", received),
-            );
+            request = request.header(reqwest::header::RANGE, format!("bytes={}-", received));
             if let Some(etag_val) = &etag {
                 request = request.header(reqwest::header::IF_RANGE, etag_val);
             } else if let Some(lm) = &last_modified {
@@ -1513,8 +1545,14 @@ async fn download_release_asset_resilient(
             }
         }
 
-        let response_etag = response.headers().get(reqwest::header::ETAG).and_then(|v| v.to_str().ok().map(|s| s.to_owned()));
-        let response_last_modified = response.headers().get(reqwest::header::LAST_MODIFIED).and_then(|v| v.to_str().ok().map(|s| s.to_owned()));
+        let response_etag = response
+            .headers()
+            .get(reqwest::header::ETAG)
+            .and_then(|v| v.to_str().ok().map(|s| s.to_owned()));
+        let response_last_modified = response
+            .headers()
+            .get(reqwest::header::LAST_MODIFIED)
+            .and_then(|v| v.to_str().ok().map(|s| s.to_owned()));
 
         let mut file: fs::File = if status == reqwest::StatusCode::PARTIAL_CONTENT {
             fs::OpenOptions::new()
@@ -1555,7 +1593,13 @@ async fn download_release_asset_resilient(
             file.write_all(&chunk).map_err(|error| error.to_string())?;
             chunk_received += chunk.len() as u64;
             if last_emit.elapsed() >= Duration::from_millis(100) {
-                emit_download_progress(&app, &download_id, "downloading", start_received + chunk_received, total);
+                emit_download_progress(
+                    &app,
+                    &download_id,
+                    "downloading",
+                    start_received + chunk_received,
+                    total,
+                );
                 last_emit = std::time::Instant::now();
             }
         }
@@ -1569,13 +1613,13 @@ async fn download_release_asset_resilient(
 
         let final_received = start_received + chunk_received;
 
-        // Always hash the complete file on disk to ensure correctness
-        // (resumed downloads only hash new chunks, so re-hash everything).
         let mut file_hasher = Sha256::new();
         let mut hash_file = fs::File::open(&temporary).map_err(|error| error.to_string())?;
         let mut buffer = [0u8; 8192];
         loop {
-            let read = hash_file.read(&mut buffer).map_err(|error| error.to_string())?;
+            let read = hash_file
+                .read(&mut buffer)
+                .map_err(|error| error.to_string())?;
             if read == 0 {
                 break;
             }
@@ -1607,7 +1651,10 @@ async fn download_release_asset_resilient(
         fs::rename(&temporary, &destination).map_err(|error| error.to_string())?;
 
         #[cfg(unix)]
-        if destination.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("appimage")) {
+        if destination
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("appimage"))
+        {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(&destination, fs::Permissions::from_mode(0o755))
                 .map_err(|error| error.to_string())?;
@@ -1686,8 +1733,14 @@ mod tests {
 
     #[test]
     fn sanitizes_download_file_names() {
-        assert_eq!(sanitize_download_file_name("app 1.2.3.msi").unwrap(), "app_1.2.3.msi");
-        assert_eq!(sanitize_download_file_name("a/b/c.AppImage").unwrap(), "a_b_c.AppImage");
+        assert_eq!(
+            sanitize_download_file_name("app 1.2.3.msi").unwrap(),
+            "app_1.2.3.msi"
+        );
+        assert_eq!(
+            sanitize_download_file_name("a/b/c.AppImage").unwrap(),
+            "a_b_c.AppImage"
+        );
         assert!(sanitize_download_file_name("").is_err());
         assert!(sanitize_download_file_name(".hidden").is_err());
     }
@@ -1695,10 +1748,15 @@ mod tests {
     #[test]
     fn normalizes_expected_sha256() {
         assert_eq!(
-            normalize_expected_sha256(Some("ABC".repeat(21) + "A")).unwrap().unwrap().len(),
+            normalize_expected_sha256(Some("ABC".repeat(21) + "A"))
+                .unwrap()
+                .unwrap()
+                .len(),
             64
         );
-        assert!(normalize_expected_sha256(Some(format!("sha256:{}", "ABC".repeat(21) + "A"))).is_ok());
+        assert!(
+            normalize_expected_sha256(Some(format!("sha256:{}", "ABC".repeat(21) + "A"))).is_ok()
+        );
         assert!(normalize_expected_sha256(Some("too-short".to_owned())).is_err());
         assert_eq!(normalize_expected_sha256(None).unwrap(), None);
     }

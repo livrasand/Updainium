@@ -1,5 +1,6 @@
 import { BaseDirectory } from "@tauri-apps/api/path";
 import { copyFile, exists, mkdir, readDir, readTextFile, remove, writeTextFile } from "@tauri-apps/plugin-fs";
+import { t } from "./i18n.ts";
 
 const THEME_STYLE_ID = "updainium-active-theme";
 const CUSTOM_STYLE_ID = "updainium-custom-styles";
@@ -272,7 +273,7 @@ export async function loadInitScript(): Promise<void> {
 
 export async function installLocalTheme(sourcePath: string): Promise<string> {
   const name = sourcePath.split(/[\\\/]/).pop();
-  if (!name || !name.endsWith(".css")) throw new Error("Choose a .css theme file.");
+  if (!name || !name.endsWith(".css")) throw new Error(t("themes.chooseCssFile"));
   await mkdir("themes", { baseDir: BaseDirectory.AppConfig, recursive: true });
   await copyFile(sourcePath, `themes/${name}`, { toPathBaseDir: BaseDirectory.AppConfig });
   await setActiveTheme(name);

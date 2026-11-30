@@ -1,5 +1,3 @@
-/// <reference lib="webworker" />
-// Runs the fxtranslate WASM engine off the UI thread so translating never freezes the app.
 import { init, Translator } from "./fxtranslateWasm.js";
 import { cleanTranslationText } from "./translationEngine";
 
@@ -33,7 +31,6 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
     const translators = pipelines.get(request.key);
     if (!translators) throw new Error(`Translator not loaded: ${request.key}`);
     let text = request.text;
-    // Pivot pairs (e.g. es->de via en) run each leg in order.
     for (const translator of translators) text = translator.translate_long(text);
     self.postMessage({ id: request.id, ok: true, text: cleanTranslationText(text) });
   } catch (error) {

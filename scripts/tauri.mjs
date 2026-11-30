@@ -9,15 +9,11 @@ const channel = (process.env.RELEASE_CHANNEL || process.env.VITE_RELEASE_CHANNEL
 let cliArgs = [...args];
 
 if (subcommand === "dev") {
-  // Development builds always use the dev icon.
   cliArgs = ["dev", "--config", "src-tauri/tauri.dev.conf.json", ...rest];
 } else if (subcommand === "build" && (channel === "beta" || channel === "canary")) {
   cliArgs = ["build", "--config", `src-tauri/tauri.${channel}.conf.json`, ...rest];
 }
 
-// Run the Tauri CLI entrypoint with the current Node binary. Spawning
-// node_modules/.bin/tauri.cmd directly fails on Windows with EINVAL in
-// Node 22.23+, and shell: true would mangle JSON --config arguments.
 const cliEntry = path.join("node_modules", "@tauri-apps", "cli", "tauri.js");
 
 const child = spawn(process.execPath, [cliEntry, ...cliArgs], {

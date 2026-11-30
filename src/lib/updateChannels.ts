@@ -139,7 +139,6 @@ export function isUpdateEligible(
 export const isEligibleForUpdates = isUpdateEligible;
 export const canReceiveUpdate = isUpdateEligible;
 
-// Channel-aware filtering of a list of releases/versions.
 export function filterReleasesForChannel(
   releases: string[],
   channel: UpdateChannel,
