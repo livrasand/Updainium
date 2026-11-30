@@ -1,6 +1,7 @@
 import { BaseDirectory } from "@tauri-apps/api/path";
 import { exists, readDir, readTextFile } from "@tauri-apps/plugin-fs";
 import { registerCommand, type Command } from "./commands";
+import { t } from "./i18n.ts";
 import { isMac, registerKeybinding } from "./keymap";
 import { giteaProvider } from "./providers/gitea";
 import { githubProvider } from "./providers/github";
@@ -512,16 +513,16 @@ export function resolveProvider(input: string | URL): {
   try {
     url = typeof input === "string" ? new URL(input) : input;
   } catch {
-    throw new Error("Enter a valid URL.");
+    throw new Error(t("validation.enterValidUrl"));
   }
   if (url.protocol !== "https:" || url.username || url.password) {
-    throw new Error("The source must use a valid HTTPS URL.");
+    throw new Error(t("validation.httpsUrl"));
   }
   const provider =
     providers.find((candidate) => candidate.match(url)) ?? providers[providers.length - 1];
   const reference = provider.reference(url);
   if (reference.repositoryPath.split("/").length < 2) {
-    throw new Error("The URL must point to a public repository.");
+    throw new Error(t("validation.publicRepository"));
   }
   return { provider, reference };
 }

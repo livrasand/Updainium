@@ -473,5 +473,4 @@ export function filterPreferenceKey(): string {
   return "plugins.applicationFilters";
 }
 
-// Re-export ignored helpers from update channels for convenience.
 export { isIgnored, getIgnoredApps, getActiveApps } from "./updateChannels.ts";

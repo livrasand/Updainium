@@ -1,4 +1,5 @@
 import type { TrackedSource } from "./catalog.ts";
+import { t } from "./i18n.ts";
 
 export type DownloadProgress = {
   downloadId: string;
@@ -106,7 +107,7 @@ export function createDownloadManager(dependencies: DownloadDependencies) {
       if (state.isSelf) {
         return {
           ok: false,
-          message: "Updating Updainium itself stays manual: close Updainium before completing the installer.",
+          message: t("download.selfUpdateManual"),
         };
       }
       if (!state.running) return { ok: true, session: null };
@@ -135,7 +136,7 @@ export function createDownloadManager(dependencies: DownloadDependencies) {
 
   async function downloadAndOpen(source: TrackedSource): Promise<DownloadResult> {
     if (!source.assetUrl) {
-      return { source, ok: false, error: "This app has no downloadable release asset." };
+      return { source, ok: false, error: t("download.noAsset") };
     }
 
     setState(source.id, { status: "downloading", received: 0, total: null, retryCount: 0 });
@@ -183,16 +184,16 @@ export function createDownloadManager(dependencies: DownloadDependencies) {
     while (retryCount <= MAX_RETRIES) {
       const state = getState(source.id);
       if (state.status === "cancelling") {
-        setState(source.id, { status: "idle", error: "Download cancelled" });
-        return { source: { ...working, error: "Download cancelled" }, ok: false, error: "Download cancelled" };
+        setState(source.id, { status: "idle", error: t("download.cancelled") });
+        return { source: { ...working, error: t("download.cancelled") }, ok: false, error: t("download.cancelled") };
       }
 
       while (getState(source.id).status === "paused") {
         await new Promise((resolve) => setTimeout(resolve, 200));
         const updated = getState(source.id);
         if (updated.status === "cancelling") {
-          setState(source.id, { status: "idle", error: "Download cancelled" });
-          return { source: { ...working, error: "Download cancelled" }, ok: false, error: "Download cancelled" };
+          setState(source.id, { status: "idle", error: t("download.cancelled") });
+          return { source: { ...working, error: t("download.cancelled") }, ok: false, error: t("download.cancelled") };
         }
         if (updated.status !== "paused") break;
       }
@@ -238,9 +239,9 @@ export function createDownloadManager(dependencies: DownloadDependencies) {
         lastError = error;
         const message = error instanceof Error ? error.message : String(error);
 
-        if (message === "Download cancelled") {
+        if (message === t("download.cancelled")) {
           setState(source.id, { status: "idle", error: undefined });
-          return { source: { ...working, error: "Download cancelled" }, ok: false, error: "Download cancelled" };
+          return { source: { ...working, error: t("download.cancelled") }, ok: false, error: t("download.cancelled") };
         }
 
         retryCount += 1;
@@ -294,7 +295,6 @@ export function createDownloadManager(dependencies: DownloadDependencies) {
     try {
       await dependencies.invoke("pause_download", { downloadId });
     } catch {
-      // Ignore pause errors; local state is authoritative
     }
   }
 
@@ -303,7 +303,6 @@ export function createDownloadManager(dependencies: DownloadDependencies) {
     try {
       await dependencies.invoke("resume_download", { downloadId });
     } catch {
-      // Ignore resume errors; local state is authoritative
     }
   }
 
@@ -312,7 +311,6 @@ export function createDownloadManager(dependencies: DownloadDependencies) {
     try {
       await dependencies.invoke("cancel_download", { downloadId });
     } catch {
-      // Ignore cancel errors; local state is authoritative
     }
     setState(downloadId, { status: "idle" });
   }

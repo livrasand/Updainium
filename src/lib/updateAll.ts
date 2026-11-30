@@ -1,6 +1,7 @@
 import type { TrackedSource } from "./catalog.ts";
 import { extractVersionNumbers, resolveInstalledVersion, hasUpdate as hasVersionUpdate } from "./versionComparison.ts";
 import { isIgnored, isSkippedVersion, isPrereleaseVersion } from "./updateChannels.ts";
+import { t } from "./i18n.ts";
 import { createDownloadManager, type DownloadDependencies, type DownloadResult } from "./downloadFlow.ts";
 
 export type UpdateAllStatus =
@@ -90,9 +91,6 @@ export function isVerifiedSource(source: TrackedSource | null | undefined): bool
   if (!source) return false;
   if (source.verificationStatus === "verified") return true;
   if (source.hashVerified === true) return true;
-  // Be conservative: a source that has been explicitly marked verified via either
-  // mechanism counts. Everything else (pending, unverified, failed, unavailable)
-  // is excluded from the automatic update process.
   return false;
 }
 
@@ -139,8 +137,6 @@ export function isEligibleForUpdateAll(
 ): boolean {
   if (!source || !source.assetUrl) return false;
   if (!isVerifiedSource(source)) return false;
-  // Update channels & version management: excluded apps / skipped versions do
-  // not participate in Smart Update All.
   if (isIgnored(source)) return false;
   if (source.skippedVersion && isSkippedVersion(source, source.version)) return false;
   const channel = source.updateChannel === "pre-release" ? "pre-release" : "stable";
@@ -148,7 +144,6 @@ export function isEligibleForUpdateAll(
   const installed = resolveInstalledForSource(source, installedVersions);
   if (!installed) return false;
   if (!hasVersionUpdate(installed, source.version)) return false;
-  // Exclude self-updates of Updainium from automatic processing.
   if (source.appIdentifier === "com.livrasand.updainium") return false;
   return true;
 }
@@ -216,7 +211,6 @@ export function createUpdateAllManager(dependencies: UpdateAllDependencies = {})
   ): Promise<UpdateAllResult> {
     cancelled = false;
     let resolvedOptions: UpdateAllOptions = (options as UpdateAllOptions) ?? {};
-    // Allow callers to pass an installedVersions map directly as the second arg.
     const optionValues = Object.values(options ?? {});
     const looksLikeInstalledVersionsMap =
       optionValues.length > 0 &&
@@ -242,7 +236,6 @@ export function createUpdateAllManager(dependencies: UpdateAllDependencies = {})
 
     let skipped = allSources.length - eligible.length;
 
-    // Major-version confirmation.
     let proceedWithMajor = true;
     const confirmFn =
       deps.confirmMajor ?? deps.confirm ?? deps.requestConfirm;
@@ -273,7 +266,6 @@ export function createUpdateAllManager(dependencies: UpdateAllDependencies = {})
     let cancelledCount = 0;
     const results: UpdateAllItemResult[] = [];
 
-    // Mark skipped majors already handled above; ensure non-processed eligible are skipped.
     for (const source of eligible) {
       if (!toProcess.includes(source)) {
         if (statuses[source.id] !== "skipped") {
@@ -303,7 +295,7 @@ export function createUpdateAllManager(dependencies: UpdateAllDependencies = {})
           source,
           ok: false,
           cancelled: true,
-          error: "Cancelled",
+          error: t("updateAll.cancelled"),
           major: majorUpdates.some((item) => item.source.id === source.id),
           installedVersion: resolveInstalledForSource(source, installedVersions),
         });
@@ -364,7 +356,7 @@ export function createUpdateAllManager(dependencies: UpdateAllDependencies = {})
           installedVersion: resolveInstalledForSource(source, installedVersions),
         });
       } else if (
-        result.error === "Download cancelled" ||
+        result.error === t("download.cancelled") ||
         cancelled ||
         isCancelledNow()
       ) {
@@ -375,13 +367,10 @@ export function createUpdateAllManager(dependencies: UpdateAllDependencies = {})
           source: result.source,
           ok: false,
           cancelled: true,
-          error: result.error ?? "Download cancelled",
+          error: result.error ?? t("download.cancelled"),
           major: majorUpdates.some((item) => item.source.id === source.id),
           installedVersion: resolveInstalledForSource(source, installedVersions),
         });
-        // Cancel the whole operation.
-        // Stop processing remaining items.
-        // Mark remaining pending as cancelled.
       } else {
         failed += 1;
         statuses[source.id] = "failed";
@@ -408,7 +397,6 @@ export function createUpdateAllManager(dependencies: UpdateAllDependencies = {})
       if (cancelled) break;
     }
 
-    // If cancelled mid-flight, mark any still-pending processed items as cancelled.
     if (cancelled) {
       for (const source of toProcess) {
         if (statuses[source.id] === "pending" || statuses[source.id] === "downloading") {
@@ -418,7 +406,7 @@ export function createUpdateAllManager(dependencies: UpdateAllDependencies = {})
             source,
             ok: false,
             cancelled: true,
-            error: "Cancelled",
+            error: t("updateAll.cancelled"),
             major: majorUpdates.some((item) => item.source.id === source.id),
             installedVersion: resolveInstalledForSource(source, installedVersions),
           });
@@ -479,7 +467,6 @@ export const createUpdateManager = createUpdateAllManager;
 export const createSmartUpdateManager = createUpdateAllManager;
 
 export async function updateAllFlow(...args: unknown[]): Promise<UpdateAllResult> {
-  // Flexible argument parsing.
   let sources: TrackedSource[] = [];
   let dependencies: UpdateAllDependencies = {} as UpdateAllDependencies;
   let options: UpdateAllOptions = {};
@@ -502,7 +489,6 @@ export async function updateAllFlow(...args: unknown[]): Promise<UpdateAllResult
         dependencies = obj as UpdateAllDependencies;
         options = (args[2] as UpdateAllOptions) ?? {};
       } else {
-        // Treat second as installedVersions map.
         options = { installedVersions: obj as Record<string, string | null>, ...(args[2] as object) };
         dependencies = (args[2] as UpdateAllDependencies) ?? {};
       }
@@ -519,7 +505,6 @@ export async function updateAllFlow(...args: unknown[]): Promise<UpdateAllResult
     const depsCandidate =
       (obj.dependencies ?? obj.deps ?? obj.managerDeps ?? null) as UpdateAllDependencies | null;
     dependencies = (depsCandidate ?? obj) as UpdateAllDependencies;
-    // Avoid treating sources as deps.
     if (dependencies === (obj as UpdateAllDependencies)) {
       const { sources: _s, apps: _a, items: _i, dependencies: _d, deps: _dp, options: _o, installedVersions: _iv, ...rest } =
         obj as Record<string, unknown>;
@@ -560,7 +545,6 @@ export const createUpdateAllOperation = createUpdateAllManager;
 export const UpdateAllManager = createUpdateAllManager;
 export const SmartUpdateAllManager = createUpdateAllManager;
 export const UpdateAll = createUpdateAllManager;
-// Common eligibility / major-version helper aliases.
 export const eligible = getEligibleUpdates;
 export const getEligible = getEligibleUpdates;
 export const getUpdates = getEligibleUpdates;

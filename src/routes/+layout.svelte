@@ -29,6 +29,7 @@
     isEditableTarget,
   } from "#lib/keymap";
   import { getSettings, loadSettings } from "#lib/settings.svelte";
+  import { t } from "#lib/i18n";
 
   let { children }: { children: Snippet } = $props();
   let copied = $state(false);
@@ -57,7 +58,7 @@
         enabled: getSettings().backgroundEnabled,
       }).catch((error: unknown) => {
         showSnackbar(
-          `Could not apply background settings: ${error instanceof Error ? error.message : String(error)}`,
+          t("errors.couldNotApplyBackgroundSettings", { error: error instanceof Error ? error.message : String(error) }),
           6000,
           "error",
         );
@@ -100,78 +101,78 @@
     const disposers = [
       registerCommand({
         id: "plugins.installLocal",
-        title: "Install local plugin…",
-        category: "Plugins",
+        title: t("commands.plugins.installLocal"),
+        category: t("commands.plugins.category"),
         keywords: ["plugin", "add", "js"],
         run: installLocalPlugin,
       }),
       registerCommand({
         id: "plugins.listInstalled",
-        title: "List installed plugins",
-        category: "Plugins",
+        title: t("commands.plugins.listInstalled"),
+        category: t("commands.plugins.category"),
         keywords: ["plugin", "installed", "show"],
         run: listPlugins,
       }),
       registerCommand({
         id: "plugins.uninstall",
-        title: "Uninstall plugin…",
-        category: "Plugins",
+        title: t("commands.plugins.uninstall"),
+        category: t("commands.plugins.category"),
         keywords: ["plugin", "remove", "delete"],
         run: uninstallPlugin,
       }),
       registerCommand({
         id: "themes.installLocal",
-        title: "Install local theme…",
-        category: "Themes",
+        title: t("commands.themes.installLocal"),
+        category: t("commands.themes.category"),
         keywords: ["theme", "css", "style", "install"],
         run: installThemeHandler,
       }),
       registerCommand({
         id: "themes.listInstalled",
-        title: "List installed themes",
-        category: "Themes",
+        title: t("commands.themes.listInstalled"),
+        category: t("commands.themes.category"),
         keywords: ["theme", "installed", "show", "css"],
         run: listThemesHandler,
       }),
       registerCommand({
         id: "themes.select",
-        title: "Select theme…",
-        category: "Themes",
+        title: t("commands.themes.select"),
+        category: t("commands.themes.category"),
         keywords: ["theme", "switch", "active", "apply"],
         run: selectThemeHandler,
       }),
       registerCommand({
         id: "themes.uninstall",
-        title: "Uninstall theme…",
-        category: "Themes",
+        title: t("commands.themes.uninstall"),
+        category: t("commands.themes.category"),
         keywords: ["theme", "remove", "delete"],
         run: uninstallThemeHandler,
       }),
       registerCommand({
         id: "config.openSettingsJson",
-        title: "Open settings.json",
-        category: "Advanced",
+        title: t("commands.config.openSettingsJson"),
+        category: t("commands.config.category"),
         keywords: ["config", "json", "raw"],
         run: () => openConfigFile("settings.json"),
       }),
       registerCommand({
         id: "config.openKeymapJson",
-        title: "Open keymap.json",
-        category: "Advanced",
+        title: t("commands.config.openKeymapJson"),
+        category: t("commands.config.category"),
         keywords: ["config", "json", "shortcuts", "raw"],
         run: () => openConfigFile("keymap.json"),
       }),
       registerCommand({
         id: "config.openStylesCss",
-        title: "Open styles.css",
-        category: "Advanced",
+        title: t("commands.config.openStylesCss"),
+        category: t("commands.config.category"),
         keywords: ["styles", "css", "custom", "theme"],
         run: () => openConfigFile("styles.css"),
       }),
       registerCommand({
         id: "config.openInitJs",
-        title: "Open init.js",
-        category: "Advanced",
+        title: t("commands.config.openInitJs"),
+        category: t("commands.config.category"),
         keywords: ["init", "js", "script", "startup"],
         run: () => openConfigFile("init.js"),
       }),
@@ -194,7 +195,9 @@
   async function listPlugins(): Promise<void> {
     const plugins = await listInstalledPlugins();
     showSnackbar(
-      plugins.length ? `Installed plugins:\n${plugins.join("\n")}` : "No plugins are installed.",
+      plugins.length
+        ? t("plugins.installedList", { list: plugins.join("\n") })
+        : t("plugins.noneInstalled"),
       10000,
     );
   }
@@ -202,7 +205,7 @@
   async function uninstallPlugin(): Promise<void> {
     const plugins = await listInstalledPlugins();
     if (!plugins.length) {
-      showSnackbar("No plugins are installed.");
+      showSnackbar(t("plugins.noneInstalled"));
       return;
     }
 
@@ -211,7 +214,7 @@
     const selected = await openFileDialog({
       defaultPath: pluginDirectory,
       multiple: false,
-      filters: [{ name: "Installed JavaScript plugin", extensions: ["js"] }],
+      filters: [{ name: t("plugins.filters.installedJs"), extensions: ["js"] }],
     });
     if (!selected || Array.isArray(selected)) return;
 
@@ -221,52 +224,56 @@
       ? selectedPath.slice(pluginPathPrefix.length)
       : "";
     if (!name || name.includes("/") || !plugins.includes(name)) {
-      throw new Error("Choose a plugin from the installed plugins folder.");
+      throw new Error(t("plugins.chooseFromFolder"));
     }
-    if (!(await confirmDialog(`Uninstall ${name}? Its commands and providers will stop loading.`))) return;
+    if (!(await confirmDialog(t("plugins.uninstallConfirm", { name })))) return;
 
     await remove(`plugins/${name}`, { baseDir: BaseDirectory.AppConfig });
     await loadUserPlugins();
-    showSnackbar(`Plugin uninstalled: ${name}`);
+    showSnackbar(t("plugins.uninstalled", { name }));
   }
 
   async function installLocalPlugin(): Promise<void> {
     const selected = await openFileDialog({
       multiple: false,
-      filters: [{ name: "JavaScript plugin", extensions: ["js"] }],
+      filters: [{ name: t("plugins.filters.js"), extensions: ["js"] }],
     });
     if (!selected || Array.isArray(selected)) return;
     const name = selected.split(/[\\/]/).pop();
-    if (!name) throw new Error("Choose a .js plugin file.");
+    if (!name) throw new Error(t("plugins.chooseJsFile"));
     await mkdir("plugins", { baseDir: BaseDirectory.AppConfig, recursive: true });
     await copyFile(selected, `plugins/${name}`, { toPathBaseDir: BaseDirectory.AppConfig });
     await loadUserPlugins();
-    showSnackbar(`Plugin installed and loaded: ${name}`);
+    showSnackbar(t("plugins.installedAndLoaded", { name }));
   }
 
   async function installThemeHandler(): Promise<void> {
     const selected = await openFileDialog({
       multiple: false,
-      filters: [{ name: "CSS theme", extensions: ["css"] }],
+      filters: [{ name: t("themes.filters.css"), extensions: ["css"] }],
     });
     if (!selected || Array.isArray(selected)) return;
     const name = await installLocalTheme(selected);
-    showSnackbar(`Theme installed and applied: ${name}`);
+    showSnackbar(t("themes.installedAndApplied", { name }));
   }
 
   async function listThemesHandler(): Promise<void> {
     const themes = await listInstalledThemes();
     const active = await getActiveThemeName();
     const message = themes.length
-      ? `Installed themes:\n${themes.map((t) => (t === active ? `${t} (active)` : t)).join("\n")}`
-      : "No custom themes are installed.";
+      ? t("themes.installedList", {
+          list: themes
+            .map((theme) => (theme === active ? `${theme} ${t("themes.activeSuffix")}` : theme))
+            .join("\n"),
+        })
+      : t("themes.noneInstalled");
     showSnackbar(message, 10000);
   }
 
   async function selectThemeHandler(): Promise<void> {
     const themes = await listInstalledThemes();
     if (!themes.length) {
-      showSnackbar("No custom themes are installed. Install a theme first.");
+      showSnackbar(t("themes.installFirst"));
       return;
     }
     const configDirectory = await appConfigDir();
@@ -274,21 +281,21 @@
     const selected = await openFileDialog({
       defaultPath: themeDirectory,
       multiple: false,
-      filters: [{ name: "CSS theme", extensions: ["css"] }],
+      filters: [{ name: t("themes.filters.css"), extensions: ["css"] }],
     });
     if (!selected || Array.isArray(selected)) return;
     const name = selected.split(/[\\/]/).pop();
     if (!name || !themes.includes(name)) {
-      throw new Error("Choose a theme from the installed themes folder.");
+      throw new Error(t("themes.chooseFromFolder"));
     }
     await setActiveTheme(name);
-    showSnackbar(`Active theme set to: ${name}`);
+    showSnackbar(t("themes.activeSet", { name }));
   }
 
   async function uninstallThemeHandler(): Promise<void> {
     const themes = await listInstalledThemes();
     if (!themes.length) {
-      showSnackbar("No custom themes are installed.");
+      showSnackbar(t("themes.noneInstalled"));
       return;
     }
 
@@ -297,7 +304,7 @@
     const selected = await openFileDialog({
       defaultPath: themeDirectory,
       multiple: false,
-      filters: [{ name: "CSS theme", extensions: ["css"] }],
+      filters: [{ name: t("themes.filters.css"), extensions: ["css"] }],
     });
     if (!selected || Array.isArray(selected)) return;
 
@@ -307,16 +314,14 @@
       ? selectedPath.slice(themePathPrefix.length)
       : "";
     if (!name || name.includes("/") || !themes.includes(name)) {
-      throw new Error("Choose a theme from the installed themes folder.");
+      throw new Error(t("themes.chooseFromFolder"));
     }
-    if (!(await confirmDialog(`Uninstall ${name}?`))) return;
+    if (!(await confirmDialog(t("themes.uninstallConfirm", { name })))) return;
 
     await uninstallTheme(name);
-    showSnackbar(`Theme uninstalled: ${name}`);
+    showSnackbar(t("themes.uninstalled", { name }));
   }
 
-  // Single app-wide tooltip. Rendered once, fixed to the viewport, so no ancestor
-  // (overflow, transform, stacking context, sheets) can clip or cover it.
   type TooltipState = { text: string; x: number; y: number; flipped: boolean };
   let tooltip = $state<TooltipState | null>(null);
   let tooltipTarget: HTMLElement | null = null;
@@ -392,10 +397,10 @@
     <span class="snackbar-label">{snackbar.message}</span>
     {#if snackbar.kind === "error"}
       <button class="snackbar-action" type="button" onclick={copyErrorMessage}>
-        {copied ? "Copied" : "Copy"}
+        {copied ? t("actions.copied") : t("actions.copy")}
       </button>
     {/if}
-    <button class="snackbar-action" type="button" onclick={hideSnackbar}>Dismiss</button>
+    <button class="snackbar-action" type="button" onclick={hideSnackbar}>{t("actions.dismiss")}</button>
   </div>
 {/if}
 

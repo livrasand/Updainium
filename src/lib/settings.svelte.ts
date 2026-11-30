@@ -1,6 +1,7 @@
 import { appConfigDir, BaseDirectory } from "@tauri-apps/api/path";
 import { exists, mkdir, readTextFile, writeTextFile } from "@tauri-apps/plugin-fs";
 import { isValidTrackedSource, normalizeSavedSource, type TrackedSource } from "./catalog";
+import { t } from "./i18n.ts";
 
 export type Settings = {
   version: 1;
@@ -31,9 +32,9 @@ export function createDefaultSettings(): Settings {
 }
 
 function parseSettings(input: unknown): Settings {
-  if (!record(input)) throw new Error("Invalid settings.");
+  if (!record(input)) throw new Error(t("settings.invalid"));
   if (input.version !== undefined && input.version !== 1) {
-    throw new Error("Unsupported settings version.");
+    throw new Error(t("settings.unsupportedVersion"));
   }
   const sources = Array.isArray(input.sources)
     ? input.sources.map(normalizeSavedSource).filter(isValidTrackedSource)
@@ -104,7 +105,7 @@ function getByPath(value: unknown, path: string): unknown {
 function setByPath(settings: Settings, path: string, value: unknown): Settings {
   const parts = path.split(".").filter(Boolean);
   if (parts.length < 2 || parts[0] !== "plugins") {
-    throw new Error("Plugins can only write settings under 'plugins'.");
+    throw new Error(t("settings.pluginsOnly"));
   }
   const next: Settings = { ...settings, plugins: { ...settings.plugins } };
   let target = next.plugins as Record<string, unknown>;

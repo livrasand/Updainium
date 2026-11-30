@@ -73,9 +73,6 @@ fn next_poll_sleep(budget: &TimeBudget) -> Duration {
     std::cmp::min(QUIT_POLL_INTERVAL, remaining)
 }
 
-// ---------------------------------------------------------------------------
-// Commands.
-
 #[tauri::command]
 pub async fn get_running_app_state(
     app: tauri::AppHandle,
@@ -95,8 +92,6 @@ pub async fn get_running_app_state(
             &name,
             app_identifier.as_deref().map(str::trim),
         ) {
-            // Updainium itself is running by definition; its close and relaunch
-            // stay in the user's hands instead of automated quitting.
             return Ok(RunningAppState {
                 running: true,
                 launch_path: None,
@@ -161,8 +156,6 @@ pub async fn open_installed_app(
         ) {
             return Err("Updainium is already running, so it will not relaunch itself.".into());
         }
-        // A second running check prevents launching the same app twice if the
-        // user (or its installer) already reopened it.
         let state = running_state(&name, app_identifier.as_deref())?;
         if state.running {
             return Ok(false);
@@ -207,7 +200,7 @@ fn quit_app(app_name: &str, app_identifier: Option<&str>) -> Result<bool, String
     Err("Graceful app closing is not supported on this operating system.".into())
 }
 
-#[allow(unused_variables)] // `app_name` is only consumed by the Linux branch
+#[allow(unused_variables)]
 fn reopen_app(
     app_name: &str,
     app_identifier: Option<&str>,
@@ -416,9 +409,6 @@ mod tests {
     }
 }
 
-// ---------------------------------------------------------------------------
-// macOS implementation.
-
 #[cfg(target_os = "macos")]
 mod platform {
     use super::*;
@@ -494,9 +484,6 @@ mod platform {
                 .find(|bundle| bundle_matches_command(&command, bundle))
                 .cloned();
             if matched.is_none() {
-                // Without a resolvable bundle fall back to `/<name>.app/`
-                // inside the command line, but require the bundle's basename
-                // to match the app name so random `.app` runs are ignored.
                 matched = bundle_from_command(&command).filter(|bundle| {
                     bundle
                         .rsplit('/')
@@ -533,8 +520,6 @@ mod platform {
     }
 
     fn request_quit(app_identifier: Option<&str>, state: &MacosState) {
-        // The Apple event reaches menu-bar and background-run apps too and is
-        // the most graceful way out; SIGTERM is only a fallback.
         let mut bundle_identifier = state
             .launch_path
             .as_deref()
@@ -631,9 +616,6 @@ mod platform {
 #[cfg(target_os = "macos")]
 use platform::{open as open_macos, quit as quit_macos, running as running_macos};
 
-// ---------------------------------------------------------------------------
-// Windows implementation.
-
 #[cfg(target_os = "windows")]
 mod platform {
     use super::*;
@@ -699,7 +681,6 @@ mod platform {
             .map(|name| powershell_single_quoted(&name))
             .collect::<Vec<_>>()
             .join(",");
-        // Doubled braces escape the PowerShell `{}` blocks for `format!`.
         let script = format!(
             concat!(
                 "$ErrorActionPreference = 'SilentlyContinue'\n",
@@ -824,9 +805,6 @@ mod platform {
 #[cfg(target_os = "windows")]
 use platform::{open as open_windows, quit as quit_windows, running as running_windows};
 
-// ---------------------------------------------------------------------------
-// Linux implementation.
-
 #[cfg(target_os = "linux")]
 mod platform {
     use super::*;
@@ -859,7 +837,6 @@ mod platform {
             let Ok(pid) = file_name.to_string_lossy().parse::<u32>() else {
                 continue;
             };
-            // Never consider Updainium itself or init.
             if pid == own_pid || pid <= 1 {
                 continue;
             }
@@ -958,8 +935,6 @@ mod platform {
             .spawn()
             .map_err(|error| error.to_string())?;
         std::thread::spawn(move || {
-            // Reap the child; the process group keeps the app alive beyond
-            // Updainium's own lifetime anyway.
             let _ = child.wait();
         });
         Ok(true)

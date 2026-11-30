@@ -6,7 +6,6 @@ import { downloadAndOpenFlow } from "../src/lib/downloadFlow.ts";
 import { hasUpdate, resolveInstalledVersion } from "../src/lib/versionComparison.ts";
 
 test("critical flow: add app, check update, download, and open installer", async () => {
-  // 1. Add app.
   const tracked = buildTrackedSource(
     { url: "https://github.com/owner/repo", appIdentifier: "com.owner.repo" },
     [],
@@ -14,7 +13,6 @@ test("critical flow: add app, check update, download, and open installer", async
   assert.equal(tracked.repo, "github.com/owner/repo");
   assert.equal(tracked.version, "");
 
-  // 2. Check for an update.
   const checked = await checkSourceFlow(tracked, { os: "linux", arch: "x86_64" }, {
     fetchReleaseMetadata: async () => ({
       tag_name: "v2.0.0",
@@ -30,7 +28,6 @@ test("critical flow: add app, check update, download, and open installer", async
   assert.equal(checked.source.version, "v2.0.0");
   assert.equal(checked.source.assetUrl, "https://host/repo.AppImage");
 
-  // Simulate an older installed version to make the update visible.
   const installedSource = {
     ...checked.source,
     lastKnownInstalledVersion: "1.0.0",
@@ -39,7 +36,6 @@ test("critical flow: add app, check update, download, and open installer", async
   const installedVersion = resolveInstalledVersion(installedSource, null);
   assert.equal(hasUpdate(installedVersion, installedSource.version), true);
 
-  // 3. Download and 4. open/install the installer.
   const opened = [];
   const downloaded = await downloadAndOpenFlow(installedSource, {
     invoke: async (command) => {

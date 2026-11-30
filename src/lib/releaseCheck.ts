@@ -5,6 +5,7 @@ import { gitlabProvider } from "./providers/gitlab.ts";
 import type { TrackedSource } from "./catalog";
 import type { Release } from "./providers/types";
 import { getUpdateChannel } from "./updateChannels.ts";
+import { t } from "./i18n.ts";
 
 export type ReleaseCheckDependencies = {
   fetchReleaseMetadata: (apiUrls: string[]) => Promise<unknown>;
@@ -25,16 +26,16 @@ function resolveProvider(input: string | URL): { provider: (typeof providers)[nu
   try {
     url = typeof input === "string" ? new URL(input) : input;
   } catch {
-    throw new Error("Enter a valid URL.");
+    throw new Error(t("validation.enterValidUrl"));
   }
   if (url.protocol !== "https:" || url.username || url.password) {
-    throw new Error("The source must use a valid HTTPS URL.");
+    throw new Error(t("validation.httpsUrl"));
   }
   const provider =
     providers.find((candidate) => candidate.match(url)) ?? providers[providers.length - 1];
   const reference = provider.reference(url);
   if (reference.repositoryPath.split("/").length < 2) {
-    throw new Error("The URL must point to a public repository.");
+    throw new Error(t("validation.publicRepository"));
   }
   return { provider, reference };
 }
@@ -112,7 +113,6 @@ export async function checkSourceFlow(
         const fetchedIcon = await dependencies.fetchRepositoryIcon(provider.repoApiUrl(reference));
         iconUrl = fetchedIcon ? fetchedIcon : undefined;
       } catch {
-        // Icons are decorative; a failure must not block release checks.
       }
     }
 
@@ -145,10 +145,10 @@ export async function checkSourceFlow(
           ),
         ].sort();
         const availableLabel = availableExtensions.length
-          ? ` This release offers: ${availableExtensions.join(", ")}.`
+          ? t("errors.releaseOffers", { extensions: availableExtensions.join(", ") })
           : "";
         throw new Error(
-          `No release asset ends with ${source.assetExtension} for ${architecture}.${availableLabel}`,
+          t("errors.noAssetEndsWith", { extension: source.assetExtension, architecture, availableLabel }),
         );
       }
       const supported = platform ? (assets.length ? "see release assets" : "no known formats") : "no platform";
@@ -162,7 +162,7 @@ export async function checkSourceFlow(
       (source.sha256 ?? undefined) === (asset.sha256 ?? undefined);
     const updated: TrackedSource = {
       ...source,
-      version: release.tag_name || release.name || "Unversioned release",
+      version: release.tag_name || release.name || t("cards.unversionedRelease"),
       releaseDate: release.published_at ?? undefined,
       releaseNotes: release.body ?? undefined,
       assetName: asset.name,
