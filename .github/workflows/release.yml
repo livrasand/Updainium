@@ -155,6 +155,9 @@ jobs:
             'deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports jammy-security main restricted universe multiverse' \
             | sudo tee /etc/apt/sources.list.d/arm64-ports.list > /dev/null
           sudo rm -rf /var/lib/apt/lists/*
+          # Diagnostic: show the effective apt sources so arm64 requests that still
+          # reach archive/security.ubuntu.com can be traced to their source file.
+          sudo grep -rHn -v '^\s*#' /etc/apt/sources.list /etc/apt/sources.list.d/ || true
           sudo apt-get update
           sudo apt-get install -y build-essential gcc-aarch64-linux-gnu libc6-dev-arm64-cross \
             libxdo-dev:arm64 libssl-dev:arm64 librsvg2-dev:arm64 \
