@@ -1,4 +1,4 @@
-import type { Architecture } from "./assets";
+import type { Architecture, AssetPatternMode } from "./assets";
 
 export type TrackedSource = {
   id: string;
@@ -7,6 +7,8 @@ export type TrackedSource = {
   appIdentifier?: string;
   assetExtension?: string;
   assetArchitecture?: Architecture;
+  assetPattern?: string;
+  assetPatternMode?: AssetPatternMode;
   version: string;
   releaseDate?: string;
   releaseNotes?: string;
@@ -129,6 +131,10 @@ export function isValidTrackedSource(value: unknown): value is TrackedSource {
     (source.assetExtension === undefined || typeof source.assetExtension === "string") &&
     (source.assetArchitecture === undefined ||
       architectureValues.includes(String(source.assetArchitecture))) &&
+    (source.assetPattern === undefined || typeof source.assetPattern === "string") &&
+    (source.assetPatternMode === undefined ||
+      source.assetPatternMode === "exact" ||
+      source.assetPatternMode === "regex") &&
     typeof source.version === "string" &&
     (source.releaseDate === undefined || typeof source.releaseDate === "string") &&
     (source.releaseNotes === undefined || typeof source.releaseNotes === "string") &&

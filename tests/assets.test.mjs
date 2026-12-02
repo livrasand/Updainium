@@ -1,6 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assetForExtension, assetForPlatform, formats } from "../src/lib/assets.ts";
+import {
+  assetForExtension,
+  assetForPattern,
+  assetForPlatform,
+  assetMatchesArchitecture,
+  assetMatchesPattern,
+  formats,
+  isValidAssetPattern,
+} from "../src/lib/assets.ts";
 
 const linux = { os: "linux", arch: "x86_64" };
 const linuxArm = { os: "linux", arch: "aarch64" };
@@ -134,6 +142,43 @@ test("underscore separators do not confuse 32-bit and 64-bit markers", () => {
   assert.equal(assetForExtension(assets, ".deb", "x86", linux), undefined);
   assert.equal(assetForExtension(assets, ".deb", "x86_64", linux), assets[0]);
   assert.equal(assetForPlatform(assets, { os: "linux", arch: "x86" }), undefined);
+});
+
+test("exact filename patterns match case-insensitively", () => {
+  assert.equal(assetMatchesPattern("Termix_Linux_x64_deb.deb", "termix_linux_x64_deb.deb", "exact"), true);
+  assert.equal(assetMatchesPattern("termix_linux_arm64_deb.deb", "termix_linux_x64_deb.deb", "exact"), false);
+  assert.equal(assetMatchesPattern("app.deb", "app", "exact"), false);
+});
+
+test("regular expression patterns use case-insensitive matching", () => {
+  assert.equal(assetMatchesPattern("Termix_Linux_x64_deb.deb", "^termix_linux_x64_deb\\.deb$", "regex"), true);
+  assert.equal(assetMatchesPattern("termix_linux_arm64_deb.deb", "_linux_x64_deb\\.deb$", "regex"), false);
+  assert.equal(isValidAssetPattern("^termix_linux_x64_deb\\.deb$", "regex"), true);
+  assert.equal(isValidAssetPattern("termix(", "regex"), false);
+  assert.equal(isValidAssetPattern("termix(", "exact"), true);
+});
+
+test("pattern selection keeps architecture and extension filters", () => {
+  const assets = [
+    asset("termix_linux_arm64_deb.deb"),
+    asset("termix_linux_x64_deb.deb"),
+    asset("termix_linux_x64_full_deb.deb"),
+    asset("termix_linux_x64_appimage.AppImage"),
+  ];
+  const pattern = "^termix_linux_x64_deb\\.deb$";
+  assert.equal(assetForPattern(assets, pattern, "regex", "x86_64", linux), assets[1]);
+  assert.equal(assetForPattern(assets, pattern, "regex", "aarch64", linux), undefined);
+  assert.equal(assetForPattern(assets, ".*_linux_x64_deb\\.deb$", "regex", "x86_64", linux), assets[1]);
+  assert.equal(assetForPattern(assets, "termix_linux_arm64_deb.deb", "exact", "x86_64", linux), undefined);
+  assert.equal(assetForPattern(assets, "termix_linux_arm64_deb.deb", "exact", "aarch64", linux), assets[0]);
+  assert.equal(assetForPattern(assets, "termix_linux_x64_full_deb.deb", "exact", "x86_64", linux), assets[2]);
+  assert.equal(assetForPattern(assets, "termix_linux_x64_appimage.AppImage", "exact", "x86_64", linux, ".deb"), undefined);
+});
+
+test("architecture matching still accepts assets without an architecture hint", () => {
+  assert.equal(assetMatchesArchitecture("termix_linux.deb", "x86_64", linux), true);
+  assert.equal(assetMatchesArchitecture("termix_linux_x64_deb.deb", "aarch64", linux), false);
+  assert.equal(assetMatchesArchitecture("termix_linux_arm64_deb.deb", "x86_64", linux), false);
 });
 
 test("every platform keeps at least one native format configured", () => {

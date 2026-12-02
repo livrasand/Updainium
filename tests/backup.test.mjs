@@ -21,6 +21,7 @@ test("shared gist imports accept IDs and GitHub URLs but reject other hosts and 
 
 test("exports portable app preferences and omits credentials and local caches", () => {
   const source = { ...fixture().sources[0], appIdentifier: "org.app", assetExtension: ".dmg",
+    assetPattern: "^app_.*\\.dmg$", assetPatternMode: "regex",
     downloadPath: "/Users/alice/cache/app.dmg", version: "v1", assetUrl: "https://host/file",
     token: "DO-NOT-EXPORT", downloadedSha256: "cached-hash" };
   const values = { "updainium.sources.v1": JSON.stringify([source]), "updainium.background.v1": "true", "github-token": "DO-NOT-EXPORT" };
@@ -32,6 +33,8 @@ test("exports portable app preferences and omits credentials and local caches", 
   assert.equal(backup.settings.startOnLogin, true);
   assert.equal(backup.sources[0].appIdentifier, "org.app");
   assert.equal(backup.sources[0].assetExtension, ".dmg");
+  assert.equal(backup.sources[0].assetPattern, "^app_.*\\.dmg$");
+  assert.equal(backup.sources[0].assetPatternMode, "regex");
   for (const forbidden of ["DO-NOT-EXPORT", "downloadPath", "cached-hash", "assetUrl", '"version":"v1"']) {
     assert.ok(!text.includes(forbidden));
   }

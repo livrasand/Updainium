@@ -1,4 +1,12 @@
-import { assetForExtension, assetForPlatform, type Platform } from "./assets.ts";
+import {
+  assetForExtension,
+  assetForPattern,
+  assetForPlatform,
+  isValidAssetPattern,
+  normalizeAssetPatternMode,
+  type Platform,
+  type ReleaseAsset,
+} from "./assets.ts";
 import { giteaProvider } from "./providers/gitea.ts";
 import { githubProvider } from "./providers/github.ts";
 import { gitlabProvider } from "./providers/gitlab.ts";
@@ -48,6 +56,37 @@ function publishedAt(item: Record<string, unknown>): number {
   const value =
     item.published_at ?? item.released_at ?? item.created_at;
   return typeof value === "string" ? new Date(value).getTime() : 0;
+}
+
+export function selectReleaseAsset(
+  source: TrackedSource,
+  assets: ReleaseAsset[],
+  platform: Platform | null | undefined,
+): ReleaseAsset | undefined {
+  if (!platform) return undefined;
+  if (source.assetPattern) {
+    const mode = normalizeAssetPatternMode(source.assetPatternMode);
+    if (!isValidAssetPattern(source.assetPattern, mode)) {
+      throw new Error(t("errors.invalidAssetPattern"));
+    }
+    return assetForPattern(
+      assets,
+      source.assetPattern,
+      mode,
+      source.assetArchitecture ?? "auto",
+      platform,
+      source.assetExtension,
+    );
+  }
+  if (source.assetExtension) {
+    return assetForExtension(
+      assets,
+      source.assetExtension,
+      source.assetArchitecture ?? "auto",
+      platform,
+    );
+  }
+  return platform ? assetForPlatform(assets, platform) : undefined;
 }
 
 export function pickRelease(
@@ -123,18 +162,12 @@ export async function checkSourceFlow(
     ) as Release;
     const assets = release.assets ?? [];
 
-    const asset = platform
-      ? source.assetExtension
-        ? assetForExtension(
-            assets,
-            source.assetExtension,
-            source.assetArchitecture ?? "auto",
-            platform,
-          )
-        : assetForPlatform(assets, platform)
-      : undefined;
+    const asset = selectReleaseAsset(source, assets, platform);
 
     if (!asset) {
+      if (source.assetPattern) {
+        throw new Error(t("errors.noAssetMatchesPattern", { pattern: source.assetPattern }));
+      }
       if (source.assetExtension) {
         const architecture = source.assetArchitecture ?? "auto";
         const availableExtensions = [
