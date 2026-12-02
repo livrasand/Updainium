@@ -9,11 +9,11 @@
   import { marked } from "marked";
   import DOMPurify from "dompurify";
   import "github-markdown-css";
-  import { assetForExtension, assetForPlatform, formats, type Platform } from "#lib/assets";
+  import { assetMatchesArchitecture, assetMatchesPattern, formats, isValidAssetPattern, type AssetPatternMode, type Platform } from "#lib/assets";
   import { type TrackedSource } from "#lib/catalog";
 import { translateReleaseNotes } from "#lib/releaseNotes";
   import { isIgnored, getUpdateChannel } from "#lib/updateChannels";
-  import { pickRelease } from "#lib/releaseCheck";
+  import { pickRelease, selectReleaseAsset } from "#lib/releaseCheck";
   import { isIntelOnly as isIntelOnlySource, isDiscontinued as isDiscontinuedSource, hasCheckFailure, isFavorite as isFavoriteSource, isRecent as isRecentSource } from "#lib/applicationFilters";
   import { registerCommand } from "#lib/commands";
   import { loadUserPlugins, resolveProvider } from "#lib/registry";
@@ -77,6 +77,11 @@ import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
   let sourceAppIdentifier = $state("");
   let sourceExtension = $state("");
   let sourceArchitecture = $state<Architecture>("auto");
+  let sourceAssetPattern = $state("");
+  let sourceAssetPatternMode = $state<AssetPatternMode>("regex");
+  let patternPreviewAssets = $state<string[] | null>(null);
+  let patternPreviewError = $state("");
+  let patternPreviewLoading = $state(false);
   let editUpdateChannel = $state<"stable" | "pre-release">("stable");
   let editSkippedVersion = $state("");
   let editIgnoredUntil = $state("");
@@ -464,6 +469,10 @@ const downloadStatusLabel = $derived(
     sourceAppIdentifier = "";
     sourceExtension = "";
     sourceArchitecture = "auto";
+    sourceAssetPattern = "";
+    sourceAssetPatternMode = "regex";
+    patternPreviewAssets = null;
+    patternPreviewError = "";
     sourceUrl = action.payload;
     showAddSection = true;
   }
@@ -581,6 +590,10 @@ const downloadStatusLabel = $derived(
           sourceAppIdentifier = "";
           sourceExtension = "";
           sourceArchitecture = "auto";
+          sourceAssetPattern = "";
+          sourceAssetPatternMode = "regex";
+          patternPreviewAssets = null;
+          patternPreviewError = "";
           sourceUrl = "";
           showAddSection = true;
         },
@@ -840,17 +853,11 @@ const downloadStatusLabel = $derived(
       const payload = await invoke<unknown>("fetch_release_metadata", { apiUrls });
       const release = provider.normalize(pickRelease(payload, getUpdateChannel(source)));
       const assets = release.assets ?? [];
-      const asset = platform
-        ? source.assetExtension
-          ? assetForExtension(
-              assets,
-              source.assetExtension,
-              source.assetArchitecture ?? "auto",
-              platform,
-            )
-          : assetForPlatform(assets, platform)
-        : undefined;
+      const asset = selectReleaseAsset(source, assets, platform);
       if (!asset) {
+        if (source.assetPattern) {
+          throw new Error(t("errors.noAssetMatchesPattern", { pattern: source.assetPattern }));
+        }
         if (source.assetExtension) {
           const architecture = source.assetArchitecture ?? "auto";
           const architectureLabel =
@@ -919,6 +926,10 @@ const downloadStatusLabel = $derived(
     sourceAppIdentifier = source.appIdentifier ?? "";
     sourceExtension = source.assetExtension ?? "";
     sourceArchitecture = source.assetArchitecture ?? "auto";
+    sourceAssetPattern = source.assetPattern ?? "";
+    sourceAssetPatternMode = source.assetPatternMode ?? "regex";
+    patternPreviewAssets = null;
+    patternPreviewError = "";
     editUpdateChannel = source.updateChannel ?? "stable";
     editSkippedVersion = source.skippedVersion ?? "";
     editIgnoredUntil = source.ignoredUntil ?? "";
@@ -994,6 +1005,10 @@ const downloadStatusLabel = $derived(
       ) {
         throw new Error(t("errors.invalidExtension"));
       }
+      const assetPattern = sourceAssetPattern.trim();
+      if (assetPattern && !isValidAssetPattern(assetPattern, sourceAssetPatternMode)) {
+        throw new Error(t("errors.invalidAssetPattern"));
+      }
       if (
         sources.some(
           (source) =>
@@ -1009,6 +1024,8 @@ const downloadStatusLabel = $derived(
         appIdentifier: appIdentifier || undefined,
         assetExtension: extension || undefined,
         assetArchitecture: sourceArchitecture,
+        assetPattern: assetPattern || undefined,
+        assetPatternMode: assetPattern ? sourceAssetPatternMode : undefined,
         updateChannel: editUpdateChannel,
         skippedVersion: editSkippedVersion.trim() || undefined,
         ignoredUntil: editIgnoreIndefinitely ? undefined : Number(editIgnoreDays) > 0 ? new Date(Date.now() + Number(editIgnoreDays) * 24 * 60 * 60 * 1000).toISOString() : undefined,
@@ -1035,6 +1052,10 @@ const downloadStatusLabel = $derived(
       sourceAppIdentifier = "";
       sourceExtension = "";
       sourceArchitecture = "auto";
+      sourceAssetPattern = "";
+      sourceAssetPatternMode = "regex";
+      patternPreviewAssets = null;
+      patternPreviewError = "";
       showAddSection = false;
       await persistSources();
       await Promise.all([checkSource(sourceId), checkInstalled(source)]);
@@ -1042,6 +1063,48 @@ const downloadStatusLabel = $derived(
       showSnackbar(messageOf(error), 6000, "error");
     } finally {
       adding = false;
+    }
+  }
+
+  async function previewAssetPattern(): Promise<void> {
+    patternPreviewAssets = null;
+    patternPreviewError = "";
+    const pattern = sourceAssetPattern.trim();
+    if (!pattern) return;
+    if (!isValidAssetPattern(pattern, sourceAssetPatternMode)) {
+      patternPreviewError = t("errors.invalidAssetPattern");
+      return;
+    }
+    const extensionInput = sourceExtension.trim();
+    const extension = extensionInput
+      ? extensionInput.startsWith(".")
+        ? extensionInput
+        : `.${extensionInput}`
+      : "";
+    patternPreviewLoading = true;
+    try {
+      const { provider, reference } = resolveProvider(sourceUrl.trim());
+      const apiUrls = provider.releaseApiUrls(reference, editUpdateChannel);
+      const payload = await invoke<unknown>("fetch_release_metadata", { apiUrls });
+      const release = provider.normalize(pickRelease(payload, editUpdateChannel));
+      const matches = (release.assets ?? [])
+        .filter((asset) => {
+          const name = asset.name.toLowerCase();
+          if (extension && !name.endsWith(extension.toLowerCase())) return false;
+          return (
+            assetMatchesPattern(asset.name, pattern, sourceAssetPatternMode) &&
+            assetMatchesArchitecture(asset.name, sourceArchitecture, platform)
+          );
+        })
+        .map((asset) => asset.name);
+      patternPreviewAssets = matches;
+      if (!matches.length) {
+        patternPreviewError = t("errors.noAssetMatchesPattern", { pattern });
+      }
+    } catch (error) {
+      patternPreviewError = t("errors.couldNotPreviewAssets", { error: messageOf(error) });
+    } finally {
+      patternPreviewLoading = false;
     }
   }
 
@@ -2104,6 +2167,75 @@ const downloadStatusLabel = $derived(
               </span>
             </label>
             <label class="add-field">
+              <span class="visually-hidden">{t("addApp.assetPattern")}</span>
+              <input
+                bind:value={sourceAssetPattern}
+                placeholder={t("addApp.assetPattern")}
+                type="text"
+                oninput={() => {
+                  patternPreviewAssets = null;
+                  patternPreviewError = "";
+                }}
+              />
+              <span class="field-symbol" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 4.5 4.5"></path></svg>
+              </span>
+            </label>
+            <label class="add-field">
+              <span class="visually-hidden">{t("addApp.assetPatternMode")}</span>
+              <select
+                bind:value={sourceAssetPatternMode}
+                onchange={() => {
+                  patternPreviewAssets = null;
+                  patternPreviewError = "";
+                }}
+              >
+                <option value="regex">{t("addApp.assetPatternRegex")}</option>
+                <option value="exact">{t("addApp.assetPatternExact")}</option>
+              </select>
+            </label>
+            <p class="app-file-hint">{t("addApp.assetPatternHint")}</p>
+            {#if sourceAssetPattern.trim()}
+              <section class="pattern-preview-panel" aria-label={t("addApp.patternPreviewEmpty")}>
+                <div class="pattern-preview-head">
+                  <div class="pattern-preview-copy">
+                    <div class="pattern-preview-subtitle">
+                      {patternPreviewAssets
+                        ? t("addApp.patternMatchCount", { count: patternPreviewAssets.length })
+                        : t("addApp.patternPreviewEmpty")}
+                    </div>
+                  </div>
+                  {#if isValidAssetPattern(sourceAssetPattern.trim(), sourceAssetPatternMode)}
+                    <Button
+                      class="primary-button pattern-preview-button"
+                      variant="unelevated"
+                      type="button"
+                      onclick={previewAssetPattern}
+                      disabled={patternPreviewLoading || !sourceUrl.trim()}
+                    >
+                      {#if patternPreviewLoading}
+                        <span class="button-spinner" aria-hidden="true"></span>
+                      {/if}
+                      {patternPreviewLoading ? t("addApp.previewingAssets") : t("addApp.previewMatchingAssets")}
+                    </Button>
+                  {/if}
+                </div>
+                {#if !isValidAssetPattern(sourceAssetPattern.trim(), sourceAssetPatternMode)}
+                  <p class="pattern-preview-message pattern-preview-message-error">{t("errors.invalidAssetPattern")}</p>
+                {:else if patternPreviewError}
+                  <p class="pattern-preview-message pattern-preview-message-error">{patternPreviewError}</p>
+                {:else if patternPreviewAssets}
+                  <ul class="pattern-preview-list">
+                    {#each patternPreviewAssets as name}
+                      <li class="pattern-preview-item">
+                        <span class="pattern-preview-name">{name}</span>
+                      </li>
+                    {/each}
+                  </ul>
+                {/if}
+              </section>
+            {/if}
+            <label class="add-field">
               <span class="visually-hidden">{t("addApp.architecture")}</span>
               <select bind:value={sourceArchitecture}>
                 {#each architectures as architecture}
@@ -2288,7 +2420,10 @@ const downloadStatusLabel = $derived(
           <section class="detail-card source-card" aria-label={t("detail.sourceDetails")}>
             <a class="detail-repository" href={selectedSource.url} target="_blank" rel="noreferrer">{selectedSource.url}</a>
             <div class="detail-extension">{t("cards.requestedFileType", { extension: selectedSource.assetExtension || t("cards.automaticPlatformMatch") })}</div>
-            {#if selectedSource.assetExtension}
+            {#if selectedSource.assetPattern}
+              <div class="detail-extension">{t("cards.assetPattern", { pattern: selectedSource.assetPattern })}</div>
+            {/if}
+            {#if selectedSource.assetExtension || selectedSource.assetPattern}
               <div class="detail-extension">{t("cards.architecture", { architecture: architectures.find((architecture) => architecture.value === (selectedSource.assetArchitecture ?? "auto"))?.label ?? t("addApp.architectureAuto") })}</div>
             {/if}
             {#if selectedSource.assetUrl}
@@ -2420,6 +2555,10 @@ aria-label={t("dialogs.checkForUpdates")}
               sourceAppIdentifier = "";
               sourceExtension = "";
               sourceArchitecture = "auto";
+              sourceAssetPattern = "";
+              sourceAssetPatternMode = "regex";
+              patternPreviewAssets = null;
+              patternPreviewError = "";
               sourceUrl = "";
               editUpdateChannel = "stable";
               editSkippedVersion = "";
@@ -2947,7 +3086,6 @@ aria-label={t("dialogs.checkForUpdates")}
   .summary-card div { display: grid; gap: 6px; min-width: 0; }
   .summary-label { color: #898894; font-size: 11px; }
   .summary-card strong { overflow: hidden; color: #33323e; font-size: 17px; font-weight: 690; letter-spacing: -.35px; text-overflow: ellipsis; white-space: nowrap; }
-  .platform-summary strong { font-size: 12px; }
   .list-heading { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 18px; margin: 38px 0 13px; flex-wrap: wrap; }
   .views-menu { position: relative; display: inline-flex; align-items: center; vertical-align: middle; }
   .views-menu .icon-button { display: inline-flex; align-items: center; justify-content: center; height: 28px; min-width: 28px; width: 28px; padding: 0; margin: 0; }
@@ -3076,7 +3214,7 @@ aria-label={t("dialogs.checkForUpdates")}
   .empty-state { display: flex; min-height: 358px; flex-direction: column; align-items: center; justify-content: center; padding: 35px; border: 1px dashed #e5e3ed; border-radius: 10px; background: #fff; text-align: center; }
   .empty-state > p { max-width: 410px; margin: 9px 0 19px; color: #8c8a97; font-size: 12px; line-height: 1.65; }
   .empty-filter { padding: 43px 16px; border: 1px solid #eeedf3; border-radius: 8px; background: #fff; color: #8c8a97; text-align: center; font-size: 12px; }
-  .add-section { width: min(760px, 100%); animation: section-enter .2s ease-out both; }
+  .add-section { width: min(760px, 100%); margin: 0 auto; animation: section-enter .2s ease-out both; }
   .add-heading { display: flex; align-items: center; gap: 15px; }
   .add-heading h1 { font-size: 32px; font-weight: 450; letter-spacing: -.6px; }
   .back-button { display: grid; width: 38px; height: 38px; flex: 0 0 auto; place-items: center; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--text, #24212a); cursor: pointer; transition: background .16s ease, transform .16s ease; }
@@ -3090,6 +3228,17 @@ aria-label={t("dialogs.checkForUpdates")}
   :global(.identify-button) { flex: 0 0 auto; }
   .identifier-field-row.app-file-drag-over { outline: 2px solid var(--accent, #705394); outline-offset: 4px; }
   .app-file-hint { margin: -8px 30px 0; color: var(--muted, #56515d); font-size: 12px; }
+  .pattern-preview-panel { display: flex; flex-direction: column; gap: 16px; padding: 22px 38px; border-radius: 32px; background: var(--surface-muted, #eee7f0); }
+  .pattern-preview-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  .pattern-preview-copy { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+  .pattern-preview-subtitle { color: var(--text, #24212a); font-size: 18px; }
+  :global(.primary-button.pattern-preview-button) { flex: 0 0 auto; min-height: 40px; padding: 0 24px; border-radius: 20px; font-size: 14px; font-weight: 500; letter-spacing: 0.1px; white-space: nowrap; }
+  .pattern-preview-message { margin: 0; padding: 12px 16px; border-radius: 12px; background: var(--surface-muted, #eee7f0); color: var(--muted, #56515d); font-size: 12px; line-height: 16px; letter-spacing: 0.4px; }
+  .pattern-preview-message-error { color: #b3261e; background: color-mix(in srgb, #b3261e 8%, var(--surface-raised, #fffaff)); }
+  .pattern-preview-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; border: 1px solid var(--border, #e9e0ec); border-radius: 16px; background: var(--surface-raised, #fffaff); overflow: hidden; }
+  .pattern-preview-item { display: flex; min-width: 0; align-items: center; min-height: 48px; padding: 12px 16px; }
+  .pattern-preview-item + .pattern-preview-item { border-top: 1px solid var(--border, #e9e0ec); }
+  .pattern-preview-name { min-width: 0; overflow-wrap: anywhere; color: var(--text, #24212a); font-family: "Roboto Mono", monospace; font-size: 13px; line-height: 20px; letter-spacing: 0.25px; }
   .add-field { display: flex; min-height: 76px; align-items: center; gap: 14px; padding: 0 22px 0 26px; border: 1px solid transparent; border-radius: 26px; background: var(--surface-muted, #eee7f0); color: var(--muted, #56515d); transition: border-color .18s ease, background .18s ease, box-shadow .18s ease; }
   .add-field:focus-within { border-color: color-mix(in srgb, var(--accent, #705394) 34%, transparent); background: var(--surface-raised, #fffaff); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent, #705394) 9%, transparent); }
   .add-field input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text, #24212a); font-size: 17px; }
@@ -3099,7 +3248,6 @@ aria-label={t("dialogs.checkForUpdates")}
   .field-symbol svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .field-symbol-filled svg { fill: currentColor; stroke: none; }
   .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; clip-path: inset(50%); }
-  .add-hint { margin: 2px 6px; color: var(--muted, #56515d); font-size: 12px; line-height: 1.55; }
   .add-actions { display: flex; justify-content: flex-end; align-items: center; gap: 12px; margin-top: 7px; }
   .back-link { padding: 10px 14px; border: 0; border-radius: 20px; background: transparent; color: var(--muted, #56515d); cursor: pointer; transition: background .16s ease; }
   .back-link:hover { background: var(--surface-muted, #eee7f0); }
@@ -3157,7 +3305,6 @@ aria-label={t("dialogs.checkForUpdates")}
   .source-card { padding: 19px 24px; }
   .detail-repository { display: block; overflow-wrap: anywhere; color: var(--text, #24212a); font-size: 15px; font-style: italic; text-decoration: underline; text-underline-offset: 3px; }
   .detail-extension { margin-top: 9px; color: var(--muted, #56515d); font-size: 14px; }
-  .detail-extension strong { display: block; margin-top: 4px; color: var(--text, #24212a); font-weight: 450; overflow-wrap: anywhere; }
   :global(.detail-download) { display: flex; width: calc(100% + 48px); min-height: 58px; margin: 19px -24px -19px; align-items: center; justify-content: center; gap: 10px; border: 0; border-top: 1px solid color-mix(in srgb, var(--border, #e9e0ec) 60%, transparent); border-radius: 0; background: color-mix(in srgb, var(--surface) 72%, var(--surface-raised)); color: var(--accent-strong, #60427f); font-size: 15px; transition: background .16s ease; }
   :global(.detail-download:hover) { background: var(--surface-muted, #eee7f0); }
   :global(.detail-download svg) { width: 19px; height: 19px; fill: currentColor; stroke: none; }
@@ -3214,7 +3361,6 @@ aria-label={t("dialogs.checkForUpdates")}
     .summary-icon { width: 31px; height: 31px; }
     .summary-label { font-size: 9px; }
     .summary-card strong { font-size: 15px; }
-    .platform-summary strong { font-size: 11px; }
     .list-heading { align-items: flex-start; flex-direction: column; margin-top: 29px; }
     .search-box { width: 100%; }
     .app-card-content { align-items: flex-start; gap: 10px; padding: 13px 11px; }
@@ -3502,9 +3648,11 @@ aria-label={t("dialogs.checkForUpdates")}
     .add-form { gap: 12px; }
     .add-field { min-height: 76px; padding: 0 17px 0 22px; border-radius: 28px; }
     .add-field input { font-size: 16px; }
+    .pattern-preview-panel { padding: 15px 16px; border-radius: 20px; }
+    .pattern-preview-head { align-items: stretch; flex-direction: column; gap: 12px; }
+    :global(.primary-button.pattern-preview-button) { width: 100%; }
     .identifier-field-row { flex-wrap: wrap; }
     .identifier-field-row .add-field { flex-basis: 100%; }
-    .add-hint { margin: 3px 5px; font-size: 12px; }
     .add-actions { margin-top: 8px; }
     .detail-identity { min-height: 112px; gap: 12px; padding: 17px 14px; }
     .detail-identity .back-button { width: 30px; height: 36px; }

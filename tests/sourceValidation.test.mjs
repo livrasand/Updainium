@@ -51,6 +51,38 @@ test("buildTrackedSource creates a normalized tracked source and rejects duplica
   );
 });
 
+test("buildTrackedSource stores exact and regular expression asset patterns", () => {
+  const exact = buildTrackedSource(
+    { url: "https://github.com/owner/repo", assetPattern: " app.deb ", assetPatternMode: "exact" },
+    [],
+  );
+  assert.equal(exact.assetPattern, "app.deb");
+  assert.equal(exact.assetPatternMode, "exact");
+
+  const regex = buildTrackedSource(
+    { url: "https://github.com/owner/repo", assetPattern: ".*_x64_deb\\.deb$", assetPatternMode: "regex" },
+    [],
+  );
+  assert.equal(regex.assetPattern, ".*_x64_deb\\.deb$");
+  assert.equal(regex.assetPatternMode, "regex");
+});
+
+test("buildTrackedSource rejects invalid regular expression patterns", () => {
+  assert.throws(
+    () =>
+      buildTrackedSource(
+        { url: "https://github.com/owner/repo", assetPattern: "app(", assetPatternMode: "regex" },
+        [],
+      ),
+    /valid regular expression/,
+  );
+  const exact = buildTrackedSource(
+    { url: "https://github.com/owner/repo", assetPattern: "app(", assetPatternMode: "exact" },
+    [],
+  );
+  assert.equal(exact.assetPattern, "app(");
+});
+
 test("validateAddAppInput preserves current source fields when editing the same URL", () => {
   const current = {
     id: "existing",
