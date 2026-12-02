@@ -31,7 +31,7 @@ const universalPattern = /(^|[^a-z0-9])universal2?($|[^a-z0-9_])/i;
 const allArchitectureAliases = Object.values(archAliases).flat();
 
 function wordBoundaryRegExp(fragments: string[]): RegExp {
-  return new RegExp(`(^|[^a-z0-9])(?:${fragments.join("|")})($|[^a-z0-9_])`, "i");
+  return new RegExp(`(^|[^a-z0-9])(?:${fragments.join("|")})($|[^a-z0-9_]|_(?![0-9]))`, "i");
 }
 
 function mentions(name: string, fragments: string[]): string[] {

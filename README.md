@@ -55,7 +55,7 @@
 Install and update desktop apps directly from their official releases.
 
 [![Downloads](https://img.shields.io/github/downloads/livrasand/Updainium/total)](https://github.com/livrasand/Updainium/releases) [![GitHub Sponsors](https://img.shields.io/github/sponsors/livrasand?style=flat&logo=githubsponsors&labelColor=white&color=white)](https://github.com/sponsors/livrasand) 
-[![Docs](https://img.shields.io/badge/The%20Wiki-📖-brightgreen.svg)](https://github.com/livrasand/Updainium/wiki) ![GitHub commits since latest release (branch)](https://img.shields.io/github/commits-since/livrasand/Updainium/latest/beta)
+[![Docs](https://img.shields.io/badge/The%20Wiki-📖-brightgreen.svg)](https://github.com/livrasand/Updainium/wiki) ![GitHub Release](https://img.shields.io/github/v/release/livrasand/Updainium?sort=semver&label=Stable) ![GitHub commits since latest release (branch)](https://img.shields.io/github/commits-since/livrasand/Updainium/latest/beta) ![Beta](https://img.shields.io/github/v/tag/livrasand/Updainium?include_prereleases&sort=semver&filter=*-beta.*&label=Beta&color=50e6ff) ![Canary](https://img.shields.io/github/v/tag/livrasand/Updainium?include_prereleases&sort=semver&filter=*-canary.*&label=Canary&color=ffc225)
 
 ## What is Updainium?
 
