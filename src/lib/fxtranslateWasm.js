@@ -1,3 +1,13 @@
+// @ts-nocheck
+/* @ts-self-types="./fxtranslate_wasm.d.ts" */
+
+/**
+ * A translation engine callable from JavaScript.
+ *
+ * Owns its [`Engine`] (and, transitively, owned copies of the model bytes — the
+ * engine borrows nothing from the `Uint8Array`s passed to the constructor), so
+ * it stays valid across `translate` calls without the host holding the buffers.
+ */
 class Translator {
     __destroy_into_raw() {
         const ptr = this.__wbg_ptr;
