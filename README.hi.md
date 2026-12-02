@@ -1,13 +1,60 @@
 <!-- translate-readme:badges -->
-[![हिन्दी](https://custom-icon-badges.demolab.com/badge/%E0%A4%B9%E0%A4%BF%E0%A4%A8%E0%A5%8D%E0%A4%A6%E0%A5%80--white.svg?logo=ghtr-hi&labelColor=white&color=white)](README.hi.md)
+
+[![العربية](https://custom-icon-badges.demolab.com/badge/%D8%A7%D9%84%D8%B9%D8%B1%D8%A8%D9%8A%D8%A9--white.svg?logo=ghtr-ar&labelColor=white&color=white)](README.ar.md) [![বাংলা](https://custom-icon-badges.demolab.com/badge/%E0%A6%AC%E0%A6%BE%E0%A6%82%E0%A6%B2%E0%A6%BE--white.svg?logo=ghtr-bn&labelColor=white&color=white)](README.bn.md) [![Español](https://custom-icon-badges.demolab.com/badge/Espa%C3%B1ol--white.svg?logo=ghtr-es&labelColor=white&color=white)](README.es.md) [![Français](https://custom-icon-badges.demolab.com/badge/Fran%C3%A7ais--white.svg?logo=ghtr-fr&labelColor=white&color=white)](README.fr.md) [![हिन्दी](https://custom-icon-badges.demolab.com/badge/%E0%A4%B9%E0%A4%BF%E0%A4%A8%E0%A5%8D%E0%A4%A6%E0%A5%80--white.svg?logo=ghtr-hi&labelColor=white&color=white)](README.hi.md) [![Bahasa Indonesia](https://custom-icon-badges.demolab.com/badge/Bahasa%20Indonesia--white.svg?logo=ghtr-id&labelColor=white&color=white)](README.id.md) [![Português](https://custom-icon-badges.demolab.com/badge/Portugu%C3%AAs--white.svg?logo=ghtr-pt&labelColor=white&color=white)](README.pt.md) [![اردو](https://custom-icon-badges.demolab.com/badge/%D8%A7%D8%B1%D8%AF%D9%88--white.svg?logo=ghtr-ur&labelColor=white&color=white)](README.ur.md) [![简体中文](https://custom-icon-badges.demolab.com/badge/%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87--white.svg?logo=ghtr-zh-cn&labelColor=white&color=white)](README.zh-CN.md)
 
 <picture><source srcset="./static/docs_logo_dark.png" media="(prefers-color-scheme: dark)" /> <img src="./static/docs_logo_light.png" alt="Updainium Logo" /></picture>
+
+<div align="center">
+
+<!-- Windows -->
+
+<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.1_x64-setup.exe">
+  <img src="./static/os/windows.png"> Windows (x64)
+</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.1_x64_en-US.msi">
+  <img src="./static/os/windows.png"> Windows (MSI)
+</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.1_x64_portable.zip">
+  <img src="./static/os/windows.png"> Windows (Portable)
+</a>
+<br>
+<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.1_arm64_en-US.msi">
+  <img src="./static/os/windows.png"> Windows (ARM64)
+</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.1_arm64_portable.zip">
+  <img src="./static/os/windows.png"> Windows (ARM64 Portable)
+</a>
+<br>
+
+<!-- Linux -->
+
+<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.1_amd64.AppImage">
+  <img src="./static/os/linux.png"> Linux (AppImage x64)
+</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.1_amd64.deb">
+  <img src="./static/os/linux.png"> Linux (DEB x64)
+</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium-1.6.1-1.x86_64.rpm">
+  <img src="./static/os/linux.png"> Linux (RPM x64)
+</a>
+<br>
+<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.1_arm64.deb">
+  <img src="./static/os/linux.png"> Linux (DEB ARM64)
+</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium-1.6.1-1.aarch64.rpm">
+  <img src="./static/os/linux.png"> Linux (RPM ARM64)
+</a>
+<br>
+
+<!-- macOS -->
+
+<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.1_aarch64.dmg">
+  <picture><source srcset="./static/os/apple.png" media="(prefers-color-scheme: dark)" /> <img src="./static/os/apple.svg" width="14" /></picture> macOS (Apple Silicon)
+</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.1_x64.dmg">
+  <picture><source srcset="./static/os/apple.png" media="(prefers-color-scheme: dark)" /> <img src="./static/os/apple.svg" width="14" /></picture> macOS (Intel)
+</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.1_universal.dmg">
+  <picture><source srcset="./static/os/apple.png" media="(prefers-color-scheme: dark)" /> <img src="./static/os/apple.svg" width="14" /></picture> macOS (Universal)
+</a>
+
+</div>
 
 # [अपडेटेनियम](https://github.com/livrasand/Updainium)
 
 डेस्कटॉप ऐप्स को सीधे उनकी आधिकारिक रिलीज़ से इंस्टॉल और अपडेट करें।
-
-[![Downloads](https://img.shields.io/github/downloads/livrasand/Updainium/total)](https://github.com/livrasand/Updainium/releases)
 
 ## अपडेनियम क्या है?
 
@@ -16,23 +63,6 @@
 से प्रेरित[ओब्टेनियम](https://github.com/ImranR98/Obtainium), अपडेनियम डेस्कटॉप पर समान स्रोत-आधारित अद्यतन मॉडल लाता है। यह सीधे डेवलपर के रिलीज़ पेज से बात करता है: कोई बिचौलिया भंडार नहीं, कोई खाता नहीं, कोई टेलीमेट्री नहीं, और कोई मूक अपडेट नहीं।
 
 **अपडेनियम कोई पैकेज प्रबंधक नहीं है.**यह एपीटी, डीएनएफ, पैक्मैन, विंगेट या होमब्रू को प्रतिस्थापित नहीं करता है। यह उन ऐप्स के लिए है**आपके डिस्ट्रो के रिपॉजिटरी में नहीं हैं**- AppImages, स्टैंडअलोन EXEs, DMGs, और अन्य रिलीज़ संपत्तियाँ GitHub, GitLab, Gitea, Forgejo, या Codeberg पर डेवलपर्स द्वारा सीधे प्रकाशित की जाती हैं।
-
-**यह किसके लिए है**
-
--   डेवलपर्स और पावर उपयोगकर्ता जो GitHub, GitLab, Gitea, या Forgejo रिलीज़ से डेस्कटॉप ऐप इंस्टॉल करते हैं।
--   वे लोग जो विंडोज़, मैकओएस और लिनक्स पर काम करते हैं और हर जगह एक अपडेट वर्कफ़्लो चाहते हैं।
--   जो कोई भी अदृश्य पृष्ठभूमि अपडेट स्वीकार करने के बजाय रिलीज़ नोट्स पढ़ना और इंस्टॉलर्स को मंजूरी देना चाहता है।
--   अनुरक्षक जो इंस्टॉलरों को रिलीज संपत्तियों के रूप में प्रकाशित करते हैं और अपस्ट्रीम परियोजनाओं का पालन करने के लिए डेस्कटॉप-मूल तरीका चाहते हैं।
-
-**इसके लिए नहीं:**ओएस पैकेज (एपीटी, डीएनएफ, पैक्मैन, विंगेट, होमब्रू), ड्राइवर, एंड्रॉइड एपीके, या पूरी तरह से अप्राप्य अपडेट। अपने पैकेज मैनेजर का उपयोग करें,[ओब्टेनियम](https://github.com/ImranR98/Obtainium), या उनके लिए विक्रेता का अपना अपडेटर।
-
-### मामलों का प्रयोग करें
-
--   **GitHub रिलीज़ ऐप्स**- ग्राम, ओब्सीडियन, वीएस कोड इनसाइडर्स, बिटवर्डन, सिग्नल और प्रकाशित कोई भी ऐप`.exe`,`.msi`,`.dmg`,`.AppImage`,`.deb`,`.rpm`, या`.tar.gz`GitHub/GitLab/Codeberg रिलीज़ पर।
--   **स्वयं-होस्टेड फोर्ज**— आपकी कंपनी के Gitea/Forgejo/GitLab इंस्टेंस से ऐप्स।
--   **क्रॉस-प्लेटफ़ॉर्म वर्कफ़्लो**- तीन अलग-अलग टूल सीखे बिना विंडोज, मैकओएस और लिनक्स पर समान अपडेट प्रक्रिया।
--   **मैन्युअल अनुमोदन**— आप रिलीज़ नोट्स पढ़ते हैं, चेकसम सत्यापित करते हैं, और निर्णय लेते हैं कि कब इंस्टॉल करना है।
--   **प्लगइन्स के माध्यम से विस्तार योग्य**- टॉपग्रेड जैसे टूल के विपरीत, अपडेनियम एक प्लेटफ़ॉर्म है। किसी भी Git होस्टिंग प्लेटफ़ॉर्म (बिटबकेट, सोर्सहट, कस्टम फोर्ज) का समर्थन करने के लिए एक प्लगइन लिखें या कस्टम अपडेट लॉजिक जोड़ें।
 
 ## तीन चरणों में प्रारंभ करें
 
@@ -46,48 +76,20 @@
 
 ## विशेषताएँ
 
-### ट्रैकिंग जारी करें
+शीर्ष विशेषताएं:
 
--   **GitHub, GitLab, Gitea, और Forgejo समर्थन करते हैं**स्व-होस्ट किए गए इंस्टेंस और कोडबर्ग सहित बॉक्स से बाहर।
--   **नवीनतम रिलीज़ मेटाडेटा**टैग, प्रकाशन तिथि, रिलीज़ नोट्स और डाउनलोड करने योग्य संपत्तियों के साथ।
--   **बैज और अंतिम जांच का समय अपडेट करें**ताकि आप एक नज़र में देख सकें कि किस चीज़ पर ध्यान देने की ज़रूरत है।
--   **स्थापित-संस्करण का पता लगाना**macOS ऐप बंडल, विंडोज़ अनइंस्टॉल रजिस्ट्री और लिनक्स पैकेज मेटाडेटा से। आप अपडेट का पूर्वावलोकन करने के लिए पुराने इंस्टॉल किए गए संस्करण को मैन्युअल रूप से भी सेट कर सकते हैं।
--   **ट्रे मोड और लॉगिन शुरू करें**, वैकल्पिक और डिफ़ॉल्ट रूप से बंद दोनों। जब ऐप खुलता है और जब आप दबाते हैं तो रिलीज चेक चलता है**अद्यतन के लिए जाँच**.
+-   <picture><source srcset="./static/features_icons/code_24dp_FFFFFF_FILL0_wght400_GRAD0_opsz24.svg" media="(prefers-color-scheme: dark)" /><img src="./static/features_icons/code_24dp_1F1F1F_FILL0_wght400_GRAD0_opsz24.svg" width="16" height="16" /></picture> **GitHub, GitLab, Gitea, और Forgejo समर्थन करते हैं**बॉक्स से बाहर, स्व-होस्ट किए गए इंस्टेंस और कोडबर्ग सहित - और स्थानीय प्लगइन्स के लिए धन्यवाद, व्यावहारिक रूप से कोई भी स्रोत जोड़ा जा सकता है।
+-   <picture><source srcset="./static/features_icons/info_24dp_FFFFFF_FILL0_wght400_GRAD0_opsz24.svg" media="(prefers-color-scheme: dark)" /><img src="./static/features_icons/info_24dp_1F1F1F_FILL0_wght400_GRAD0_opsz24.svg" width="16" height="16" /></picture> **स्थापित-संस्करण का पता लगाना**macOS ऐप बंडल, विंडोज़ अनइंस्टॉल रजिस्ट्री और लिनक्स पैकेज मेटाडेटा से।
+-   <picture><source srcset="./static/features_icons/cloud_download_24dp_FFFFFF_FILL0_wght400_GRAD0_opsz24.svg" media="(prefers-color-scheme: dark)" /><img src="./static/features_icons/cloud_download_24dp_1F1F1F_FILL0_wght400_GRAD0_opsz24.svg" width="16" height="16" /></picture> **केवल HTTPS डाउनलोड**प्रगति रिपोर्टिंग, स्थानीय कैश, रोकें/फिर से शुरू करें और SHA-256 हैश सत्यापन के साथ।
+-   **सुंदर अद्यतन प्रवाह**- डाउनलोड करने से पहले चल रहे ऐप्स को बंद कर देता है और अपडेट के बाद उन्हें फिर से खोल देता है; कोई मूक इंस्टॉल नहीं.
+-   <picture><source srcset="./static/features_icons/delete_24dp_FFFFFF_FILL0_wght400_GRAD0_opsz24.svg" media="(prefers-color-scheme: dark)" /><img src="./static/features_icons/delete_24dp_1F1F1F_FILL0_wght400_GRAD0_opsz24.svg" width="16" height="16" /></picture> **समर्थन अनइंस्टॉल करें**macOS ऐप्स, Windows अनइंस्टॉल प्रविष्टियों और Linux deb/rpm पैकेजों के लिए (पुष्टि के बाद)।
+-   <picture><source srcset="./static/features_icons/search_24dp_FFFFFF_FILL0_wght400_GRAD0_opsz24.svg" media="(prefers-color-scheme: dark)" /><img src="./static/features_icons/search_24dp_1F1F1F_FILL0_wght400_GRAD0_opsz24.svg" width="16" height="16" /></picture> **खोजने योग्य ऐप लाइब्रेरी**रिपॉजिटरी आइकन, स्रोत विवरण, रिलीज़ नोट्स और अद्यतन स्थिति के साथ।
+-   **JSON आयात/निर्यात और GitHub Gist बैकअप**ओएस क्रेडेंशियल स्टोर (कीचेन, क्रेडेंशियल मैनेजर, सीक्रेट सर्विस) में संग्रहीत क्रेडेंशियल के साथ।
+-   <picture><source srcset="./static/features_icons/palette_24dp_FFFFFF_FILL0_wght400_GRAD0_opsz24.svg" media="(prefers-color-scheme: dark)" /><img src="./static/features_icons/palette_24dp_1F1F1F_FILL0_wght400_GRAD0_opsz24.svg" width="16" height="16" /></picture> **कस्टम थीम**(`.css`फ़ाइलें), इंजेक्टेबल`styles.css`, चालू होना`init.js`, कमांड पैलेट (`Cmd/Ctrl+Shift+P`), और अनुकूलन योग्य कीबाइंडिंग।
+-   <picture><source srcset="./static/features_icons/extension_24dp_FFFFFF_FILL0_wght400_GRAD0_opsz24.svg" media="(prefers-color-scheme: dark)" /><img src="./static/features_icons/extension_24dp_1F1F1F_FILL0_wght400_GRAD0_opsz24.svg" width="16" height="16" /></picture> **स्थानीय प्लगइन्स**- एक के माध्यम से प्रदाता, कमांड और कीबाइंडिंग जोड़ें`updainium.json`प्रकट या एकल`.js`फ़ाइल।
+-   <picture><source srcset="./static/features_icons/link_2_24dp_FFFFFF_FILL0_wght400_GRAD0_opsz24.svg" media="(prefers-color-scheme: dark)" /><img src="./static/features_icons/link_2_24dp_1F1F1F_FILL0_wght400_GRAD0_opsz24.svg" width="16" height="16" /></picture> **डीप-लिंक प्रवेश बिंदु**के माध्यम से`updainium://`योजना (`add`,`app`,`apps`,`refresh`क्रियाएँ)।
 
-### डाउनलोड और सत्यापन
-
--   **प्लेटफ़ॉर्म-जागरूक परिसंपत्ति चयन**ओएस, आर्किटेक्चर और आपके पसंदीदा एक्सटेंशन पर आधारित।
--   **केवल HTTPS डाउनलोड**रस्ट बैकएंड के माध्यम से, प्रगति रिपोर्टिंग और स्थानीय कैश के साथ।
--   **SHA-256 हैश प्रमाणपत्र**स्रोत द्वारा प्रकाशित चेकसम और आपके द्वारा डाउनलोड की गई फ़ाइल का चेकसम दिखा रहा है।
--   **कोई मूक इंस्टॉल नहीं.**अपडेटेनियम इंस्टॉलर खोलता है; यह एक अप्राप्य इंस्टॉलेशन नहीं चलाता है.
--   **सुंदर अद्यतन प्रवाह.**If the tracked app is running, Updainium can close it before the download and reopen it after the update. अपडेटेनियम को अपडेट करना स्वयं मैनुअल रहता है।
--   **समर्थन अनइंस्टॉल करें**पहचाने गए macOS ऐप्स, Windows अनइंस्टॉल प्रविष्टियों और Linux deb/rpm पैकेजों के लिए, हमेशा पुष्टि के बाद।
--   **डाउनलोड किए गए इंस्टॉलर को पुनः खोलें**उन्हें दोबारा डाउनलोड किए बिना।
-
-### लाइब्रेरी और डेस्कटॉप एकीकरण
-
--   **खोजने योग्य ऐप लाइब्रेरी**रिपॉजिटरी आइकन, स्रोत विवरण, रिलीज़ नोट्स और अद्यतन स्थिति के साथ।
--   **खींचें और छोड़ें**स्रोत की पहचान करने में सहायता के लिए एक इंस्टॉल किया गया ऐप, निष्पादन योग्य, या पैकेज-स्वामित्व वाली फ़ाइल।
--   **प्रति-ऐप स्रोत सेटिंग्स**एक्सटेंशन, आर्किटेक्चर और इंस्टॉल किए गए ऐप पहचानकर्ता के लिए।
--   **लॉगिन पर प्रारंभ करें**और**पृष्ठभूमि में चलते रहें**विकल्प.
--   **लगातार सेटिंग्स**एक संस्करण में संग्रहीत`settings.json`ऐप कॉन्फ़िगरेशन निर्देशिका में।
-
-### बैकअप और माइग्रेशन
-
--   **JSON आयात और निर्यात**पूर्ण पूर्वावलोकन, मर्ज, या प्रतिस्थापन मोड के साथ।
--   **GitHub Gist बैकअप**संशोधन इतिहास के साथ, पूर्वावलोकन पुनर्स्थापित करें, साझा-गिस्ट आयात और प्रति खाता वैकल्पिक मुख्य-बैकअप चयन।
--   **डिज़ाइन द्वारा क्रेडेंशियल-सुरक्षित।**टोकन ओएस क्रेडेंशियल स्टोर में रहते हैं - मैकओएस किचेन, विंडोज क्रेडेंशियल मैनेजर, या लिनक्स सीक्रेट सर्विस - में नहीं`localStorage`या बैकअप फ़ाइलें. देखना[docs/backups.md](docs/backups.md).
-
-### अनुकूलन और विस्तारशीलता
-
--   **कस्टम थीम**सीएसएस वेरिएबल के माध्यम से और इंस्टॉल करने योग्य`.css`फ़ाइलें. एक थीम डालें`themes/`, या थीम स्थापित करने और स्विच करने के लिए कमांड पैलेट का उपयोग करें। देखना[docs/themes.md](docs/themes.md).
--   **इंजेक्टेबल शैलियाँ**साथ`styles.css`पूर्ण थीम के बिना त्वरित बदलाव के लिए।
--   **स्टार्टअप स्क्रिप्ट**साथ`init.js`, जब अपडेटेनियम वेबव्यू संदर्भ में लॉन्च होता है तो निष्पादित होता है।
--   **कमांड पैलेट**साथ`Cmd/Ctrl+Shift+P`, साथ ही अनुकूलन योग्य कीबाइंडिंग`keymap.json`.
--   **स्थानीय प्लगइन्स**- अपडेनियम का प्रतिस्पर्धात्मक लाभ। प्लगइन्स प्रदाता, कमांड और कीबाइंडिंग जोड़ते हैं। एक प्लगइन एक निर्देशिका हो सकती है`updainium.json`प्रकट या एकल`.js`फ़ाइल। यह अपडेनियम को एक प्लेटफ़ॉर्म बनाता है, न कि केवल एक अपडेटर: कोई भी अपने पसंदीदा फोर्ज (गिटलैब, कोडबर्ग, गिटिया, बिटबकेट, सोर्सहट, या किसी गिट होस्टिंग प्लेटफ़ॉर्म) के लिए प्लगइन लिख सकता है। देखना[दस्तावेज़/प्रदाता.एमडी](docs/providers.md).
--   **डीप-लिंक प्रवेश बिंदु.**अपडेनियम पंजीकृत करता है`updainium://`योजना और सत्यापन`add`,`app`,`apps`, और`refresh`देशी परत में क्रियाएं, लॉन्चर और स्वचालन एकीकरण के लिए तैयार।
-
-> [!चेतावनी]थीम्स,`init.js`, और प्लगइन्स विश्वसनीय कोड हैं। वे वेबव्यू में एप्लिकेशन यूआई के समान एक्सेस के साथ चलते हैं और सैंडबॉक्स नहीं होते हैं। केवल वही कोड इंस्टॉल करें जिसकी आपने समीक्षा की है।
+देखना[docs/features.md](docs/features.md)संपूर्ण फीचर सूची के लिए.
 
 ## घोषणापत्र
 
@@ -136,9 +138,9 @@
 -   ब्राउज़[अच्छे पहले अंक](https://github.com/livrasand/Updainium/issues)
 -   में चर्चा प्रारंभ करें[विचार विमर्श](https://github.com/livrasand/Updainium/discussions)
 
-आप ऑनलाइन विकास के लिए GitHub Codespaces का उपयोग कर सकते हैं:
+> **विकास शाखाएँ:**मैंने उपयोग किया`beta`सक्रिय विकास के लिए शाखा (प्रत्येक प्रतिबद्धता के साथ कैनरी,`beta`हर कुछ दिनों या हफ्तों में)।`main`शाखा केवल स्थिर रिलीज़ के लिए है, के बाद प्रकाशित`beta`कुछ हफ्तों या महीनों के लिए स्थिर हो जाता है।
 
-[![][codespaces-shield]][codespaces-link]
+आप ऑनलाइन विकास के लिए GitHub Codespaces का उपयोग कर सकते हैं:
 
 ## अक्सर पूछे जाने वाले प्रश्नों
 
@@ -194,7 +196,7 @@
 <details>
 <summary>Where does Updainium download software from?</summary>
 
-अपडेनियम डाउनलोड संपत्तियों को सीधे समर्थित स्रोत से जारी करता है जहां डेवलपर उन्हें प्रकाशित करता है। इसके लिए किसी केंद्रीकृत मालिकाना सॉफ़्टवेयर भंडार की आवश्यकता नहीं है।
+अपडेनियम डाउनलोड संपत्तियों को सीधे समर्थित स्रोत से जारी करता है जहां डेवलपर उन्हें प्रकाशित करता है। इसके लिए केंद्रीकृत स्वामित्व सॉफ़्टवेयर भंडार की आवश्यकता नहीं है।
 
 </details>
 
@@ -251,7 +253,7 @@ MacOS बिल्ड तदर्थ हस्ताक्षरित है �
 <details>
 <summary>Why does Windows SmartScreen warn?</summary>
 
-विंडोज़ इंस्टालर ऑथेंटिकोड-हस्ताक्षरित नहीं हैं। स्मार्टस्क्रीन किसी नए या कम प्रतिष्ठा वाले प्रकाशक के लिए चेतावनी दिखा सकता है। चुनने से पहले SHA-256 चेकसम सत्यापित करें**अधिक जानकारी → फिर भी चलाएँ**.
+विंडोज़ इंस्टालर ऑथेंटिकोड-हस्ताक्षरित नहीं हैं। स्मार्टस्क्रीन नए या कम-प्रतिष्ठित प्रकाशक के लिए चेतावनी दिखा सकता है। चुनने से पहले SHA-256 चेकसम सत्यापित करें**अधिक जानकारी → फिर भी चलाएँ**.
 
 </details>
 
@@ -279,17 +281,6 @@ MacOS बिल्ड तदर्थ हस्ताक्षरित है �
 * * *
 
 > [!महत्वपूर्ण]यदि अपडेनियम आपका समय बचाता है, तो इसे एक स्टार देने, डेस्कटॉप ऐप्स प्रबंधित करने वाले किसी व्यक्ति के साथ साझा करने, या इस पर अपवोट करने पर विचार करें।[करने के लिए वैकल्पिक](https://alternativeto.net/software/updainium/),[उत्पाद शिकार](https://www.producthunt.com/products/updainium)इसे बढ़ावा देने में मेरी मदद करने के लिए।
-
-[![Share](https://img.shields.io/badge/share-000000?logo=x&logoColor=white)](https://x.com/intent/tweet?text=Check%20out%20this%20project%20on%20GitHub:%20https://github.com/livrasand/Updainium)
-[![Share](https://img.shields.io/badge/share-1877F2?logo=facebook&logoColor=white)](https://www.facebook.com/sharer/sharer.php?u=https://github.com/livrasand/Updainium)
-[![Share](https://custom-icon-badges.demolab.com/badge/share-0A66C2?logo=linkedin-white&logoColor=white)](https://www.linkedin.com/sharing/share-offsite/?url=https://github.com/livrasand/Updainium)
-[![Share](https://img.shields.io/badge/share-FF4500?logo=reddit&logoColor=white)](https://www.reddit.com/submit?title=Check%20out%20this%20project%20on%20GitHub:%20https://github.com/livrasand/Updainium)
-[![Share](https://img.shields.io/badge/share-0088CC?logo=telegram&logoColor=white)](https://t.me/share/url?url=https://github.com/livrasand/Updainium&text=Check%20out%20Updainium:%20https://github.com/livrasand/Updainium)
-[![Share](https://img.shields.io/badge/share-0285FF?logo=bluesky&logoColor=white)](https://bsky.app/intent/compose?text=Check%20out%20Updainium:%20https://github.com/livrasand/Updainium)
-[![Share](https://img.shields.io/badge/share-6364FF?logo=mastodon&logoColor=white)](https://mastodonshare.com/?url=https://github.com/livrasand/Updainium)
-[![Share](https://img.shields.io/badge/share-FF6600?logo=ycombinator&logoColor=white)](https://news.ycombinator.com/submitlink?u=https://github.com/livrasand/Updainium)
-[![Share](https://img.shields.io/badge/share-000000?logo=threads&logoColor=white)](https://www.threads.net/intent/post?text=Check%20out%20Updainium:%20https://github.com/livrasand/Updainium)
-[![Share](https://img.shields.io/badge/share-25D366?logo=whatsapp&logoColor=white)](https://wa.me/?text=Check%20out%20Updainium:%20https://github.com/livrasand/Updainium)
 
 _✨ आने के लिए धन्यवाद**अपडेटेनियम**!_
 

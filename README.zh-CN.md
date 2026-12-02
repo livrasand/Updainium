@@ -1,13 +1,63 @@
 <!-- translate-readme:badges -->
-[![简体中文](https://custom-icon-badges.demolab.com/badge/%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87--white.svg?logo=ghtr-zh-cn&labelColor=white&color=white)](README.zh-CN.md)
+
+[![简体中文](https://custom-icon-badges.demolab.com/badge/%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87--white.svg?logo=ghtr-zh-cn&labelColor=white&color=white)](README.zh-CN.md) [![हिन्दी](https://custom-icon-badges.demolab.com/badge/%E0%A4%B9%E0%A4%BF%E0%A4%A8%E0%A5%8D%E0%A4%A6%E0%A5%80--white.svg?logo=ghtr-hi&labelColor=white&color=white)](README.hi.md) [![Español](https://custom-icon-badges.demolab.com/badge/Espa%C3%B1ol--white.svg?logo=ghtr-es&labelColor=white&color=white)](README.es.md) [![العربية](https://custom-icon-badges.demolab.com/badge/%D8%A7%D9%84%D8%B9%D8%B1%D8%A8%D9%8A%D8%A9--white.svg?logo=ghtr-ar&labelColor=white&color=white)](README.ar.md) [![Français](https://custom-icon-badges.demolab.com/badge/Fran%C3%A7ais--white.svg?logo=ghtr-fr&labelColor=white&color=white)](README.fr.md) [![বাংলা](https://custom-icon-badges.demolab.com/badge/%E0%A6%AC%E0%A6%BE%E0%A6%82%E0%A6%B2%E0%A6%BE--white.svg?logo=ghtr-bn&labelColor=white&color=white)](README.bn.md) [![Português](https://custom-icon-badges.demolab.com/badge/Portugu%C3%AAs--white.svg?logo=ghtr-pt&labelColor=white&color=white)](README.pt.md) [![Bahasa Indonesia](https://custom-icon-badges.demolab.com/badge/Bahasa%20Indonesia--white.svg?logo=ghtr-id&labelColor=white&color=white)](README.id.md) [![اردو](https://custom-icon-badges.demolab.com/badge/%D8%A7%D8%B1%D8%AF%D9%88--white.svg?logo=ghtr-ur&labelColor=white&color=white)](README.ur.md)
 
 <picture><source srcset="./static/docs_logo_dark.png" media="(prefers-color-scheme: dark)" /> <img src="./static/docs_logo_light.png" alt="Updainium Logo" /></picture>
+
+<div align="center">
+
+<!-- Windows -->
+
+<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.1_x64-setup.exe">
+  <img src="./static/os/windows.png"> Windows (x64)
+</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.1_x64_en-US.msi">
+  <img src="./static/os/windows.png"> Windows (MSI)
+</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.1_x64_portable.zip">
+  <img src="./static/os/windows.png"> Windows (Portable)
+</a>
+<br>
+<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.1_arm64_en-US.msi">
+  <img src="./static/os/windows.png"> Windows (ARM64)
+</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.1_arm64_portable.zip">
+  <img src="./static/os/windows.png"> Windows (ARM64 Portable)
+</a>
+<br>
+
+<!-- Linux -->
+
+<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.1_amd64.AppImage">
+  <img src="./static/os/linux.png"> Linux (AppImage x64)
+</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.1_amd64.deb">
+  <img src="./static/os/linux.png"> Linux (DEB x64)
+</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium-1.6.1-1.x86_64.rpm">
+  <img src="./static/os/linux.png"> Linux (RPM x64)
+</a>
+<br>
+<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.1_arm64.deb">
+  <img src="./static/os/linux.png"> Linux (DEB ARM64)
+</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium-1.6.1-1.aarch64.rpm">
+  <img src="./static/os/linux.png"> Linux (RPM ARM64)
+</a>
+<br>
+
+<!-- macOS -->
+
+<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.1_aarch64.dmg">
+  <picture><source srcset="./static/os/apple.png" media="(prefers-color-scheme: dark)" /> <img src="./static/os/apple.svg" width="14" /></picture> macOS (Apple Silicon)
+</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.1_x64.dmg">
+  <picture><source srcset="./static/os/apple.png" media="(prefers-color-scheme: dark)" /> <img src="./static/os/apple.svg" width="14" /></picture> macOS (Intel)
+</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.1_universal.dmg">
+  <picture><source srcset="./static/os/apple.png" media="(prefers-color-scheme: dark)" /> <img src="./static/os/apple.svg" width="14" /></picture> macOS (Universal)
+</a>
+
+</div>
 
 # [乌普达尼姆](https://github.com/livrasand/Updainium)
 
 直接从官方版本安装和更新桌面应用程序。
 
-[![Downloads](https://img.shields.io/github/downloads/livrasand/Updainium/total)](https://github.com/livrasand/Updainium/releases)
+[![Downloads](https://img.shields.io/github/downloads/livrasand/Updainium/total)](https://github.com/livrasand/Updainium/releases) [![GitHub Sponsors](https://img.shields.io/github/sponsors/livrasand?style=flat&logo=githubsponsors&labelColor=white&color=white)](https://github.com/sponsors/livrasand) 
+[![Docs](https://img.shields.io/badge/The%20Wiki-📖-brightgreen.svg)](https://github.com/livrasand/Updainium/wiki) ![GitHub Release](https://img.shields.io/github/v/release/livrasand/Updainium?sort=semver&label=Stable) ![GitHub commits since latest release (branch)](https://img.shields.io/github/commits-since/livrasand/Updainium/latest/beta) ![Beta](https://img.shields.io/github/v/tag/livrasand/Updainium?include_prereleases&sort=semver&filter=*-beta.*&label=Beta&color=50e6ff) ![Canary](https://img.shields.io/github/v/tag/livrasand/Updainium?include_prereleases&sort=semver&filter=*-canary.*&label=Canary&color=ffc225)
 
 ## 什么是Updainium？
 
@@ -16,23 +66,6 @@
 灵感来自[获得性](https://github.com/ImranR98/Obtainium)，Updainium 为桌面带来了相同的基于源的更新模型。它直接与开发人员的发布页面对话：没有中间人存储库，没有帐户，没有遥测，也没有静默更新。
 
 **Updainium 不是包管理器。**它不会取代 apt、dnf、pacman、winget 或 Homebrew。适用于以下应用程序**不在你的发行版的存储库中**— AppImage、独立 EXE、DMG 以及开发人员直接在 GitHub、GitLab、Gitea、Forgejo 或 Codeberg 上发布的其他发布资产。
-
-**它是为谁而设**
-
--   从 GitHub、GitLab、Gitea 或 Forgejo 版本安装桌面应用程序的开发人员和高级用户。
--   跨 Windows、macOS 和 Linux 工作并希望随处使用同一个更新工作流程的用户。
--   任何想要阅读发行说明并批准安装程序而不是接受隐形后台更新的人。
--   将安装程序发布为发布资产并希望以桌面本机方式跟踪上游项目的维护者。
-
-**不适合：**操作系统包（apt、dnf、pacman、winget、Homebrew）、驱动程序、Android APK 或完全无人值守的更新。使用你的包管理器，[获得性](https://github.com/ImranR98/Obtainium)，或供应商自己的更新程序。
-
-### 使用案例
-
--   **GitHub 发布应用程序**— Gram、Obsidian、VS Code Insiders、Bitwarden、Signal 以及任何发布为`.exe`,`.msi`,`.dmg`,`.AppImage`,`.deb`,`.rpm`， 或者`.tar.gz`在 GitHub/GitLab/Codeberg 上发布。
--   **自托管锻造厂**— 来自您公司的 Gitea/Forgejo/GitLab 实例的应用程序。
--   **跨平台工作流程**— Windows、macOS 和 Linux 上的更新过程相同，无需学习三种不同的工具。
--   **人工审批**— 您阅读发行说明、验证校验和并决定何时安装。
--   **可通过插件扩展**— 与 topgrade 等工具不同，Updainium 是一个平台。编写一个插件来支持任何 Git 托管平台（Bitbucket、Sourcehut、自定义伪造）或添加自定义更新逻辑。
 
 ## 从三步开始
 
@@ -46,48 +79,20 @@
 
 ## 特征
 
-### 发布跟踪
+主要特点：
 
--   **GitHub、GitLab、Gitea 和 Forgejo 支持**开箱即用，包括自托管实例和 Codeberg。
--   **最新版本元数据**包含标签、发布日期、发行说明和可下载资源。
--   **更新徽章和上次检查时间**这样您就可以一目了然地看到需要注意的地方。
--   **安装版本检测**来自 macOS 应用程序包、Windows 卸载注册表和 Linux 包元数据。您还可以手动设置较旧的安装版本来预览更新。
--   **托盘模式并在登录时启动**，都是可选的，默认情况下关闭。当应用程序打开和按下时，释放检查就会运行**检查更新**。
+-   <picture><source srcset="./static/features_icons/code_24dp_FFFFFF_FILL0_wght400_GRAD0_opsz24.svg" media="(prefers-color-scheme: dark)" /><img src="./static/features_icons/code_24dp_1F1F1F_FILL0_wght400_GRAD0_opsz24.svg" width="16" height="16" /></picture> **GitHub、GitLab、Gitea 和 Forgejo 支持**开箱即用，包括自托管实例和 Codeberg — 并且借助本地插件，几乎可以添加任何源。
+-   <picture><source srcset="./static/features_icons/info_24dp_FFFFFF_FILL0_wght400_GRAD0_opsz24.svg" media="(prefers-color-scheme: dark)" /><img src="./static/features_icons/info_24dp_1F1F1F_FILL0_wght400_GRAD0_opsz24.svg" width="16" height="16" /></picture> **安装版本检测**来自 macOS 应用程序包、Windows 卸载注册表和 Linux 包元数据。
+-   <picture><source srcset="./static/features_icons/cloud_download_24dp_FFFFFF_FILL0_wght400_GRAD0_opsz24.svg" media="(prefers-color-scheme: dark)" /><img src="./static/features_icons/cloud_download_24dp_1F1F1F_FILL0_wght400_GRAD0_opsz24.svg" width="16" height="16" /></picture> **仅 HTTPS 下载**具有进度报告、本地缓存、暂停/恢复和 SHA-256 哈希验证。
+-   **优雅的更新流程**— 在下载前关闭正在运行的应用程序，并在更新后重新打开它们；没有静默安装。
+-   <picture><source srcset="./static/features_icons/delete_24dp_FFFFFF_FILL0_wght400_GRAD0_opsz24.svg" media="(prefers-color-scheme: dark)" /><img src="./static/features_icons/delete_24dp_1F1F1F_FILL0_wght400_GRAD0_opsz24.svg" width="16" height="16" /></picture> **卸载支持**对于 macOS 应用程序、Windows 卸载条目和 Linux deb/rpm 软件包（确认后）。
+-   <picture><source srcset="./static/features_icons/search_24dp_FFFFFF_FILL0_wght400_GRAD0_opsz24.svg" media="(prefers-color-scheme: dark)" /><img src="./static/features_icons/search_24dp_1F1F1F_FILL0_wght400_GRAD0_opsz24.svg" width="16" height="16" /></picture> **可搜索的应用程序库**包含存储库图标、源详细信息、发行说明和更新状态。
+-   **JSON 导入/导出和 GitHub Gist 备份**凭据存储在操作系统凭据存储中（钥匙串、凭据管理器、Secret Service）。
+-   <picture><source srcset="./static/features_icons/palette_24dp_FFFFFF_FILL0_wght400_GRAD0_opsz24.svg" media="(prefers-color-scheme: dark)" /><img src="./static/features_icons/palette_24dp_1F1F1F_FILL0_wght400_GRAD0_opsz24.svg" width="16" height="16" /></picture> **自定义主题**（`.css`文件），可注入`styles.css`, 启动`init.js`、命令面板（`Cmd/Ctrl+Shift+P`），以及可定制的按键绑定。
+-   <picture><source srcset="./static/features_icons/extension_24dp_FFFFFF_FILL0_wght400_GRAD0_opsz24.svg" media="(prefers-color-scheme: dark)" /><img src="./static/features_icons/extension_24dp_1F1F1F_FILL0_wght400_GRAD0_opsz24.svg" width="16" height="16" /></picture> **本地插件**— 通过添加提供程序、命令和键绑定`updainium.json`明显的或单一的`.js`文件。
+-   <picture><source srcset="./static/features_icons/link_2_24dp_FFFFFF_FILL0_wght400_GRAD0_opsz24.svg" media="(prefers-color-scheme: dark)" /><img src="./static/features_icons/link_2_24dp_1F1F1F_FILL0_wght400_GRAD0_opsz24.svg" width="16" height="16" /></picture> **深层链接入口点**通过`updainium://`方案 （`add`,`app`,`apps`,`refresh`行动）。
 
-### 下载和验证
-
--   **平台感知的资产选择**基于操作系统、体系结构和您的首选扩展。
--   **仅 HTTPS 下载**通过 Rust 后端，带有进度报告和本地缓存。
--   **SHA-256 哈希证书**显示源发布的校验和以及您下载的文件的校验和。
--   **没有静默安装。**Updainium 打开安装程序；它不会运行无人值守的安装。
--   **优雅的更新流程。**如果跟踪的应用程序正在运行，Updainium 可以在下载前关闭它，并在更新后重新打开它。更新 Updainium 本身仍然是手动的。
--   **卸载支持**对于已识别的 macOS 应用程序、Windows 卸载条目和 Linux deb/rpm 软件包，始终在确认后进行。
--   **重新打开下载的安装程序**无需再次下载它们。
-
-### 图书馆和桌面集成
-
--   **可搜索的应用程序库**包含存储库图标、源详细信息、发行说明和更新状态。
--   **拖放**已安装的应用程序、可执行文件或包拥有的文件，以帮助识别源。
--   **每个应用程序源设置**用于扩展、架构和已安装的应用程序标识符。
--   **登录后开始**和**继续在后台运行**选项。
--   **持久设置**存储在版本化的`settings.json`在应用程序配置目录中。
-
-### 备份和迁移
-
--   **JSON 导入和导出**具有完整预览、合并或替换模式。
--   **GitHub Gist 备份**具有修订历史记录、恢复预览、共享要点导入以及每个帐户的可选主备份选择。
--   **设计上保证凭证安全。**令牌存在于操作系统凭证存储中（macOS 钥匙串、Windows 凭证管理器或 Linux Secret Service），而不是存在于`localStorage`或备份文件。看[文档/backups.md](docs/backups.md)。
-
-### 定制和可扩展性
-
--   **自定义主题**通过 CSS 变量和可安装`.css`文件。将主题放入`themes/`，或使用命令选项板安装和切换主题。看[文档/主题.md](docs/themes.md)。
--   **可注射款式**和`styles.css`在没有完整主题的情况下进行快速调整。
--   **启动脚本**和`init.js`，当 Updainium 在 WebView 上下文中启动时执行。
--   **命令面板**和`Cmd/Ctrl+Shift+P`，加上可定制的按键绑定`keymap.json`。
--   **本地插件**— Updainium 的竞争优势。插件添加提供程序、命令和键绑定。插件可以是一个目录`updainium.json`明显的或单一的`.js`文件。这使得 Updainium 成为一个平台，而不仅仅是一个更新程序：任何人都可以为自己喜欢的工具（GitLab、Codeberg、Gitea、Bitbucket、Sourcehut 或任何 Git 托管平台）编写插件。看[文档/providers.md](docs/providers.md)。
--   **深层链接入口点。**Updainium 注册了`updainium://`方案并验证`add`,`app`,`apps`， 和`refresh`本机层中的操作，为启动器和自动化集成做好准备。
-
-> [！警告!]主题，`init.js`，插件是受信任的代码。它们在 WebView 中运行，具有与应用程序 UI 相同的访问权限，并且没有沙箱化。仅安装您已审查过的代码。
+看[文档/features.md](docs/features.md)查看完整的功能列表。
 
 ## 宣言
 
@@ -100,7 +105,7 @@
 >
 > 看[AI_POLICY.md](AI_POLICY.md)：禁止在贡献中使用生成式人工智能。
 
-该项目旨在成为一个快速、可靠且可破解的工具，供开发人员使用、重用、共享和修改。它会_绝不_包含、支持或纵容以下任何“功能”：人工智能、遥测、专有服务器组件、第三方服务集成、贡献者许可证、服务条款或订阅费。
+该项目旨在成为一个快速、可靠且可破解的工具，供开发人员使用、重用、共享和修改。它将_绝不_包含、支持或纵容以下任何“功能”：人工智能、遥测、专有服务器组件、第三方服务集成、贡献者许可证、服务条款或订阅费。
 
 我们承诺：
 
@@ -136,6 +141,8 @@
 -   浏览[好的第一个问题](https://github.com/livrasand/Updainium/issues)
 -   开始讨论[讨论](https://github.com/livrasand/Updainium/discussions)
 
+> **开发分支：**我用的是`beta`积极开发的分支（每次提交的金丝雀，`beta`每隔几天或几周）。这`main`分支仅适用于稳定版本，在`beta`稳定数周或数月。
+
 您可以使用GitHub Codespaces进行在线开发：
 
 [![][codespaces-shield]][codespaces-link]
@@ -166,7 +173,7 @@ Updainium 是一款适用于 Linux、macOS 和 Windows 的开源桌面应用程�
 <details>
 <summary>Is Updainium an alternative to Obtainium?</summary>
 
-Updainium 受到 Obtainium 的启发，为桌面操作系统带来了类似的基于源的更新方法。它专为 Linux、macOS 和 Windows 而设计，不适用于 Android，并且不隶属于 Obtainium 项目。
+Updainium 受到 Obtainium 的启发，为桌面操作系统带来了类似的基于源的更新方法。它是为 Linux、macOS 和 Windows（而非 Android）设计的，并且不隶属于 Obtainium 项目。
 
 </details>
 
@@ -251,7 +258,7 @@ macOS 版本是临时签名的，但未经公证。 Gatekeeper 可能会在首�
 <details>
 <summary>Why does Windows SmartScreen warn?</summary>
 
-Windows 安装程序未经过 Authenticode 签名。 SmartScreen 可能会针对新的或声誉较低的发布商显示警告。选择之前验证 SHA-256 校验和**更多信息 → 仍然运行**。
+Windows 安装程序未经过 Authenticode 签名。 SmartScreen 可能会针对新发布商或声誉较低的发布商显示警告。选择之前验证 SHA-256 校验和**更多信息 → 无论如何都要运行**。
 
 </details>
 
@@ -278,7 +285,7 @@ Windows 安装程序未经过 Authenticode 签名。 SmartScreen 可能会针对
 
 * * *
 
-> [！重要的!]如果 Updainium 可以节省您的时间，请考虑给它一颗星，与管理桌面应用程序的人分享，或者给它投票[替代方案](https://alternativeto.net/software/updainium/),[产品搜索](https://www.producthunt.com/products/updainium)来帮助我宣传它。
+> [！重要的!]如果 Updainium 可以节省您的时间，请考虑给它一颗星，与管理桌面应用程序的人分享，或者给它投票[替代方案](https://alternativeto.net/software/updainium/),[产品搜索](https://www.producthunt.com/products/updainium)来帮助我推广它。
 
 [![Share](https://img.shields.io/badge/share-000000?logo=x&logoColor=white)](https://x.com/intent/tweet?text=Check%20out%20this%20project%20on%20GitHub:%20https://github.com/livrasand/Updainium)
 [![Share](https://img.shields.io/badge/share-1877F2?logo=facebook&logoColor=white)](https://www.facebook.com/sharer/sharer.php?u=https://github.com/livrasand/Updainium)
