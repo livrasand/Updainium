@@ -127,7 +127,7 @@ test("pickRelease pre-release channel falls back to latest release when no prere
 
 test("checkSourceFlow follows a custom regular expression pattern", async () => {
   const releasePayload = {
-    tag_name: "v1.6.0",
+    tag_name: "v1.6.1",
     assets: [
       { name: "termix_linux_arm64_deb.deb", browser_download_url: "https://host/arm.deb" },
       { name: "termix_linux_x64_deb.deb", browser_download_url: "https://host/x64.deb" },
@@ -161,7 +161,7 @@ test("checkSourceFlow follows an exact filename pattern", async () => {
       assetPatternMode: "exact",
     },
     platform,
-    { fetchReleaseMetadata: async () => ({ tag_name: "v1.6.0", assets }) },
+    { fetchReleaseMetadata: async () => ({ tag_name: "v1.6.1", assets }) },
   );
   assert.equal(result.ok, true);
   assert.equal(result.source.assetName, "termix_linux_x64_deb.deb");
@@ -196,7 +196,7 @@ test("an invalid custom pattern fails instead of falling back", async () => {
     platform,
     {
       fetchReleaseMetadata: async () => ({
-        tag_name: "v1.6.0",
+        tag_name: "v1.6.1",
         assets: [{ name: "termix_linux_x64_deb.deb", browser_download_url: "https://host/x64.deb" }],
       }),
     },
