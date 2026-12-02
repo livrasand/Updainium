@@ -109,6 +109,33 @@ test("explicit extension filtering accepts universal naming and multi-part exten
   assert.equal(assetForExtension(archives, ".tar.gz", "x86_64", linux), archives[0]);
 });
 
+test("underscore separated architecture markers are detected", () => {
+  const assets = [
+    asset("termix_linux_arm64_deb.deb"),
+    asset("termix_linux_x64_deb.deb"),
+  ];
+  assert.equal(assetForExtension(assets, ".deb", "x86_64", linux), assets[1]);
+  assert.equal(assetForExtension(assets, ".deb", "aarch64", linux), assets[0]);
+  assert.equal(assetForExtension(assets, ".deb", "auto", linux), assets[1]);
+  assert.equal(assetForExtension(assets, ".deb", "auto", linuxArm), assets[0]);
+  assert.equal(assetForPlatform(assets, linux), assets[1]);
+  assert.equal(assetForPlatform(assets, linuxArm), assets[0]);
+});
+
+test("underscore separated architecture markers reject incompatible assets", () => {
+  assert.equal(assetForExtension([asset("termix_linux_arm64_deb.deb")], ".deb", "x86_64", linux), undefined);
+  assert.equal(assetForExtension([asset("termix_linux_x64_deb.deb")], ".deb", "aarch64", linux), undefined);
+  assert.equal(assetForPlatform([asset("termix_linux_arm64_deb.deb")], linux), undefined);
+  assert.equal(assetForPlatform([asset("termix_linux_x64_deb.deb")], linuxArm), undefined);
+});
+
+test("underscore separators do not confuse 32-bit and 64-bit markers", () => {
+  const assets = [asset("app_linux_x86_64_deb.deb")];
+  assert.equal(assetForExtension(assets, ".deb", "x86", linux), undefined);
+  assert.equal(assetForExtension(assets, ".deb", "x86_64", linux), assets[0]);
+  assert.equal(assetForPlatform(assets, { os: "linux", arch: "x86" }), undefined);
+});
+
 test("every platform keeps at least one native format configured", () => {
   for (const os of ["linux", "macos", "windows"]) {
     assert.ok(formats[os]?.length > 0);
