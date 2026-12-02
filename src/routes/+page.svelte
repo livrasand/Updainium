@@ -5,7 +5,7 @@
   import { listen } from "@tauri-apps/api/event";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
-  import { openPath, openUrl } from "@tauri-apps/plugin-opener";
+  import { openUrl } from "@tauri-apps/plugin-opener";
   import { marked } from "marked";
   import DOMPurify from "dompurify";
   import "github-markdown-css";
@@ -93,9 +93,10 @@ import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
   let uninstalling = $state<string | null>(null);
   let downloadProgress = $state<DownloadProgressEvent | null>(null);
   let downloadPaused = $state(false);
+  const openInstaller = (path: string) => invoke<void>("open_cached_installer", { path });
   const downloadManager = createDownloadManager({
     invoke,
-    openPath,
+    openPath: openInstaller,
     onProgress: (progress) => {
       downloadProgress = {
         downloadId: progress.downloadId,
@@ -1103,7 +1104,7 @@ const downloadStatusLabel = $derived(
     try {
       const manager = createUpdateAllManager({
         invoke,
-        openPath,
+        openPath: openInstaller,
         installedVersions,
         saveResumeSession: (source, session) => saveResumeSession(source, session as ResumeSession),
         deleteResumeSession,
@@ -1481,7 +1482,7 @@ const downloadStatusLabel = $derived(
   async function reopenDownloaded(source: TrackedSource): Promise<void> {
     if (!source.downloadPath) return;
     try {
-      await openPath(source.downloadPath);
+      await openInstaller(source.downloadPath);
       sources = sources.map((item) => (item.id === source.id ? { ...item, error: "" } : item));
       await persistSources();
     } catch (error) {

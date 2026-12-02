@@ -303,11 +303,80 @@ pub fn run() {
             hash_file,
             fetch_release_metadata,
             fetch_repository_icon,
+            open_cached_installer,
             open_in_editor
         ])
         .manage(DownloadsState::default())
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[tauri::command]
+fn open_cached_installer(app: tauri::AppHandle, path: String) -> Result<(), String> {
+    let cache = fs::canonicalize(
+        app.path()
+            .app_cache_dir()
+            .map_err(|error| error.to_string())?,
+    )
+    .map_err(|error| error.to_string())?;
+    let installer = fs::canonicalize(&path).map_err(|error| error.to_string())?;
+    if !installer.starts_with(&cache) {
+        return Err("The installer is not in the download cache.".into());
+    }
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("APPIMAGE").is_some() && std::env::var_os("APPDIR").is_some() {
+        return open_with_host_environment(&path);
+    }
+    tauri_plugin_opener::open_path(path, None::<&str>).map_err(|error| error.to_string())
+}
+
+#[cfg(target_os = "linux")]
+fn open_with_host_environment(path: &str) -> Result<(), String> {
+    let appdir = std::env::var("APPDIR").unwrap_or_default();
+    let appdir_prefix = format!("{appdir}/");
+    let mut last_error = "No program was available to open the installer.".to_owned();
+    for program in ["xdg-open", "gio", "kde-open"] {
+        let mut command = Command::new(program);
+        if program == "gio" {
+            command.arg("open");
+        }
+        command.arg(path);
+        command
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        if !appdir.is_empty() {
+            for (key, value) in std::env::vars_os() {
+                let value = value.to_string_lossy();
+                if !value.contains(appdir.as_str()) {
+                    continue;
+                }
+                let kept: Vec<&str> = value
+                    .split(':')
+                    .filter(|entry| {
+                        !entry.is_empty()
+                            && *entry != appdir.as_str()
+                            && !entry.starts_with(appdir_prefix.as_str())
+                    })
+                    .collect();
+                if kept.is_empty() {
+                    command.env_remove(&key);
+                } else {
+                    command.env(&key, kept.join(":"));
+                }
+            }
+        }
+        match command.spawn() {
+            Ok(mut child) => {
+                std::thread::spawn(move || {
+                    let _ = child.wait();
+                });
+                return Ok(());
+            }
+            Err(error) => last_error = error.to_string(),
+        }
+    }
+    Err(last_error)
 }
 
 #[tauri::command]
