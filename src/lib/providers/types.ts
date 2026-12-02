@@ -20,7 +20,8 @@ export type Provider = {
   match(url: URL): boolean;
   reference(url: URL): SourceReference;
   repoApiUrl(reference: SourceReference): string;
-  releaseApiUrls(reference: SourceReference): string[];
+  releaseApiUrls(reference: SourceReference, channel?: "stable" | "pre-release"): string[];
+  releaseByTagApiUrls?(reference: SourceReference, tag: string): string[];
   normalize(payload: unknown): Release;
   assetScore?(asset: ReleaseAsset, platform: Platform): number;
 };

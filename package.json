@@ -1,6 +1,6 @@
 {
   "name": "updainium",
-  "version": "1.5.2",
+  "version": "1.6.0",
   "description": "",
   "type": "module",
   "imports": {
@@ -8,7 +8,8 @@
     "#lib/*": [
       "./src/lib/*",
       "./src/lib/*.ts",
-      "./src/lib/*.svelte"
+      "./src/lib/*.svelte",
+      "./src/lib/*.svelte.ts"
     ]
   },
   "scripts": {
@@ -18,7 +19,7 @@
     "prepare": "svelte-kit sync || echo ''",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
-    "tauri": "tauri",
+    "tauri": "node scripts/tauri.mjs",
     "test": "node --test",
     "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml"
   },
@@ -26,9 +27,10 @@
   "dependencies": {
     "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-autostart": "^2.7.0",
-    "@tauri-apps/plugin-dialog": "^2.8.1",
     "@tauri-apps/plugin-deep-link": "^2",
+    "@tauri-apps/plugin-dialog": "^2.8.1",
     "@tauri-apps/plugin-fs": "2.6.0",
+    "@tauri-apps/plugin-notification": "^2.8.1",
     "@tauri-apps/plugin-opener": "^2",
     "dompurify": "^3.4.17",
     "github-markdown-css": "^5.9.0",

@@ -1,9 +1,10 @@
 export type Platform = { os: string; arch: string };
 export type Architecture = "auto" | "x86_64" | "aarch64" | "x86" | "arm";
+export type AssetPatternMode = "exact" | "regex";
 export type ReleaseAsset = { name: string; browser_download_url: string; sha256?: string | null };
 
 export const formats: Record<string, string[]> = {
-  windows: [".msi", ".exe"],
+  windows: [".msi", ".exe", ".zip"],
   macos: [".dmg", ".pkg"],
   linux: [".appimage", ".deb", ".rpm"],
 };
@@ -31,7 +32,7 @@ const universalPattern = /(^|[^a-z0-9])universal2?($|[^a-z0-9_])/i;
 const allArchitectureAliases = Object.values(archAliases).flat();
 
 function wordBoundaryRegExp(fragments: string[]): RegExp {
-  return new RegExp(`(^|[^a-z0-9])(?:${fragments.join("|")})($|[^a-z0-9_])`, "i");
+  return new RegExp(`(^|[^a-z0-9])(?:${fragments.join("|")})($|[^a-z0-9_]|_(?![0-9]))`, "i");
 }
 
 function mentions(name: string, fragments: string[]): string[] {
@@ -51,6 +52,52 @@ function architectureMatches(name: string, aliases: string[]): boolean {
     aliases.some((alias) => architectureMentions.includes(alias)) ||
     universalPattern.test(name)
   );
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+export function normalizeAssetPatternMode(input: unknown): AssetPatternMode {
+  return input === "exact" ? "exact" : "regex";
+}
+
+export function isValidAssetPattern(pattern: string, mode: AssetPatternMode): boolean {
+  const value = pattern.trim();
+  if (!value || mode === "exact") return true;
+  try {
+    new RegExp(value, "i");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function buildAssetPattern(pattern: string, mode: AssetPatternMode): RegExp | undefined {
+  const value = pattern.trim();
+  if (!value) return undefined;
+  return mode === "exact" ? new RegExp(`^${escapeRegExp(value)}$`, "i") : new RegExp(value, "i");
+}
+
+export function assetMatchesPattern(
+  name: string,
+  pattern: string,
+  mode: AssetPatternMode,
+): boolean {
+  const expression = buildAssetPattern(pattern, mode);
+  return expression ? expression.test(name) : true;
+}
+
+export function assetMatchesArchitecture(
+  name: string,
+  architecture: Architecture,
+  platform?: Platform | null,
+): boolean {
+  const selectedArchitecture = architecture === "auto" ? platform?.arch : architecture;
+  const aliases = selectedArchitecture
+    ? archAliases[selectedArchitecture] ?? [selectedArchitecture]
+    : [];
+  return architectureMatches(name.toLowerCase(), aliases);
 }
 
 /**
@@ -138,4 +185,22 @@ export function assetForExtension(
   });
   candidates.sort((left, right) => left.specificity - right.specificity);
   return candidates[0]?.asset;
+}
+
+export function assetForPattern(
+  assets: ReleaseAsset[],
+  pattern: string,
+  mode: AssetPatternMode,
+  architecture: Architecture,
+  platform?: Platform | null,
+  extension?: string,
+): ReleaseAsset | undefined {
+  const expression = buildAssetPattern(pattern, mode);
+  if (!expression) return undefined;
+  const normalizedExtension = extension?.toLowerCase();
+  return assets.find((asset) => {
+    const name = asset.name.toLowerCase();
+    if (normalizedExtension && !name.endsWith(normalizedExtension)) return false;
+    return expression.test(asset.name) && assetMatchesArchitecture(asset.name, architecture, platform);
+  });
 }

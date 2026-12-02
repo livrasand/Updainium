@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { checkSourceFlow } from "../src/lib/releaseCheck.ts";
+import { checkSourceFlow, pickRelease, selectReleaseAsset } from "../src/lib/releaseCheck.ts";
 
 const source = {
   id: "source-1",
@@ -88,4 +88,128 @@ test("checkSourceFlow records metadata fetch failures", async () => {
   assert.equal(result.ok, false);
   assert.equal(result.error, "network down");
   assert.equal(result.source.error, "network down");
+});
+
+test("pickRelease passes a single payload through unchanged", () => {
+  const single = { tag_name: "v1.0.0", prerelease: false };
+  assert.equal(pickRelease(single, "stable"), single);
+  assert.equal(pickRelease(single, "pre-release"), single);
+});
+
+test("pickRelease stable channel skips prereleases and picks latest", () => {
+  const payload = [
+    { tag_name: "v2.0.0-rc.1", prerelease: true, published_at: "2026-11-20T00:00:00.000Z" },
+    { tag_name: "v1.2.3", prerelease: false, published_at: "2026-11-15T00:00:00.000Z" },
+    { tag_name: "v1.2.2", prerelease: false, published_at: "2026-11-10T00:00:00.000Z" },
+  ];
+  const picked = pickRelease(payload, "stable");
+  assert.equal(picked.tag_name, "v1.2.3");
+});
+
+test("pickRelease pre-release channel picks latest prerelease", () => {
+  const payload = [
+    { tag_name: "v2.0.0", prerelease: false, published_at: "2026-11-20T00:00:00.000Z" },
+    { tag_name: "v2.0.0-beta.1", prerelease: true, published_at: "2026-11-18T00:00:00.000Z" },
+    { tag_name: "v1.2.3-alpha", prerelease: true, published_at: "2026-11-10T00:00:00.000Z" },
+  ];
+  const picked = pickRelease(payload, "pre-release");
+  assert.equal(picked.tag_name, "v2.0.0-beta.1");
+});
+
+test("pickRelease pre-release channel falls back to latest release when no prerelease", () => {
+  const payload = [
+    { tag_name: "v2.0.0", prerelease: false, published_at: "2026-11-20T00:00:00.000Z" },
+    { tag_name: "v1.2.3", prerelease: false, published_at: "2026-11-15T00:00:00.000Z" },
+  ];
+  const picked = pickRelease(payload, "pre-release");
+  assert.equal(picked.tag_name, "v2.0.0");
+});
+
+test("checkSourceFlow follows a custom regular expression pattern", async () => {
+  const releasePayload = {
+    tag_name: "v1.6.0",
+    assets: [
+      { name: "termix_linux_arm64_deb.deb", browser_download_url: "https://host/arm.deb" },
+      { name: "termix_linux_x64_deb.deb", browser_download_url: "https://host/x64.deb" },
+      { name: "termix_linux_x64_full_deb.deb", browser_download_url: "https://host/full.deb" },
+    ],
+  };
+  const result = await checkSourceFlow(
+    {
+      ...source,
+      assetExtension: ".deb",
+      assetArchitecture: "x86_64",
+      assetPattern: "^termix_linux_x64_deb\\.deb$",
+      assetPatternMode: "regex",
+    },
+    platform,
+    { fetchReleaseMetadata: async () => releasePayload },
+  );
+  assert.equal(result.ok, true);
+  assert.equal(result.source.assetName, "termix_linux_x64_deb.deb");
+});
+
+test("checkSourceFlow follows an exact filename pattern", async () => {
+  const assets = [
+    { name: "termix_linux_x64_full_deb.deb", browser_download_url: "https://host/full.deb" },
+    { name: "termix_linux_x64_deb.deb", browser_download_url: "https://host/x64.deb" },
+  ];
+  const result = await checkSourceFlow(
+    {
+      ...source,
+      assetPattern: "Termix_Linux_X64_Deb.deb",
+      assetPatternMode: "exact",
+    },
+    platform,
+    { fetchReleaseMetadata: async () => ({ tag_name: "v1.6.0", assets }) },
+  );
+  assert.equal(result.ok, true);
+  assert.equal(result.source.assetName, "termix_linux_x64_deb.deb");
+});
+
+test("a custom pattern never overrides the selected architecture", () => {
+  const assets = [
+    { name: "termix_linux_arm64_deb.deb", browser_download_url: "https://host/arm.deb" },
+    { name: "termix_linux_x64_deb.deb", browser_download_url: "https://host/x64.deb" },
+  ];
+  assert.equal(
+    selectReleaseAsset(
+      { ...source, assetPattern: ".*_linux_arm64_deb\\.deb$", assetPatternMode: "regex", assetArchitecture: "x86_64" },
+      assets,
+      platform,
+    ),
+    undefined,
+  );
+  assert.equal(
+    selectReleaseAsset(
+      { ...source, assetPattern: "termix_linux_x64_deb.deb", assetPatternMode: "exact", assetArchitecture: "aarch64" },
+      assets,
+      platform,
+    ),
+    undefined,
+  );
+});
+
+test("an invalid custom pattern fails instead of falling back", async () => {
+  const result = await checkSourceFlow(
+    { ...source, assetPattern: "termix(", assetPatternMode: "regex" },
+    platform,
+    {
+      fetchReleaseMetadata: async () => ({
+        tag_name: "v1.6.0",
+        assets: [{ name: "termix_linux_x64_deb.deb", browser_download_url: "https://host/x64.deb" }],
+      }),
+    },
+  );
+  assert.equal(result.ok, false);
+  assert.match(result.error ?? "", /valid regular expression/);
+});
+
+test("pickRelease ignores drafts", () => {
+  const payload = [
+    { tag_name: "v2.0.0", prerelease: true, draft: true, published_at: "2026-11-20T00:00:00.000Z" },
+    { tag_name: "v1.2.3", prerelease: true, published_at: "2026-11-10T00:00:00.000Z" },
+  ];
+  const picked = pickRelease(payload, "pre-release");
+  assert.equal(picked.tag_name, "v1.2.3");
 });

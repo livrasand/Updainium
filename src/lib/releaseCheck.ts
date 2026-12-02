@@ -1,9 +1,19 @@
-import { assetForExtension, assetForPlatform, type Platform } from "./assets.ts";
+import {
+  assetForExtension,
+  assetForPattern,
+  assetForPlatform,
+  isValidAssetPattern,
+  normalizeAssetPatternMode,
+  type Platform,
+  type ReleaseAsset,
+} from "./assets.ts";
 import { giteaProvider } from "./providers/gitea.ts";
 import { githubProvider } from "./providers/github.ts";
 import { gitlabProvider } from "./providers/gitlab.ts";
 import type { TrackedSource } from "./catalog";
 import type { Release } from "./providers/types";
+import { getUpdateChannel } from "./updateChannels.ts";
+import { t } from "./i18n.ts";
 
 export type ReleaseCheckDependencies = {
   fetchReleaseMetadata: (apiUrls: string[]) => Promise<unknown>;
@@ -24,18 +34,108 @@ function resolveProvider(input: string | URL): { provider: (typeof providers)[nu
   try {
     url = typeof input === "string" ? new URL(input) : input;
   } catch {
-    throw new Error("Enter a valid URL.");
+    throw new Error(t("validation.enterValidUrl"));
   }
   if (url.protocol !== "https:" || url.username || url.password) {
-    throw new Error("The source must use a valid HTTPS URL.");
+    throw new Error(t("validation.httpsUrl"));
   }
   const provider =
     providers.find((candidate) => candidate.match(url)) ?? providers[providers.length - 1];
   const reference = provider.reference(url);
   if (reference.repositoryPath.split("/").length < 2) {
-    throw new Error("The URL must point to a public repository.");
+    throw new Error(t("validation.publicRepository"));
   }
   return { provider, reference };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function publishedAt(item: Record<string, unknown>): number {
+  const value =
+    item.published_at ?? item.released_at ?? item.created_at;
+  return typeof value === "string" ? new Date(value).getTime() : 0;
+}
+
+export function selectReleaseAsset(
+  source: TrackedSource,
+  assets: ReleaseAsset[],
+  platform: Platform | null | undefined,
+): ReleaseAsset | undefined {
+  if (!platform) return undefined;
+  if (source.assetPattern) {
+    const mode = normalizeAssetPatternMode(source.assetPatternMode);
+    if (!isValidAssetPattern(source.assetPattern, mode)) {
+      throw new Error(t("errors.invalidAssetPattern"));
+    }
+    return assetForPattern(
+      assets,
+      source.assetPattern,
+      mode,
+      source.assetArchitecture ?? "auto",
+      platform,
+      source.assetExtension,
+    );
+  }
+  if (source.assetExtension) {
+    return assetForExtension(
+      assets,
+      source.assetExtension,
+      source.assetArchitecture ?? "auto",
+      platform,
+    );
+  }
+  return platform ? assetForPlatform(assets, platform) : undefined;
+}
+
+export function pickRelease(
+  payload: unknown,
+  channel: "stable" | "pre-release",
+): unknown {
+  const list = Array.isArray(payload) ? payload : [payload];
+  if (list.length === 0) return payload;
+  if (list.length === 1) return list[0];
+
+  const candidates = list.filter(isRecord);
+  if (candidates.length === 0) return list[0];
+
+  const isDraft = (item: Record<string, unknown>) => item.draft === true;
+  const isPre = (item: Record<string, unknown>) => item.prerelease === true;
+
+  let best: Record<string, unknown> | undefined;
+  for (const item of candidates) {
+    if (isDraft(item)) continue;
+    if (channel === "stable" && isPre(item)) continue;
+    if (channel === "pre-release" && !isPre(item)) continue;
+    if (!best || publishedAt(item) > publishedAt(best)) best = item;
+  }
+
+  if (best) return best;
+
+  const fallback = candidates
+    .filter((item) => !isDraft(item))
+    .sort((a, b) => publishedAt(b) - publishedAt(a))[0];
+  return fallback ?? candidates[0];
+}
+
+export async function fetchReleaseNotesForVersion(
+  source: TrackedSource,
+  version: string | undefined,
+  dependencies: Pick<ReleaseCheckDependencies, "fetchReleaseMetadata">,
+): Promise<string | undefined> {
+  if (!version?.trim()) return undefined;
+  const { provider, reference } = resolveProvider(source.url);
+  const apiUrls = provider.releaseByTagApiUrls
+    ? provider.releaseByTagApiUrls(reference, version)
+    : provider.releaseApiUrls(reference);
+  try {
+    const payload = await dependencies.fetchReleaseMetadata(apiUrls);
+    const release = provider.normalize(payload) as Release;
+    return release.body ?? undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export async function checkSourceFlow(
@@ -52,27 +152,22 @@ export async function checkSourceFlow(
         const fetchedIcon = await dependencies.fetchRepositoryIcon(provider.repoApiUrl(reference));
         iconUrl = fetchedIcon ? fetchedIcon : undefined;
       } catch {
-        // Icons are decorative; a failure must not block release checks.
       }
     }
 
-    const apiUrls = provider.releaseApiUrls(reference);
+    const apiUrls = provider.releaseApiUrls(reference, getUpdateChannel(source));
     const payload = await dependencies.fetchReleaseMetadata(apiUrls);
-    const release = provider.normalize(payload) as Release;
+    const release = provider.normalize(
+      pickRelease(payload, getUpdateChannel(source)),
+    ) as Release;
     const assets = release.assets ?? [];
 
-    const asset = platform
-      ? source.assetExtension
-        ? assetForExtension(
-            assets,
-            source.assetExtension,
-            source.assetArchitecture ?? "auto",
-            platform,
-          )
-        : assetForPlatform(assets, platform)
-      : undefined;
+    const asset = selectReleaseAsset(source, assets, platform);
 
     if (!asset) {
+      if (source.assetPattern) {
+        throw new Error(t("errors.noAssetMatchesPattern", { pattern: source.assetPattern }));
+      }
       if (source.assetExtension) {
         const architecture = source.assetArchitecture ?? "auto";
         const availableExtensions = [
@@ -83,10 +178,10 @@ export async function checkSourceFlow(
           ),
         ].sort();
         const availableLabel = availableExtensions.length
-          ? ` This release offers: ${availableExtensions.join(", ")}.`
+          ? t("errors.releaseOffers", { extensions: availableExtensions.join(", ") })
           : "";
         throw new Error(
-          `No release asset ends with ${source.assetExtension} for ${architecture}.${availableLabel}`,
+          t("errors.noAssetEndsWith", { extension: source.assetExtension, architecture, availableLabel }),
         );
       }
       const supported = platform ? (assets.length ? "see release assets" : "no known formats") : "no platform";
@@ -100,7 +195,7 @@ export async function checkSourceFlow(
       (source.sha256 ?? undefined) === (asset.sha256 ?? undefined);
     const updated: TrackedSource = {
       ...source,
-      version: release.tag_name || release.name || "Unversioned release",
+      version: release.tag_name || release.name || t("cards.unversionedRelease"),
       releaseDate: release.published_at ?? undefined,
       releaseNotes: release.body ?? undefined,
       assetName: asset.name,

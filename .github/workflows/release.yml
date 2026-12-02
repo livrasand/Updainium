@@ -1,12 +1,23 @@
 name: Publish release
 
 on:
+  push:
+    branches:
+      - beta
   workflow_dispatch:
     inputs:
       tag_name:
         description: Release tag (for example, v0.1.0)
         required: true
         type: string
+      release_channel:
+        description: Release channel to publish
+        required: false
+        default: stable
+        type: choice
+        options:
+          - stable
+          - beta
       prerelease:
         description: Mark the GitHub release as a prerelease
         required: false
@@ -26,17 +37,51 @@ on:
 permissions:
   contents: write  # needed by the publish job to create the GitHub release
 
+env:
+  RELEASE_CHANNEL: ${{ github.event_name == 'push' && 'canary' || inputs.release_channel || 'stable' }}
+  VITE_RELEASE_CHANNEL: ${{ github.event_name == 'push' && 'canary' || inputs.release_channel || 'stable' }}
+
 jobs:
   build:
     strategy:
       fail-fast: false
       matrix:
         include:
+          # Linux x64
           - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            rustTargets: x86_64-unknown-linux-gnu
             bundles: deb,rpm,appimage
+          # Linux ARM64 (cross-compiled on x64: the aarch64 linuxdeploy AppImage
+          # tooling cannot execute here, so no AppImage for this target)
+          - os: ubuntu-22.04
+            target: aarch64-unknown-linux-gnu
+            rustTargets: aarch64-unknown-linux-gnu
+            bundles: deb,rpm
+          # Windows x64
           - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            rustTargets: x86_64-pc-windows-msvc
             bundles: msi,nsis
+          # Windows ARM64
+          - os: windows-latest
+            target: aarch64-pc-windows-msvc
+            rustTargets: aarch64-pc-windows-msvc
+            bundles: msi
+          # macOS Apple Silicon
           - os: macos-latest
+            target: aarch64-apple-darwin
+            rustTargets: aarch64-apple-darwin
+            bundles: dmg
+          # macOS Intel x64
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            rustTargets: x86_64-apple-darwin
+            bundles: dmg
+          # macOS Universal (ARM64 + x64)
+          - os: macos-latest
+            target: universal-apple-darwin
+            rustTargets: aarch64-apple-darwin,x86_64-apple-darwin
             bundles: dmg
     runs-on: ${{ matrix.os }}
     steps:
@@ -46,20 +91,103 @@ jobs:
           node-version: 22
           cache: npm
       - uses: dtolnay/rust-toolchain@stable
-      - if: runner.os == 'Linux'
+        with:
+          targets: ${{ matrix.rustTargets }}
+      - name: Install Linux build dependencies (x64)
+        if: runner.os == 'Linux' && matrix.target == 'x86_64-unknown-linux-gnu'
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential curl wget file libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev libwebkit2gtk-4.1-dev patchelf rpm
+      - name: Install Linux cross-compilation dependencies (ARM64)
+        if: runner.os == 'Linux' && matrix.target == 'aarch64-unknown-linux-gnu'
+        run: |
+          sudo dpkg --add-architecture arm64
+          # Restrict every existing apt source to amd64 so arm64 is never requested
+          # from archive/security.ubuntu.com (which do not serve arm64), and pull
+          # arm64 packages from ports.ubuntu.com instead. Handles both the legacy
+          # one-line (.list) and the DEB822 (.sources) formats, including files
+          # that do not declare an Architectures field at all.
+          sudo python3 - <<'PY'
+          import glob, os, re
+
+          for path in ['/etc/apt/sources.list'] + sorted(glob.glob('/etc/apt/sources.list.d/*')):
+              if not os.path.isfile(path):
+                  continue
+              if path.endswith('.sources'):
+                  text = open(path).read()
+                  # Process each blank-line-separated stanza.
+                  stanzas = re.split(r'(\n\s*\n)', text)
+                  new = []
+                  for chunk in stanzas:
+                      if re.search(r'(?im)^\s*URIs\s*:', chunk):
+                          if re.search(r'^Architectures:\s*', chunk, re.M):
+                              chunk = re.sub(r'^Architectures:.*$', 'Architectures: amd64', chunk, flags=re.M)
+                          else:
+                              chunk = chunk.rstrip('\n') + '\nArchitectures: amd64\n'
+                      new.append(chunk)
+                  text = ''.join(new)
+                  text = re.sub(r'\n{3,}', '\n\n', text)
+                  if not text.endswith('\n'):
+                      text += '\n'
+                  open(path, 'w').write(text)
+              elif path.endswith('.list') or path == '/etc/apt/sources.list':
+                  lines = open(path).read().splitlines()
+                  out = []
+                  for line in lines:
+                      m = re.match(r'^(deb(?:-src)?)(?:\s+)(.*)$', line)
+                      if m:
+                          prefix, rest = m.groups()
+                          rest = rest.strip()
+                          bm = re.match(r'^(\[[^\]]*\])\s+(.*)$', rest)
+                          if bm:
+                              bracket, url = bm.groups()
+                              opts = [o for o in bracket[1:-1].split() if not o.startswith('arch=')]
+                              opts.insert(0, 'arch=amd64')
+                              line = f"{prefix} [{' '.join(opts)}] {url}"
+                          else:
+                              # Any URI scheme, including the runner's mirror+file:/etc/apt/apt-mirrors.txt
+                              line = f"{prefix} [arch=amd64] {rest}"
+                      out.append(line)
+                  open(path, 'w').write('\n'.join(out) + '\n')
+          PY
+          printf '%s\n' \
+            'deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports jammy main restricted universe multiverse' \
+            'deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports jammy-updates main restricted universe multiverse' \
+            'deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports jammy-backports main restricted universe multiverse' \
+            'deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports jammy-security main restricted universe multiverse' \
+            | sudo tee /etc/apt/sources.list.d/arm64-ports.list > /dev/null
+          sudo rm -rf /var/lib/apt/lists/*
+          # Diagnostic: show the effective apt sources so arm64 requests that still
+          # reach archive/security.ubuntu.com can be traced to their source file.
+          sudo grep -rHn -v '^\s*#' /etc/apt/sources.list /etc/apt/sources.list.d/ || true
+          sudo apt-get update
+          sudo apt-get install -y build-essential gcc-aarch64-linux-gnu libc6-dev-arm64-cross \
+            libxdo-dev:arm64 libssl-dev:arm64 librsvg2-dev:arm64 \
+            libayatana-appindicator3-dev:arm64 libwebkit2gtk-4.1-dev:arm64 patchelf rpm
+          echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc" >> "$GITHUB_ENV"
+          echo "PKG_CONFIG_ALLOW_CROSS=1" >> "$GITHUB_ENV"
+          echo "PKG_CONFIG_PATH=/usr/lib/aarch64-linux-gnu/pkgconfig" >> "$GITHUB_ENV"
+          echo "PKG_CONFIG_SYSROOT_DIR=/" >> "$GITHUB_ENV"
       - run: npm ci
-      - run: npm run tauri -- build --bundles ${{ matrix.bundles }}
+      - run: npm run tauri -- build --bundles ${{ matrix.bundles }} --target ${{ matrix.target }}
         env:
           # Let the macOS bundler lay out the DMG window (background and icon
           # positions) instead of skipping it because of the CI environment.
           TAURI_BUNDLER_DMG_IGNORE_CI: "true"
+      - name: Build portable Windows zip
+        if: runner.os == 'Windows'
+        run: |
+          npm run tauri -- build --no-bundle --target ${{ matrix.target }} --config '{ "app": { "appDirectoriesOverride": "./app-data" } }'
+          $version = (Get-Content src-tauri/tauri.conf.json | ConvertFrom-Json).version
+          $out = "src-tauri/target/${{ matrix.target }}/release/bundle/portable"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $arch = if ("${{ matrix.target }}".StartsWith("aarch64")) { "arm64" } else { "x64" }
+          Compress-Archive -Path "src-tauri/target/${{ matrix.target }}/release/updainium.exe" -DestinationPath "$out/Updainium_${version}_${arch}_portable.zip" -Force
       - name: Verify Linux glibc baseline
         if: runner.os == 'Linux'
         run: |
-          highest="$(objdump -T src-tauri/target/release/updainium | grep -oE 'GLIBC_[0-9.]+' | sort -uV | tail -n1)"
+          binary="src-tauri/target/${{ matrix.target }}/release/updainium"
+          highest="$(objdump -T "$binary" | grep -oE 'GLIBC_[0-9.]+' | sort -uV | tail -n1)"
           echo "Newest required glibc symbol: $highest"
           if [ "$(printf '%s\nGLIBC_2.35\n' "$highest" | sort -uV | tail -n1)" != "GLIBC_2.35" ]; then
             echo "The Linux binary requires $highest, which is newer than the supported GLIBC_2.35 baseline."
@@ -68,7 +196,7 @@ jobs:
       - name: Verify macOS ad-hoc signature
         if: runner.os == 'macOS'
         run: |
-          dmg_path="$(find src-tauri/target/release/bundle/dmg -maxdepth 1 -name '*.dmg' -print -quit)"
+          dmg_path="$(find src-tauri/target/${{ matrix.target }}/release/bundle/dmg -maxdepth 1 -name '*.dmg' -print -quit)"
           test -n "$dmg_path"
           mount_path="$RUNNER_TEMP/updainium-dmg"
           mkdir -p "$mount_path"
@@ -79,8 +207,8 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$app_path"
       - uses: actions/upload-artifact@v4
         with:
-          name: bundles-${{ runner.os }}
-          path: src-tauri/target/release/bundle
+          name: bundles-${{ matrix.target }}
+          path: src-tauri/target/${{ matrix.target }}/release/bundle
           if-no-files-found: error
 
   publish:
@@ -95,17 +223,42 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+      - name: Resolve release tag
+        id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag_name }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          if [ "$EVENT_NAME" = "push" ]; then
+            # Pushes to beta publish v<package version>-canary.<n>, n = previous canary number + 1.
+            base="$(node -p "require('./package.json').version")"
+            last="$(gh release list --limit 1000 --json tagName --jq '.[].tagName' | sed -n "s/^v${base}-canary\.\([0-9][0-9]*\)$/\1/p" | sort -n | tail -n1)"
+            tag="v${base}-canary.$(( ${last:-0} + 1 ))"
+            prerelease=true
+          else
+            tag="$INPUT_TAG"
+            prerelease="$INPUT_PRERELEASE"
+          fi
+          # Any tag with a suffix (-canary.N, -beta.N) is always a prerelease.
+          case "$tag" in
+            *-*) prerelease=true ;;
+          esac
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+          echo "Release tag: $tag (prerelease: $prerelease)"
       - name: Prepare release assets and checksums
         run: |
           mkdir release
-          find dist -type f \( -iname '*.appimage' -o -iname '*.deb' -o -iname '*.dmg' -o -iname '*.exe' -o -iname '*.msi' -o -iname '*.rpm' \) -exec cp {} release/ \;
+          find dist -type f \( -iname '*.appimage' -o -iname '*.deb' -o -iname '*.dmg' -o -iname '*.exe' -o -iname '*.msi' -o -iname '*.rpm' -o -iname '*.zip' \) -exec cp {} release/ \;
           test -n "$(find release -type f -print -quit)"
           (cd release && sha256sum * > SHA256SUMS)
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG_NAME: ${{ inputs.tag_name }}
-          PRERELEASE: ${{ inputs.prerelease }}
+          TAG_NAME: ${{ steps.tag.outputs.tag }}
+          PRERELEASE: ${{ steps.tag.outputs.prerelease }}
           CREATE_DISCUSSION: ${{ inputs.create_discussion }}
           DISCUSSION_CATEGORY: ${{ inputs.discussion_category }}
         run: |

@@ -1,0 +1,32 @@
+name: malmoi-i18n
+
+on:
+  push:
+    branches: ["beta"]
+  workflow_dispatch:
+
+concurrency:
+  group: malmoi-i18n-updainium-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  push:
+    # Keeps the workflow from re-running when a translation PR is merged — without it, push and pull call each other.
+    if: "!contains(github.event.head_commit.message, '[skip-malmoi-i18n]')"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: SinhyeokKang/malmoi/.github/actions/malmoi-i18n-push@malmoi-i18n-push-v4
+        with:
+          push-token: ${{ secrets.PUSH_TOKEN }}
+          project: updainium
+          surface: locales
+          path-template: "src/locales/{locale}.json"
+          adapter: json-catalog
+          base-locale: en
+          github-token: ${{ secrets.GITHUB_TOKEN }}   # for the open-PR warning (read only)

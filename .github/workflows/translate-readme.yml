@@ -41,15 +41,7 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Restore cached translations
-        id: cache-translations
-        uses: actions/cache@v4
-        with:
-          path: README.*.md
-          key: readme-translations-${{ hashFiles('README.md') }}
-
       - name: Translate README - Chinese
-        if: steps.cache-translations.outputs.cache-hit != 'true'
         continue-on-error: true
         uses: livrasand/gh-translate-readme@v1.0.0
         with:
@@ -57,13 +49,12 @@ jobs:
           LANG_NAME: 简体中文
           FLAG: cn
           SOURCE_LANG: en
+          SHOW_PERCENTAGE: "false"
 
       - name: Wait before next translation
-        if: steps.cache-translations.outputs.cache-hit != 'true'
-        run: sleep 15
+        run: sleep 30
 
       - name: Translate README - Hindi
-        if: steps.cache-translations.outputs.cache-hit != 'true'
         continue-on-error: true
         uses: livrasand/gh-translate-readme@v1.0.0
         with:
@@ -71,13 +62,12 @@ jobs:
           LANG_NAME: हिन्दी
           FLAG: in
           SOURCE_LANG: en
+          SHOW_PERCENTAGE: "false"
 
       - name: Wait before next translation
-        if: steps.cache-translations.outputs.cache-hit != 'true'
-        run: sleep 15
+        run: sleep 30
 
       - name: Translate README - Spanish
-        if: steps.cache-translations.outputs.cache-hit != 'true'
         continue-on-error: true
         uses: livrasand/gh-translate-readme@v1.0.0
         with:
@@ -85,13 +75,12 @@ jobs:
           LANG_NAME: Español
           FLAG: es
           SOURCE_LANG: en
+          SHOW_PERCENTAGE: "false"
 
       - name: Wait before next translation
-        if: steps.cache-translations.outputs.cache-hit != 'true'
-        run: sleep 15
+        run: sleep 30
 
       - name: Translate README - Arabic
-        if: steps.cache-translations.outputs.cache-hit != 'true'
         continue-on-error: true
         uses: livrasand/gh-translate-readme@v1.0.0
         with:
@@ -99,13 +88,12 @@ jobs:
           LANG_NAME: العربية
           FLAG: sa
           SOURCE_LANG: en
+          SHOW_PERCENTAGE: "false"
 
       - name: Wait before next translation
-        if: steps.cache-translations.outputs.cache-hit != 'true'
-        run: sleep 15
+        run: sleep 30
 
       - name: Translate README - French
-        if: steps.cache-translations.outputs.cache-hit != 'true'
         continue-on-error: true
         uses: livrasand/gh-translate-readme@v1.0.0
         with:
@@ -113,13 +101,12 @@ jobs:
           LANG_NAME: Français
           FLAG: fr
           SOURCE_LANG: en
+          SHOW_PERCENTAGE: "false"
 
       - name: Wait before next translation
-        if: steps.cache-translations.outputs.cache-hit != 'true'
-        run: sleep 15
+        run: sleep 30
 
       - name: Translate README - Bengali
-        if: steps.cache-translations.outputs.cache-hit != 'true'
         continue-on-error: true
         uses: livrasand/gh-translate-readme@v1.0.0
         with:
@@ -127,13 +114,12 @@ jobs:
           LANG_NAME: বাংলা
           FLAG: bd
           SOURCE_LANG: en
+          SHOW_PERCENTAGE: "false"
 
       - name: Wait before next translation
-        if: steps.cache-translations.outputs.cache-hit != 'true'
-        run: sleep 15
+        run: sleep 30
 
       - name: Translate README - Portuguese
-        if: steps.cache-translations.outputs.cache-hit != 'true'
         continue-on-error: true
         uses: livrasand/gh-translate-readme@v1.0.0
         with:
@@ -141,13 +127,12 @@ jobs:
           LANG_NAME: Português
           FLAG: pt
           SOURCE_LANG: en
+          SHOW_PERCENTAGE: "false"
 
       - name: Wait before next translation
-        if: steps.cache-translations.outputs.cache-hit != 'true'
-        run: sleep 15
+        run: sleep 30
 
       - name: Translate README - Indonesian
-        if: steps.cache-translations.outputs.cache-hit != 'true'
         continue-on-error: true
         uses: livrasand/gh-translate-readme@v1.0.0
         with:
@@ -155,13 +140,12 @@ jobs:
           LANG_NAME: Bahasa Indonesia
           FLAG: id
           SOURCE_LANG: en
+          SHOW_PERCENTAGE: "false"
 
       - name: Wait before next translation
-        if: steps.cache-translations.outputs.cache-hit != 'true'
-        run: sleep 15
+        run: sleep 30
 
       - name: Translate README - Urdu
-        if: steps.cache-translations.outputs.cache-hit != 'true'
         continue-on-error: true
         uses: livrasand/gh-translate-readme@v1.0.0
         with:
@@ -169,6 +153,23 @@ jobs:
           LANG_NAME: اردو
           FLAG: pk
           SOURCE_LANG: en
+          SHOW_PERCENTAGE: "false"
+
+      - name: Commit and push translations
+        id: commit-translations
+        run: |
+          git add README.md README.*.md 2>/dev/null || true
+          # Push any commits created by individual translation steps that may not have been pushed.
+          git push origin automation/readme-translations 2>/dev/null || true
+
+          if git diff --cached --quiet; then
+            echo "changed=false" >> $GITHUB_OUTPUT
+            echo "No translation changes to commit"
+          else
+            git commit -m "docs: update README translations"
+            git push origin automation/readme-translations
+            echo "changed=true" >> $GITHUB_OUTPUT
+          fi
 
       - name: Create or update Pull Request
         env:

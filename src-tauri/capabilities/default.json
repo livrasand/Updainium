@@ -11,7 +11,12 @@
     "autostart:allow-enable",
     "autostart:allow-disable",
     "autostart:allow-is-enabled",
+    "dialog:default",
+    "notification:default",
     "dialog:allow-open",
+    "dialog:allow-message",
+    "dialog:allow-confirm",
+    "dialog:allow-ask",
     "opener:default",
     {
       "identifier": "fs:allow-read-dir",
@@ -264,6 +269,14 @@
         },
         {
           "path": "$APPCONFIG/themes/**"
+        }
+      ]
+    },
+    {
+      "identifier": "fs:allow-read-file",
+      "allow": [
+        {
+          "path": "$APPCACHE/**"
         }
       ]
     },

@@ -1,4 +1,4 @@
-import type { Architecture } from "./assets";
+import { isValidAssetPattern, normalizeAssetPatternMode, type Architecture, type AssetPatternMode } from "./assets.ts";
 import type { TrackedSource } from "./catalog.ts";
 
 export type SourceInput = {
@@ -6,6 +6,8 @@ export type SourceInput = {
   appIdentifier?: string;
   extension?: string;
   architecture?: Architecture;
+  assetPattern?: string;
+  assetPatternMode?: AssetPatternMode;
 };
 
 export const extensionPattern = /^\.[a-z0-9]+(?:\.[a-z0-9]+)*$/i;
@@ -61,13 +63,27 @@ export function validateAddAppInput(
   input: SourceInput,
   existingSources: TrackedSource[],
   editingId?: string | null,
-): { url: URL; extension?: string; architecture: Architecture; appIdentifier?: string } {
+): {
+  url: URL;
+  extension?: string;
+  architecture: Architecture;
+  appIdentifier?: string;
+  assetPattern?: string;
+  assetPatternMode?: AssetPatternMode;
+} {
   const url = validateSourceUrl(input.url);
   const extension = normalizeExtension(input.extension);
   if (extension && !isValidExtension(extension)) {
     throw new Error(
       "Enter a valid file extension, such as .AppImage or .zip, or leave the field empty to match the release automatically.",
     );
+  }
+  const assetPattern = input.assetPattern?.trim() || undefined;
+  const assetPatternMode = assetPattern
+    ? normalizeAssetPatternMode(input.assetPatternMode)
+    : undefined;
+  if (assetPattern && assetPatternMode && !isValidAssetPattern(assetPattern, assetPatternMode)) {
+    throw new Error("Enter a valid regular expression.");
   }
   const duplicate = findDuplicateSource(existingSources, url.toString(), editingId);
   if (duplicate) {
@@ -79,8 +95,27 @@ export function validateAddAppInput(
     extension,
     architecture: normalizeArchitecture(input.architecture),
     appIdentifier,
+    assetPattern,
+    assetPatternMode,
   };
 }
+
+export function removeSourceFromSources(
+  sources: TrackedSource[],
+  sourceOrId: TrackedSource | string,
+): TrackedSource[] {
+  const id = typeof sourceOrId === "string" ? sourceOrId : sourceOrId?.id;
+  return sources.filter((source) => source.id !== id);
+}
+
+export const removeSource = removeSourceFromSources;
+export const removeTrackedSource = removeSourceFromSources;
+export const removeApp = removeSourceFromSources;
+export const removeAppFromCatalog = removeSourceFromSources;
+export const removeFromCatalog = removeSourceFromSources;
+export const removeSourceFromCatalog = removeSourceFromSources;
+
+export { removeSourceFlow } from "./removeFlow.ts";
 
 export function buildTrackedSource(
   input: SourceInput,
@@ -99,6 +134,8 @@ export function buildTrackedSource(
     appIdentifier: validated.appIdentifier,
     assetExtension: validated.extension,
     assetArchitecture: validated.architecture,
+    assetPattern: validated.assetPattern,
+    assetPatternMode: validated.assetPatternMode,
     version: "",
     assetName: "",
     assetUrl: "",

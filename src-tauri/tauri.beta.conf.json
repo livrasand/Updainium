@@ -1,0 +1,12 @@
+{
+  "bundle": {
+    "icon": [
+      "icons-beta/32x32.png",
+      "icons-beta/128x128.png",
+      "icons-beta/128x128@2x.png",
+      "icons-beta/64x64.png",
+      "icons-beta/icon.icns",
+      "icons-beta/icon.ico"
+    ]
+  }
+}

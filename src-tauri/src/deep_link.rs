@@ -10,9 +10,6 @@ pub struct DeepLinkAction {
     pub payload: Option<String>,
 }
 
-/// Actions waiting for the frontend. Events emitted before the UI registers its
-/// listener (for example when a link launches the app from a closed state) would
-/// otherwise be lost, so the frontend drains this queue on mount and on each event.
 #[derive(Default)]
 pub struct PendingDeepLinks(Mutex<Vec<DeepLinkAction>>);
 
@@ -44,28 +41,40 @@ pub fn parse_deep_link(url: &str) -> Option<DeepLinkAction> {
         });
     }
     if path == "/add" {
-        let payload = parsed.query_pairs().find(|(key, _)| key == "url").map(|(_, value)| value.into_owned());
+        let payload = parsed
+            .query_pairs()
+            .find(|(key, _)| key == "url")
+            .map(|(_, value)| value.into_owned());
         return Some(DeepLinkAction {
             kind: DeepLinkKind::Add,
             payload,
         });
     }
     if path == "/refresh" {
-        let payload = parsed.query_pairs().find(|(key, _)| key == "id").map(|(_, value)| value.into_owned());
+        let payload = parsed
+            .query_pairs()
+            .find(|(key, _)| key == "id")
+            .map(|(_, value)| value.into_owned());
         return Some(DeepLinkAction {
             kind: DeepLinkKind::Refresh,
             payload,
         });
     }
     if path == "/app" {
-        let payload = parsed.query_pairs().find(|(key, _)| key == "json").map(|(_, value)| value.into_owned());
+        let payload = parsed
+            .query_pairs()
+            .find(|(key, _)| key == "json")
+            .map(|(_, value)| value.into_owned());
         return Some(DeepLinkAction {
             kind: DeepLinkKind::App,
             payload,
         });
     }
     if path == "/apps" {
-        let payload = parsed.query_pairs().find(|(key, _)| key == "json").map(|(_, value)| value.into_owned());
+        let payload = parsed
+            .query_pairs()
+            .find(|(key, _)| key == "json")
+            .map(|(_, value)| value.into_owned());
         return Some(DeepLinkAction {
             kind: DeepLinkKind::Apps,
             payload,

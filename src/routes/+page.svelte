@@ -4,19 +4,29 @@
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
-  import { open as openFileDialog, confirm as confirmDialog } from "@tauri-apps/plugin-dialog";
-  import { openPath, openUrl } from "@tauri-apps/plugin-opener";
+  import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
+  import { openUrl } from "@tauri-apps/plugin-opener";
   import { marked } from "marked";
   import DOMPurify from "dompurify";
   import "github-markdown-css";
-  import { assetForExtension, assetForPlatform, formats, type Platform } from "#lib/assets";
+  import { assetMatchesArchitecture, assetMatchesPattern, formats, isValidAssetPattern, type AssetPatternMode, type Platform } from "#lib/assets";
   import { type TrackedSource } from "#lib/catalog";
+import { translateReleaseNotes } from "#lib/releaseNotes";
+  import { isIgnored, getUpdateChannel } from "#lib/updateChannels";
+  import { pickRelease, selectReleaseAsset } from "#lib/releaseCheck";
+  import { isIntelOnly as isIntelOnlySource, isDiscontinued as isDiscontinuedSource, hasCheckFailure, isFavorite as isFavoriteSource, isRecent as isRecentSource } from "#lib/applicationFilters";
   import { registerCommand } from "#lib/commands";
   import { loadUserPlugins, resolveProvider } from "#lib/registry";
+  import { t } from "#lib/i18n";
   import { getSettings, getSetting, loadSettings, setSetting, updateSettings } from "#lib/settings.svelte";
   import { showSnackbar } from "#lib/snackbar.svelte";
+  import { createDownloadManager } from "#lib/downloadFlow";
+import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
+  import { availableUpdateSignature, isUpdateCheckDue, normalizeUpdateCheckInterval } from "#lib/updateSchedule";
+  import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
   import Button from "@smui/button";
   import Card from "@smui/card";
+  import Dialog, { Title as DialogTitle, Content as DialogContent, Actions as DialogActions } from "@smui/dialog";
 
   type Architecture = "auto" | "x86_64" | "aarch64" | "x86" | "arm";
   type DownloadPhase = "closing" | "downloading" | "verifying" | "opening";
@@ -44,16 +54,16 @@
 
   const resumeStorageKey = "updainium.resume.v1";
   const architectures: { value: Architecture; label: string }[] = [
-    { value: "auto", label: "Automatic (this device)" },
-    { value: "x86_64", label: "x86_64 / AMD64 (Intel 64-bit)" },
-    { value: "aarch64", label: "aarch64 / ARM64 (Apple Silicon)" },
-    { value: "x86", label: "x86 / i686 (Intel 32-bit)" },
-    { value: "arm", label: "ARMv7 / ARMHF (ARM 32-bit)" },
+    { value: "auto", label: t("addApp.architectureAuto") },
+    { value: "x86_64", label: t("addApp.architectureX86_64") },
+    { value: "aarch64", label: t("addApp.architectureAarch64") },
+    { value: "x86", label: t("addApp.architectureX86") },
+    { value: "arm", label: t("addApp.architectureArm") },
   ];
   const osLabels: Record<string, string> = {
-    windows: "Windows",
-    macos: "macOS",
-    linux: "Linux",
+    windows: t("os.windows"),
+    macos: t("os.macos"),
+    linux: t("os.linux"),
   };
 
   let sources = $state<TrackedSource[]>([]);
@@ -67,22 +77,51 @@
   let sourceAppIdentifier = $state("");
   let sourceExtension = $state("");
   let sourceArchitecture = $state<Architecture>("auto");
+  let sourceAssetPattern = $state("");
+  let sourceAssetPatternMode = $state<AssetPatternMode>("regex");
+  let patternPreviewAssets = $state<string[] | null>(null);
+  let patternPreviewError = $state("");
+  let patternPreviewLoading = $state(false);
+  let editUpdateChannel = $state<"stable" | "pre-release">("stable");
+  let editSkippedVersion = $state("");
+  let editIgnoredUntil = $state("");
+  let editIgnoreDays = $state("");
+  let editIgnoreIndefinitely = $state(false);
   let adding = $state(false);
   let identifyingAppIdentifier = $state(false);
   let appFileDragOver = $state(false);
   let checking = $state<string[]>([]);
   let downloading = $state<string | null>(null);
+  let updateAllInProgress = $state(false);
+  let updateAllProgress = $state<any>(null);
   let verifying = $state<string | null>(null);
   let uninstalling = $state<string | null>(null);
   let downloadProgress = $state<DownloadProgressEvent | null>(null);
+  let downloadPaused = $state(false);
+  const openInstaller = (path: string) => invoke<void>("open_cached_installer", { path });
+  const downloadManager = createDownloadManager({
+    invoke,
+    openPath: openInstaller,
+    onProgress: (progress) => {
+      downloadProgress = {
+        downloadId: progress.downloadId,
+        phase: progress.phase as DownloadProgressEvent["phase"],
+        received: progress.received,
+        total: progress.total ?? null,
+      };
+    },
+    saveResumeSession: (source, session) => saveResumeSession(source, session as ResumeSession),
+    deleteResumeSession,
+  });
   let installedVersions = $state<Record<string, string | null | undefined>>({});
+  const eligibleUpdateCount = $derived(getEligibleUpdates(sources, installedVersions).length);
   let installedCheckErrors = $state<string[]>([]);
   let installedVersionEditorOpenFor = $state<string | null>(null);
   let installedVersionDraft = $state("");
   let resumeSessions = $state<Record<string, ResumeSession | undefined>>({});
   let resumeLaunching = $state(false);
+  let scheduledCheckRunning = false;
 
-  // Filter, sort, and multi-select state
   let showFilterSheet = $state(false);
   let filterName = $state("");
   let filterAuthor = $state("");
@@ -91,24 +130,52 @@
   let filterNotInstalledOnly = $state(false);
   let filterSource = $state("");
   let filterCategory = $state("");
+  let primaryView = $state<"all" | "ignored">("all");
+  let showViewsMenu = $state(false);
+  let showSortMenu = $state(false);
+  let filterIntelOnly = $state(false);
+  let filterDiscontinued = $state(false);
+  let filterCheckFailures = $state(false);
+  let filterFavorites = $state(false);
+  let filterRecent = $state(false);
+  let favoriteIds = $state<Set<string>>(new Set());
   let sortBy: "name" | "author" | "lastUpdated" | "updateStatus" | "pinned" = $state("name");
   let sortDirection: "asc" | "desc" = $state("asc");
   let selectionMode = $state(false);
   let selectedAppIds = $state<Set<string>>(new Set());
   let showActionsSheet = $state(false);
 
-  // Categories/tags for apps (stored in source metadata)
+  let removeConfirmOpen = $state(false);
+  let removeConfirmTitle = $state(t("dialogs.confirm"));
+  let removeConfirmMessage = $state("");
+  let removeConfirmActionLabel = $state(t("actions.remove"));
+  let removeConfirmResolver = $state<((value: boolean) => void) | null>(null);
+
+  function requestConfirm(message: string, options?: { title?: string; actionLabel?: string }): Promise<boolean> {
+    removeConfirmTitle = options?.title ?? t("dialogs.confirm");
+    removeConfirmMessage = message;
+    removeConfirmActionLabel = options?.actionLabel ?? t("actions.remove");
+    return new Promise<boolean>((resolve) => {
+      removeConfirmResolver = resolve;
+      removeConfirmOpen = true;
+    });
+  }
+
+  function resolveConfirm(result: boolean): void {
+    removeConfirmOpen = false;
+    removeConfirmResolver?.(result);
+    removeConfirmResolver = null;
+  }
+
   let appCategories = $state<Record<string, string[]>>({});
   let appPinned = $state<Set<string>>(new Set());
 
   const visibleSources = $derived(
     sources
       .filter((source) => {
-        // Text search filter
         if (filter.trim() && !source.repo.toLowerCase().includes(filter.trim().toLowerCase())) {
           return false;
         }
-        // Advanced filters
         if (filterName && !source.repo.toLowerCase().includes(filterName.toLowerCase())) {
           return false;
         }
@@ -131,45 +198,48 @@
         if (filterCategory && (!appCategories[source.id] || !appCategories[source.id].includes(filterCategory))) {
           return false;
         }
+        const ignored = isIgnored(source);
+        if (primaryView === "ignored" && !ignored) return false;
+        if (primaryView === "all") {
+        }
+        if (filterIntelOnly && !isIntelOnlySource(source)) return false;
+        if (filterDiscontinued && !isDiscontinuedSource(source)) return false;
+        if (filterCheckFailures && !hasCheckFailure(source)) return false;
+        if (filterFavorites && !isFavoriteSource(source, favoriteIds)) return false;
+        if (filterRecent && !isRecentSource(source, { now: new Date() })) return false;
         return true;
       })
       .sort((a, b) => {
-        // Pinned apps first
         const aPinned = appPinned.has(a.id);
         const bPinned = appPinned.has(b.id);
         if (aPinned && !bPinned) return -1;
         if (!aPinned && bPinned) return 1;
-        
-        // Sort by update status (updates first)
+
         const aHasUpdate = hasUpdate(a);
         const bHasUpdate = hasUpdate(b);
         if (sortBy === "updateStatus") {
           if (aHasUpdate && !bHasUpdate) return sortDirection === "asc" ? -1 : 1;
           if (!aHasUpdate && bHasUpdate) return sortDirection === "asc" ? 1 : -1;
         }
-        
-        // Sort by last updated
+
         if (sortBy === "lastUpdated") {
           const aDate = a.releaseDate ? new Date(a.releaseDate).getTime() : 0;
           const bDate = b.releaseDate ? new Date(b.releaseDate).getTime() : 0;
           if (aDate !== bDate) return sortDirection === "asc" ? aDate - bDate : bDate - aDate;
         }
-        
-        // Sort by name
+
         if (sortBy === "name") {
           const aName = a.repo.split("/").at(-1) ?? a.repo;
           const bName = b.repo.split("/").at(-1) ?? b.repo;
           return sortDirection === "asc" ? aName.localeCompare(bName) : bName.localeCompare(aName);
         }
-        
-        // Sort by author
+
         if (sortBy === "author") {
           const aAuthor = a.repo.split("/").slice(0, -1).join("/");
           const bAuthor = b.repo.split("/").slice(0, -1).join("/");
           if (aAuthor !== bAuthor) return sortDirection === "asc" ? aAuthor.localeCompare(bAuthor) : bAuthor.localeCompare(aAuthor);
         }
-        
-        // Sort by pinned (already handled above, but fallback)
+
         return a.repo.localeCompare(b.repo);
       }),
   );
@@ -179,9 +249,58 @@
     return value.toUpperCase().replace(/(..)/g, "$1:").replace(/:$/, "");
   }
 
-  const renderedReleaseNotes = $derived.by(() => {
-    const notes = selectedSource?.releaseNotes;
-    if (!notes?.trim()) return "";
+  let translatedNotes = $state<Record<string, string>>({});
+  let translatedNotesShown = $state<string | null>(null);
+  let translationBusyKey = $state<string | null>(null);
+  let translationProgress = $state<string | null>(null);
+  let translationError = $state<{ key: string; message: string } | null>(null);
+  const releaseNotesTranslationEnabled = true;
+
+  const translationKey = $derived(selectedSource ? `${selectedSource.id}@${selectedSource.version ?? ""}` : "");
+  const translationIsShown = $derived(translatedNotesShown !== null && translatedNotesShown === translationKey);
+
+  async function toggleLatestReleaseNotesTranslation(): Promise<void> {
+    const source = selectedSource;
+    const key = translationKey;
+    if (!source || !key) return;
+    if (translationIsShown) {
+      translatedNotesShown = null;
+      return;
+    }
+    if (translatedNotes[key]) {
+      translatedNotesShown = key;
+      return;
+    }
+    const notes = source.releaseNotes?.trim();
+    if (!notes) return;
+    const target = navigator.language.split("-")[0] || "es";
+    if (target === "en") {
+      translationError = { key, message: t("errors.nothingToTranslate") };
+      return;
+    }
+    translationError = null;
+    translationBusyKey = key;
+    translationProgress = t("snackbar.translating");
+    try {
+      const result = await translateReleaseNotes(notes, target, source.id, source.version ?? "", "en", (status) => {
+        translationProgress = status;
+      });
+      if (result.error) {
+        translationError = { key, message: t("errors.translationFailed", { error: result.error }) };
+        return;
+      }
+      translatedNotes = { ...translatedNotes, [key]: result.translated };
+      translatedNotesShown = key;
+    } catch (e) {
+      console.error("Translation failed:", e);
+      translationError = { key, message: t("errors.translationFailedGeneric") };
+    } finally {
+      translationBusyKey = null;
+      translationProgress = null;
+    }
+  }
+
+  function renderReleaseMarkdown(notes: string): string {
     const html = marked.parse(notes, { async: false }) as string;
     const repoPath = selectedSource?.repo?.replace(/^github\.com\//i, "") ?? "";
     const tag = selectedSource?.version;
@@ -193,6 +312,15 @@
       ? html.replace(/src=(["'])\.\/([^"']+)\1/g, (_match, quote, path) => `src=${quote}${base}${path}${quote}`)
       : html.replace(/<img\b[^>]*src=(["'])\.\/[^"']*\1[^>]*>/gi, "");
     return DOMPurify.sanitize(rewritten);
+  }
+
+  const renderedReleaseNotes = $derived.by(() => {
+    if (translationIsShown && translatedNotes[translationKey]) {
+      return renderReleaseMarkdown(translatedNotes[translationKey]);
+    }
+    const notes = selectedSource?.releaseNotes;
+    if (!notes?.trim()) return "";
+    return renderReleaseMarkdown(notes);
   });
 
   function releaseNoteLinkOpener(node: HTMLElement): { destroy(): void } {
@@ -211,8 +339,8 @@
   }
   const platformName = $derived(
     platform
-      ? `${platform.os === "macos" ? "macOS" : platform.os} · ${platform.arch}`
-      : "Detecting system",
+      ? `${t(`os.${platform.os}`)} · ${platform.arch}`
+      : t("status.detectingSystem"),
   );
   const downloadPercent = $derived.by(() => {
     if (!downloadProgress) return null;
@@ -222,48 +350,48 @@
     }
     return null;
   });
-  const downloadStatusLabel = $derived(
+const downloadStatusLabel = $derived(
     downloadProgress?.phase === "closing"
-      ? "Closing the running app before the installer…"
+      ? t("detail.downloadStatusClosing")
       : downloadProgress?.phase === "verifying"
-      ? "Verifying the SHA-256 checksum…"
-      : downloadProgress?.phase === "opening"
-        ? "Opening the installer…"
-        : downloadPercent !== null
-          ? "Downloading"
-          : "Downloading…",
+        ? t("detail.downloadStatusVerifying")
+        : downloadProgress?.phase === "opening"
+          ? t("detail.downloadStatusOpening")
+          : downloadPercent !== null
+            ? t("detail.downloadStatusDownloading")
+            : t("detail.downloadStatusDownloadingIndefinite"),
   );
   const downloadDetailLabel = $derived.by(() => {
     if (!downloadProgress) return "";
     if (downloadProgress.phase === "verifying") {
-      return "The download finished; checking the file against the published checksum.";
+      return t("detail.downloadDetailVerifying");
     }
     if (downloadProgress.phase === "opening") {
-      return "The installer is ready and will now be opened.";
+      return t("detail.downloadDetailOpening");
     }
     if (downloadProgress.phase === "closing") {
-      return "Waiting for the app to close gracefully before continuing.";
+      return t("detail.downloadDetailClosing");
     }
     const received = formatBytes(downloadProgress.received);
     return downloadProgress.total && downloadProgress.total > 0
-      ? `${received} of ${formatBytes(downloadProgress.total)}`
-      : `${received} downloaded · total size unknown`;
+      ? t("detail.downloadDetailProgress", { received, total: formatBytes(downloadProgress.total) })
+      : t("detail.downloadDetailProgressUnknown", { received });
   });
 
   function formatRelativeTime(value?: string): string {
-    if (!value) return "Never checked";
+    if (!value) return t("status.neverChecked");
     const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return "Date unavailable";
+    if (Number.isNaN(date.getTime())) return t("status.dateUnavailable");
     const now = Date.now();
     const diffMs = now - date.getTime();
     const diffSec = Math.floor(diffMs / 1000);
-    if (diffSec < 60) return "Just now";
+    if (diffSec < 60) return t("status.justNow");
     const diffMin = Math.floor(diffSec / 60);
-    if (diffMin < 60) return `${diffMin}m ago`;
+    if (diffMin < 60) return t("status.minutesAgo", { minutes: diffMin });
     const diffHour = Math.floor(diffMin / 60);
-    if (diffHour < 24) return `${diffHour}h ago`;
+    if (diffHour < 24) return t("status.hoursAgo", { hours: diffHour });
     const diffDay = Math.floor(diffHour / 24);
-    return `${diffDay}d ago`;
+    return t("status.daysAgo", { days: diffDay });
   }
 
   const lastSyncAt = $derived(
@@ -274,9 +402,9 @@
   );
 
   const syncLabel = $derived.by(() => {
-    if (checking.length > 0) return `Checking ${checking.length} app${checking.length === 1 ? "" : "s"}…`;
-    if (lastSyncAt) return `Last checked ${formatRelativeTime(new Date(lastSyncAt).toISOString())}`;
-    return "Never checked";
+    if (checking.length > 0) return t("status.checkingApps", { count: checking.length });
+    if (lastSyncAt) return t("status.lastChecked", { time: formatRelativeTime(new Date(lastSyncAt).toISOString()) });
+    return t("status.neverChecked");
   });
 
   $effect(() => {
@@ -284,17 +412,15 @@
     try {
       localStorage.setItem(resumeStorageKey, JSON.stringify(resumeSessions));
     } catch (error) {
-      showSnackbar(`Could not save the resume state: ${messageOf(error)}`, 6000, "error");
+      showSnackbar(t("errors.couldNotSaveResume", { error: messageOf(error) }), 6000, "error");
     }
   });
-
-  // (persistence handled in setSortBy to avoid reactive loops)
 
   onMount(async () => {
     try {
       await loadUserPlugins();
     } catch (error) {
-      showSnackbar(`Could not load plugins: ${messageOf(error)}`, 6000, "error");
+      showSnackbar(t("errors.couldNotLoadPlugins", { error: messageOf(error) }), 6000, "error");
     }
     try {
       await loadSettings();
@@ -310,15 +436,23 @@
       if (Array.isArray(savedPinned)) {
         appPinned = new Set(savedPinned.filter((id): id is string => typeof id === "string"));
       }
+      const savedView = getSetting("plugins.applicationView");
+      if (savedView === "all" || savedView === "ignored") {
+        primaryView = savedView;
+      }
+      const savedFavorites = getSetting("plugins.favorites");
+      if (Array.isArray(savedFavorites)) {
+        favoriteIds = new Set(savedFavorites.filter((id): id is string => typeof id === "string"));
+      }
       resumeSessions = parseResumeSessions(localStorage.getItem(resumeStorageKey));
     } catch (error) {
-      showSnackbar(`Could not load the local catalog: ${messageOf(error)}`, 6000, "error");
+      showSnackbar(t("errors.couldNotLoadCatalog", { error: messageOf(error) }), 6000, "error");
     }
 
     try {
       platform = await invoke<Platform>("get_platform");
     } catch (error) {
-      showSnackbar(`Could not detect the system: ${messageOf(error)}`, 6000, "error");
+      showSnackbar(t("errors.couldNotDetectSystem", { error: messageOf(error) }), 6000, "error");
     }
     ready = true;
     if (platform) {
@@ -335,6 +469,10 @@
     sourceAppIdentifier = "";
     sourceExtension = "";
     sourceArchitecture = "auto";
+    sourceAssetPattern = "";
+    sourceAssetPatternMode = "regex";
+    patternPreviewAssets = null;
+    patternPreviewError = "";
     sourceUrl = action.payload;
     showAddSection = true;
   }
@@ -344,7 +482,7 @@
       const actions = await invoke<DeepLinkAction[]>("take_pending_deep_links");
       for (const action of actions) applyDeepLinkAction(action);
     } catch (error) {
-      showSnackbar(`Could not read the opened link: ${messageOf(error)}`, 6000, "error");
+      showSnackbar(t("errors.couldNotReadOpenedLink", { error: messageOf(error) }), 6000, "error");
     }
   }
 
@@ -388,35 +526,89 @@
     };
   });
 
-  
+  onMount(() => {
+    let unlisten: (() => void) | undefined;
+    let disposed = false;
+    void listen("download-progress", (event) => {
+      const progress = event.payload as DownloadProgressEvent;
+      if (progress.downloadId !== downloading) return;
+      downloadProgress = progress;
+    }).then((stopListening) => {
+      if (disposed) stopListening();
+      else unlisten = stopListening;
+    });
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  });
+
+
+
+  onMount(() => {
+    const timer = setInterval(() => {
+      if (!ready) return;
+      const interval = normalizeUpdateCheckInterval(getSetting("plugins.updateChecks.interval"));
+      const lastCheckedAt = getSetting("plugins.updateChecks.lastCheckedAt") as number | undefined;
+      if (isUpdateCheckDue(interval, lastCheckedAt, Date.now())) void runUpdateCheck({ notify: false });
+    }, 60_000);
+    return () => clearInterval(timer);
+  });
+
+  onMount(() => {
+    let disposed = false;
+    const unlisteners: (() => void)[] = [];
+    const register = (promise: Promise<() => void>): void => {
+      void promise.then((stopListening) => {
+        if (disposed) stopListening();
+        else unlisteners.push(stopListening);
+      });
+    };
+    register(
+      listen("tray-show-updates", () => {
+        showAddSection = false;
+        selectedSourceId = null;
+        filterUpdatedOnly = true;
+      }),
+    );
+    register(listen("tray-check-updates", () => void runUpdateCheck({ notify: true })));
+    return () => {
+      disposed = true;
+      unlisteners.forEach((stopListening) => stopListening());
+    };
+  });
 
   onMount(() => {
     const disposers = [
       registerCommand({
         id: "app.add",
-        title: "Add app…",
-        category: "App",
+        title: t("tray.addApp"),
+        category: t("tray.categoryApp"),
         keywords: ["new", "repository"],
         run: () => {
           editingSourceId = null;
           sourceAppIdentifier = "";
           sourceExtension = "";
           sourceArchitecture = "auto";
+          sourceAssetPattern = "";
+          sourceAssetPatternMode = "regex";
+          patternPreviewAssets = null;
+          patternPreviewError = "";
           sourceUrl = "";
           showAddSection = true;
         },
       }),
       registerCommand({
         id: "app.checkAll",
-        title: "Check all updates",
-        category: "App",
+        title: t("tray.checkAllUpdates"),
+        category: t("tray.categoryApp"),
         keywords: ["refresh", "sync"],
         run: () => refreshAll(),
       }),
       registerCommand({
         id: "settings.open",
-        title: "Open settings",
-        category: "Settings",
+        title: t("tray.openSettings"),
+        category: t("tray.categorySettings"),
         keywords: ["preferences"],
         run: () => goto("/settings"),
       }),
@@ -430,45 +622,45 @@
     const disposers = [
       registerCommand({
         id: "source.check",
-        title: `Check updates: ${source.repo}`,
-        category: "Source",
+        title: t("tray.checkUpdates", { repo: source.repo }),
+        category: t("tray.categorySource"),
         keywords: ["refresh", "release"],
         run: () => checkSource(source.id),
       }),
       registerCommand({
         id: "source.checkInstalled",
-        title: `Check installed version: ${source.repo}`,
-        category: "Source",
+        title: t("tray.checkInstalledVersion", { repo: source.repo }),
+        category: t("tray.categorySource"),
         keywords: ["installed", "version"],
         run: () => checkInstalled(source),
       }),
       registerCommand({
         id: "source.primary",
-        title: `${installActionLabel(source)}: ${source.repo}`,
-        category: "Source",
+        title: t("tray.primaryAction", { action: installActionLabel(source), repo: source.repo }),
+        category: t("tray.categorySource"),
         keywords: ["install", "update", "uninstall"],
         when: () => canInstallOrUpdate(source) || canUninstall(source),
         run: () => runPrimaryAction(source),
       }),
       registerCommand({
         id: "source.openDownloaded",
-        title: `Open downloaded installer: ${source.repo}`,
-        category: "Source",
+        title: t("tray.openDownloadedInstaller", { repo: source.repo }),
+        category: t("tray.categorySource"),
         keywords: ["open", "installer"],
         when: () => Boolean(source.downloadPath),
         run: () => reopenDownloaded(source),
       }),
       registerCommand({
         id: "source.edit",
-        title: `Edit ${source.repo}`,
-        category: "Source",
+        title: t("tray.editApp", { repo: source.repo }),
+        category: t("tray.categorySource"),
         keywords: ["configure", "extension"],
         run: () => editSource(source),
       }),
       registerCommand({
         id: "source.remove",
-        title: `Remove ${source.repo} from library`,
-        category: "Source",
+        title: t("tray.removeFromLibrary", { repo: source.repo }),
+        category: t("tray.categorySource"),
         keywords: ["delete"],
         run: async () => {
           await removeSource(source);
@@ -486,7 +678,7 @@
     try {
       await updateSettings((current) => ({ ...current, sources: [...sources] }));
     } catch (error) {
-      showSnackbar(`Could not save the local catalog: ${messageOf(error)}`, 6000, "error");
+      showSnackbar(t("errors.couldNotSaveCatalog", { error: messageOf(error) }), 6000, "error");
     }
   }
 
@@ -557,7 +749,7 @@
       });
       if (state.isSelf) {
         showSnackbar(
-          "Updating Updainium itself stays manual: close Updainium before completing the installer.",
+          t("snackbar.updateSelfManual"),
           7000,
         );
         return { ok: true, session: null };
@@ -570,10 +762,10 @@
       if (!exited) {
         return {
           ok: false,
-          message: `Could not update ${appName}: it is still running after a graceful close request, so the installer was not opened. Close ${appName} manually and try again.`,
+          message: t("errors.couldNotUpdateSelf", { appName }),
         };
       }
-      showSnackbar(`Closed ${appName} gracefully; downloading the update…`, 4000);
+      showSnackbar(t("snackbar.closedGracefully", { appName }), 4000);
       return {
         ok: true,
         session: {
@@ -585,7 +777,7 @@
     } catch (error) {
       return {
         ok: false,
-        message: `Could not check whether ${appName} is running: ${messageOf(error)}`,
+        message: t("errors.couldNotCheckAppRunning", { appName, error: messageOf(error) }),
       };
     }
   }
@@ -604,10 +796,10 @@
         launchPath: session.launchPath ?? null,
       });
       deleteResumeSession(source.id);
-      if (launched) showSnackbar(`Reopened ${appNameFor(source)} after the update.`, 6000);
+      if (launched) showSnackbar(t("snackbar.appReopened", { appName: appNameFor(source) }), 6000);
     } catch (error) {
       deleteResumeSession(source.id);
-      const detail = `The update completed, but reopening ${appNameFor(source)} failed: ${messageOf(error)}`;
+      const detail = t("snackbar.couldNotReopen", { appName: appNameFor(source), error: messageOf(error) });
       setSourceError(source.id, detail);
     } finally {
       resumeLaunching = false;
@@ -639,7 +831,6 @@
             );
           }
         } catch {
-          // Automatic detection is optional; manual identification remains available.
         }
       }
       const repositoryApiUrl = provider.repoApiUrl(reference);
@@ -658,21 +849,15 @@
         } catch {
         }
       }
-      const apiUrls = provider.releaseApiUrls(reference);
+      const apiUrls = provider.releaseApiUrls(reference, getUpdateChannel(source));
       const payload = await invoke<unknown>("fetch_release_metadata", { apiUrls });
-      const release = provider.normalize(payload);
+      const release = provider.normalize(pickRelease(payload, getUpdateChannel(source)));
       const assets = release.assets ?? [];
-      const asset = platform
-        ? source.assetExtension
-          ? assetForExtension(
-              assets,
-              source.assetExtension,
-              source.assetArchitecture ?? "auto",
-              platform,
-            )
-          : assetForPlatform(assets, platform)
-        : undefined;
+      const asset = selectReleaseAsset(source, assets, platform);
       if (!asset) {
+        if (source.assetPattern) {
+          throw new Error(t("errors.noAssetMatchesPattern", { pattern: source.assetPattern }));
+        }
         if (source.assetExtension) {
           const architecture = source.assetArchitecture ?? "auto";
           const architectureLabel =
@@ -686,7 +871,7 @@
             ),
           ].sort();
           const availableLabel = availableExtensions.length
-            ? ` This release offers: ${availableExtensions.join(", ")}.`
+            ? t("errors.releaseOffers", { extensions: availableExtensions.join(", ") })
             : "";
           const osKey = platform?.os ?? "";
           const nativeFormat = formats[osKey]?.find((format) =>
@@ -694,24 +879,22 @@
           );
           const platformHint =
             osKey && nativeFormat && nativeFormat !== source.assetExtension.toLowerCase()
-              ? ` On ${osLabels[osKey] ?? osKey}, this release ships ${nativeFormat}; try ${nativeFormat} instead.`
+              ? t("errors.platformHint", { os: osLabels[osKey] ?? osKey, nativeFormat })
               : "";
           throw new Error(
-            `No release asset ends with ${source.assetExtension} for ${architectureLabel}.${availableLabel}${platformHint}`,
+            t("errors.noAssetForExtension", { extension: source.assetExtension, architecture: architectureLabel, availableLabel, platformHint }),
           );
         }
-        const supported = formats[platform.os]?.join(", ") ?? "no known formats";
+        const supported = formats[platform.os]?.join(", ") ?? t("errors.noKnownFormats");
         throw new Error(
-          `No release asset matched ${platform.os} ${platform.arch} automatically. ` +
-            `Preferred formats: ${supported}. To follow a specific file — including one without an ` +
-            `extension that could not be identified automatically — set its extension when adding the app.`,
+          t("errors.noAssetMatchedAutomatically", { os: platform.os, arch: platform.arch, supported }),
         );
       }
       sources = sources.map((item) =>
         item.id === id
           ? {
               ...item,
-              version: release.tag_name || release.name || "Unversioned release",
+              version: release.tag_name || release.name || t("cards.unversionedRelease"),
               releaseDate: release.published_at ?? undefined,
               releaseNotes: release.body ?? undefined,
               assetName: asset.name,
@@ -731,7 +914,7 @@
       sources = sources.map((item) =>
         item.id === id ? { ...item, checkedAt: new Date().toISOString(), error: detail } : item,
       );
-      showSnackbar(`Could not check ${source.repo}: ${detail}`, 6000, "error");
+      showSnackbar(t("errors.couldNotCheckRepo", { repo: source.repo, detail }), 6000, "error");
     } finally {
       checking = checking.filter((item) => item !== id);
     }
@@ -743,6 +926,20 @@
     sourceAppIdentifier = source.appIdentifier ?? "";
     sourceExtension = source.assetExtension ?? "";
     sourceArchitecture = source.assetArchitecture ?? "auto";
+    sourceAssetPattern = source.assetPattern ?? "";
+    sourceAssetPatternMode = source.assetPatternMode ?? "regex";
+    patternPreviewAssets = null;
+    patternPreviewError = "";
+    editUpdateChannel = source.updateChannel ?? "stable";
+    editSkippedVersion = source.skippedVersion ?? "";
+    editIgnoredUntil = source.ignoredUntil ?? "";
+    if (source.ignoredUntil) {
+      const ms = new Date(source.ignoredUntil).getTime() - Date.now();
+      editIgnoreDays = ms > 0 ? String(Math.ceil(ms / (24 * 60 * 60 * 1000))) : "";
+    } else {
+      editIgnoreDays = "";
+    }
+    editIgnoreIndefinitely = source.ignoreIndefinitely ?? false;
     showAddSection = true;
   }
 
@@ -755,11 +952,11 @@
         appName,
       });
       if (!identifier) {
-        throw new Error("No unique installed app matched the repository name.");
+        throw new Error(t("errors.noUniqueAppMatched"));
       }
       sourceAppIdentifier = identifier;
     } catch (error) {
-      showSnackbar(`Could not identify the app ID: ${messageOf(error)}`, 6000, "error");
+      showSnackbar(t("errors.couldNotIdentifyAppId", { error: messageOf(error) }), 6000, "error");
     } finally {
       identifyingAppIdentifier = false;
     }
@@ -770,11 +967,11 @@
       const path = await openFileDialog({
         multiple: false,
         directory: platform?.os === "macos",
-        title: "Select the installed app",
+        title: t("addApp.selectInstalledApp"),
       });
       if (typeof path === "string") await identifyAppFromPath(path);
     } catch (error) {
-      showSnackbar(`Could not select the app file: ${messageOf(error)}`, 6000, "error");
+      showSnackbar(t("errors.couldNotSelectAppFile", { error: messageOf(error) }), 6000, "error");
     }
   }
 
@@ -783,7 +980,7 @@
     try {
       sourceAppIdentifier = await invoke<string>("identify_app_identifier_from_path", { path });
     } catch (error) {
-      showSnackbar(`Could not identify the app ID: ${messageOf(error)}`, 6000, "error");
+      showSnackbar(t("errors.couldNotIdentifyAppId", { error: messageOf(error) }), 6000, "error");
     } finally {
       identifyingAppIdentifier = false;
     }
@@ -806,9 +1003,11 @@
         extension &&
         !/^\.[a-z0-9]+(?:\.[a-z0-9]+)*$/i.test(extension)
       ) {
-        throw new Error(
-          "Enter a valid file extension, such as .AppImage or .zip, or leave the field empty to match the release automatically.",
-        );
+        throw new Error(t("errors.invalidExtension"));
+      }
+      const assetPattern = sourceAssetPattern.trim();
+      if (assetPattern && !isValidAssetPattern(assetPattern, sourceAssetPatternMode)) {
+        throw new Error(t("errors.invalidAssetPattern"));
       }
       if (
         sources.some(
@@ -816,7 +1015,7 @@
             source.id !== editingSourceId && source.url.toLowerCase() === repo.url.toLowerCase(),
         )
       ) {
-        throw new Error("This repository is already in your catalog.");
+        throw new Error(t("errors.repoAlreadyInCatalog"));
       }
       const source: TrackedSource = {
         id: editingSourceId ?? crypto.randomUUID(),
@@ -825,6 +1024,12 @@
         appIdentifier: appIdentifier || undefined,
         assetExtension: extension || undefined,
         assetArchitecture: sourceArchitecture,
+        assetPattern: assetPattern || undefined,
+        assetPatternMode: assetPattern ? sourceAssetPatternMode : undefined,
+        updateChannel: editUpdateChannel,
+        skippedVersion: editSkippedVersion.trim() || undefined,
+        ignoredUntil: editIgnoreIndefinitely ? undefined : Number(editIgnoreDays) > 0 ? new Date(Date.now() + Number(editIgnoreDays) * 24 * 60 * 60 * 1000).toISOString() : undefined,
+        ignoreIndefinitely: editIgnoreIndefinitely || undefined,
         version: "",
         assetName: "",
         assetUrl: "",
@@ -847,6 +1052,10 @@
       sourceAppIdentifier = "";
       sourceExtension = "";
       sourceArchitecture = "auto";
+      sourceAssetPattern = "";
+      sourceAssetPatternMode = "regex";
+      patternPreviewAssets = null;
+      patternPreviewError = "";
       showAddSection = false;
       await persistSources();
       await Promise.all([checkSource(sourceId), checkInstalled(source)]);
@@ -857,21 +1066,139 @@
     }
   }
 
+  async function previewAssetPattern(): Promise<void> {
+    patternPreviewAssets = null;
+    patternPreviewError = "";
+    const pattern = sourceAssetPattern.trim();
+    if (!pattern) return;
+    if (!isValidAssetPattern(pattern, sourceAssetPatternMode)) {
+      patternPreviewError = t("errors.invalidAssetPattern");
+      return;
+    }
+    const extensionInput = sourceExtension.trim();
+    const extension = extensionInput
+      ? extensionInput.startsWith(".")
+        ? extensionInput
+        : `.${extensionInput}`
+      : "";
+    patternPreviewLoading = true;
+    try {
+      const { provider, reference } = resolveProvider(sourceUrl.trim());
+      const apiUrls = provider.releaseApiUrls(reference, editUpdateChannel);
+      const payload = await invoke<unknown>("fetch_release_metadata", { apiUrls });
+      const release = provider.normalize(pickRelease(payload, editUpdateChannel));
+      const matches = (release.assets ?? [])
+        .filter((asset) => {
+          const name = asset.name.toLowerCase();
+          if (extension && !name.endsWith(extension.toLowerCase())) return false;
+          return (
+            assetMatchesPattern(asset.name, pattern, sourceAssetPatternMode) &&
+            assetMatchesArchitecture(asset.name, sourceArchitecture, platform)
+          );
+        })
+        .map((asset) => asset.name);
+      patternPreviewAssets = matches;
+      if (!matches.length) {
+        patternPreviewError = t("errors.noAssetMatchesPattern", { pattern });
+      }
+    } catch (error) {
+      patternPreviewError = t("errors.couldNotPreviewAssets", { error: messageOf(error) });
+    } finally {
+      patternPreviewLoading = false;
+    }
+  }
+
   async function refreshAll(): Promise<void> {
     await Promise.all([
       ...sources.map((source) => checkSource(source.id)),
       ...sources.map((source) => checkInstalled(source)),
     ]);
     const updatesAvailable = sources.some((source) => hasUpdate(source));
-    showSnackbar(updatesAvailable ? "Updates available" : "All your apps are up to date");
+    setTrayUpdateStatus(getEligibleUpdates(sources, installedVersions).length);
+    showSnackbar(updatesAvailable ? t("snackbar.updatesAvailable") : t("snackbar.allUpToDate"));
+  }
+
+  function setTrayUpdateStatus(count: number): void {
+    invoke("set_tray_update_status", { count }).catch((error) => {
+      showSnackbar(t("errors.couldNotUpdateTrayStatus", { error: messageOf(error) }), 6000, "error");
+    });
+  }
+
+  async function notifyUpdatesAvailable(count: number): Promise<void> {
+    try {
+      const granted = (await isPermissionGranted()) || (await requestPermission()) === "granted";
+      if (!granted) return;
+      sendNotification({
+        title: t("snackbar.updatesAvailable"),
+        body: t("snackbar.notificationBody", { count }),
+      });
+    } catch (error) {
+      showSnackbar(t("errors.couldNotSendNotification", { error: messageOf(error) }), 6000, "error");
+    }
+  }
+
+  async function runUpdateCheck(options: { notify: boolean }): Promise<void> {
+    if (scheduledCheckRunning || checking.length > 0 || anyOperationInFlight() || !sources.length) return;
+    scheduledCheckRunning = true;
+    try {
+      const targets = sources.filter((source) => !isIgnored(source));
+      await Promise.all(targets.map((source) => refreshSource(source)));
+      const updates = getEligibleUpdates(sources, installedVersions);
+      const signature = availableUpdateSignature(updates);
+      const previousSignature = getSetting("plugins.updateChecks.notifiedSignature");
+      setTrayUpdateStatus(updates.length);
+      if (updates.length > 0 && (options.notify || signature !== previousSignature)) {
+        await notifyUpdatesAvailable(updates.length);
+      }
+      await setSetting("plugins.updateChecks.notifiedSignature", updates.length > 0 ? signature : "");
+      await setSetting("plugins.updateChecks.lastCheckedAt", Date.now());
+    } catch (error) {
+      showSnackbar(t("errors.couldNotCompleteUpdateCheck", { error: messageOf(error) }), 6000, "error");
+    } finally {
+      scheduledCheckRunning = false;
+    }
+  }
+
+  async function updateAllApps(): Promise<void> {
+    if (updateAllInProgress || anyOperationInFlight()) return;
+    updateAllInProgress = true;
+    downloading = "__update_all__";
+    updateAllProgress = null;
+    try {
+      const manager = createUpdateAllManager({
+        invoke,
+        openPath: openInstaller,
+        installedVersions,
+        saveResumeSession: (source, session) => saveResumeSession(source, session as ResumeSession),
+        deleteResumeSession,
+        confirmMajor: async (majors: any[]) => {
+          const list = majors.map((item) => t("dialogs.majorUpdateItem", { appName: item.appName, from: item.from, to: item.to })).join("\\n");
+          return requestConfirm(t("dialogs.majorUpdatesConfirm", { list }), {
+            title: t("dialogs.majorUpdatesTitle"),
+            actionLabel: t("dialogs.majorUpdatesAction"),
+          });
+        },
+        onProgress: (progress: any) => {
+          updateAllProgress = progress;
+        },
+      });
+      const result = await manager.run(sources);
+      showSnackbar(result.summary, 8000, result.failed > 0 ? "error" : "info");
+    } catch (error) {
+      showSnackbar(t("errors.couldNotUpdateAllApps", { error: messageOf(error) }), 6000, "error");
+    } finally {
+      updateAllInProgress = false;
+      downloading = null;
+      updateAllProgress = null;
+    }
   }
 
   async function copySourceError(error: string): Promise<void> {
     try {
       await navigator.clipboard.writeText(error);
-      showSnackbar("Error copied to clipboard");
+      showSnackbar(t("snackbar.errorCopied"));
     } catch (copyError) {
-      showSnackbar(`Could not copy error: ${messageOf(copyError)}`, 6000, "error");
+      showSnackbar(t("errors.couldNotCopyError", { error: messageOf(copyError) }), 6000, "error");
     }
   }
 
@@ -895,7 +1222,7 @@
       await maybeResumeApp(source);
     } catch (error) {
       installedCheckErrors = [...installedCheckErrors, source.id];
-      showSnackbar(`Could not check whether ${source.repo} is installed: ${messageOf(error)}`, 6000, "error");
+      showSnackbar(t("errors.couldNotCheckInstalled", { repo: source.repo, error: messageOf(error) }), 6000, "error");
     }
   }
 
@@ -950,6 +1277,48 @@
     persistSources();
   }
 
+  function setUpdateChannel(source: TrackedSource, channel: "stable" | "pre-release"): void {
+    sources = sources.map((item) => (item.id === source.id ? { ...item, updateChannel: channel } : item));
+    persistSources();
+  }
+
+  function skipThisVersion(source: TrackedSource): void {
+    if (!source.version) return;
+    sources = sources.map((item) => (item.id === source.id ? { ...item, skippedVersion: source.version } : item));
+    persistSources();
+    showSnackbar(t("snackbar.versionSkipped", { version: source.version, appName: appNameFor(source) }));
+  }
+
+  function reconsiderSkippedVersion(source: TrackedSource): void {
+    sources = sources.map((item) => (item.id === source.id ? { ...item, skippedVersion: undefined } : item));
+    persistSources();
+  }
+
+  function ignoreAppTemporarily(source: TrackedSource, days: number): void {
+    const until = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
+    sources = sources.map((item) =>
+      item.id === source.id ? { ...item, ignoredUntil: until, ignoreIndefinitely: false } : item,
+    );
+    persistSources();
+    showSnackbar(t("snackbar.appIgnoredUntil", { appName: appNameFor(source), date: new Date(until).toLocaleDateString() }));
+  }
+
+  function ignoreAppIndefinitely(source: TrackedSource): void {
+    sources = sources.map((item) =>
+      item.id === source.id ? { ...item, ignoreIndefinitely: true, ignoredUntil: undefined } : item,
+    );
+    persistSources();
+    showSnackbar(t("snackbar.appIgnoredIndefinitely", { appName: appNameFor(source) }));
+  }
+
+  function restoreIgnoredApp(source: TrackedSource): void {
+    sources = sources.map((item) =>
+      item.id === source.id ? { ...item, ignoredUntil: undefined, ignoreIndefinitely: false } : item,
+    );
+    persistSources();
+    showSnackbar(t("snackbar.notificationsRestored", { appName: appNameFor(source) }));
+  }
+
   function installedVersionIsCurrent(source: TrackedSource): boolean {
     const installed = installedVersionForComparison(source);
     if (!installed || !source.version) return false;
@@ -964,7 +1333,7 @@
   }
 
   function markUpToDate(source: TrackedSource): void {
-    if (!source.version || source.version === "Unversioned release") return;
+    if (!source.version || source.version === t("cards.unversionedRelease")) return;
     rememberInstalledVersion(source.id, source.version, "manual");
     persistSources();
   }
@@ -982,18 +1351,18 @@
   }
 
   function installActionLabel(source: TrackedSource): string {
-    if (uninstalling === source.id) return "Uninstalling…";
-    if (downloading === source.id) return hasUpdate(source) ? "Updating…" : "Installing…";
+    if (uninstalling === source.id) return t("installAction.uninstalling");
+    if (downloading === source.id) return hasUpdate(source) ? t("installAction.updating") : t("installAction.installing");
     if (installedCheckErrors.includes(source.id)) {
-      if (hasUpdate(source)) return "Update";
-      return isInstalled(source) ? "Uninstall" : "Install";
+      if (hasUpdate(source)) return t("actions.update");
+      return isInstalled(source) ? t("actions.uninstall") : t("actions.install");
     }
     if (installedVersions[source.id] === undefined) {
-      if (isInstalled(source)) return hasUpdate(source) ? "Update" : "Uninstall";
-      return source.appIdentifier ? "Checking…" : "Install";
+      if (isInstalled(source)) return hasUpdate(source) ? t("actions.update") : t("actions.uninstall");
+      return source.appIdentifier ? t("installAction.checking") : t("actions.install");
     }
-    if (isInstalled(source)) return hasUpdate(source) ? "Update" : "Uninstall";
-    return "Install";
+    if (isInstalled(source)) return hasUpdate(source) ? t("actions.update") : t("actions.uninstall");
+    return t("actions.install");
   }
 
   function canInstallOrUpdate(source: TrackedSource): boolean {
@@ -1042,7 +1411,7 @@
             : item,
         );
         await persistSources();
-        showSnackbar(verified ? "Checksum verified." : "Checksum verification failed.", 6000, verified ? "info" : "error");
+        showSnackbar(verified ? t("snackbar.checksumVerified") : t("snackbar.checksumVerificationFailed"), 6000, verified ? "info" : "error");
       } else {
         const downloaded = await invoke<{ path: string; sha256: string; verified: boolean }>("download_release_asset", {
           url: source.assetUrl,
@@ -1062,10 +1431,10 @@
             : item,
         );
         await persistSources();
-        showSnackbar(downloaded.verified ? "Checksum verified." : "Checksum verification failed.", 6000, downloaded.verified ? "info" : "error");
+        showSnackbar(downloaded.verified ? t("snackbar.checksumVerified") : t("snackbar.checksumVerificationFailed"), 6000, downloaded.verified ? "info" : "error");
       }
     } catch (error) {
-      setSourceError(source.id, `Could not verify the app: ${messageOf(error)}`);
+      setSourceError(source.id, t("errors.couldNotVerifyApp", { error: messageOf(error) }));
     } finally {
       verifying = null;
     }
@@ -1074,7 +1443,7 @@
   async function uninstallApp(source: TrackedSource): Promise<void> {
     if (!canUninstall(source) || !source.appIdentifier) return;
     const appName = source.repo.split("/").at(-1) ?? source.repo;
-    if (!(await confirmDialog(`Uninstall ${appName} from this device?`))) return;
+    if (!(await requestConfirm(t("dialogs.uninstallConfirm", { appName }), { title: t("dialogs.uninstallApp"), actionLabel: t("actions.uninstall") }))) return;
     uninstalling = source.id;
     sources = sources.map((item) => (item.id === source.id ? { ...item, error: "" } : item));
     try {
@@ -1088,9 +1457,9 @@
       await persistSources();
       installedVersions[source.id] = undefined;
       await checkInstalled(source);
-      showSnackbar(`${appName} was uninstalled.`);
+      showSnackbar(t("snackbar.appUninstalled", { appName }));
     } catch (error) {
-      setSourceError(source.id, `Could not uninstall the app: ${messageOf(error)}`);
+      setSourceError(source.id, t("errors.couldNotUninstallApp", { error: messageOf(error) }));
     } finally {
       uninstalling = null;
     }
@@ -1113,119 +1482,113 @@
   async function downloadAndOpen(source: TrackedSource): Promise<void> {
     if (!source.assetUrl || downloading || uninstalling) return;
     downloading = source.id;
-    downloadProgress = { downloadId: source.id, phase: "closing", received: 0, total: null };
-    let unlistenProgress: (() => void) | undefined;
+    downloadPaused = false;
+    downloadProgress = null;
     sources = sources.map((item) =>
       item.id === source.id
-        ? {
-            ...item,
-            error: "",
-            downloadPath: undefined,
-            downloadedSha256: undefined,
-            hashVerified: undefined,
-          }
+        ? { ...item, error: "", downloadPath: undefined, downloadedSha256: undefined, hashVerified: undefined }
         : item,
     );
     try {
-      deleteResumeSession(source.id);
-      const prepared = await prepareUpdateSession(source);
-      if (!prepared.ok) {
-        setSourceError(source.id, prepared.message);
+      const result = await downloadManager.downloadAndOpen(source);
+      if (!result.ok && result.error !== t("download.cancelled")) {
+        setSourceError(source.id, result.error ?? t("errors.downloadFailed"));
         return;
       }
-      if (prepared.session) saveResumeSession(source, prepared.session);
-
-      downloadProgress = {
-        downloadId: source.id,
-        phase: "downloading",
-        received: 0,
-        total: null,
-      };
-      unlistenProgress = await listen<DownloadProgressEvent>("download-progress", (event) => {
-        if (event.payload.downloadId === source.id) downloadProgress = event.payload;
-      });
-      const downloaded = await invoke<{ path: string; sha256: string; verified: boolean }>("download_release_asset", {
-        url: source.assetUrl,
-        fileName: source.assetName,
-        expectedSha256: source.sha256 ?? null,
-        downloadId: source.id,
-      });
-      downloadProgress = {
-        downloadId: source.id,
-        phase: "opening",
-        received: downloadProgress?.received ?? 0,
-        total: downloadProgress?.total ?? null,
-      };
       sources = sources.map((item) =>
         item.id === source.id
           ? {
               ...item,
-              downloadPath: downloaded.path,
-              downloadedSha256: downloaded.sha256,
-              hashVerified: downloaded.verified,
+              downloadPath: result.source.downloadPath,
+              downloadedSha256: result.source.downloadedSha256,
+              hashVerified: result.source.hashVerified,
+              verificationStatus: result.source.verificationStatus,
             }
           : item,
       );
       await persistSources();
-      await openPath(downloaded.path);
       await checkInstalled(source);
     } catch (error) {
-      const verificationFailure = messageOf(error).match(/failed SHA-256 verification\. Expected [a-f0-9]{64}, got ([a-f0-9]{64})\./i);
-      if (verificationFailure) {
-        sources = sources.map((item) =>
-          item.id === source.id
-            ? { ...item, downloadedSha256: verificationFailure[1], hashVerified: false }
-            : item,
-        );
+      const message = messageOf(error);
+      if (message !== t("download.cancelled")) {
+        setSourceError(source.id, t("errors.downloadError", { error: message }));
       }
-      const downloadedPath = sources.find((item) => item.id === source.id)?.downloadPath;
-      const detail = downloadedPath
-        ? `The installer downloaded, but it could not be opened (${downloadedPath}): ${messageOf(error)}`
-        : `Could not download the installer: ${messageOf(error)}`;
-      setSourceError(source.id, detail);
     } finally {
-      unlistenProgress?.();
-      downloadProgress = null;
       downloading = null;
+      downloadPaused = false;
+      downloadProgress = null;
     }
+  }
+
+  async function pauseDownload(source: TrackedSource): Promise<void> {
+    await downloadManager.pause(source.id);
+    downloadPaused = true;
+  }
+
+  async function resumeDownload(source: TrackedSource): Promise<void> {
+    await downloadManager.resume(source.id);
+    downloadPaused = false;
+  }
+
+  async function cancelDownload(source: TrackedSource): Promise<void> {
+    await downloadManager.cancel(source.id);
+    downloadPaused = false;
+    downloading = null;
+    downloadProgress = null;
+    sources = sources.map((item) =>
+      item.id === source.id
+        ? { ...item, downloadPath: undefined, downloadedSha256: undefined, hashVerified: undefined }
+        : item,
+    );
   }
 
   async function reopenDownloaded(source: TrackedSource): Promise<void> {
     if (!source.downloadPath) return;
     try {
-      await openPath(source.downloadPath);
+      await openInstaller(source.downloadPath);
       sources = sources.map((item) => (item.id === source.id ? { ...item, error: "" } : item));
       await persistSources();
     } catch (error) {
-      setSourceError(source.id, `Could not open the installer: ${messageOf(error)}`);
+      setSourceError(source.id, t("errors.couldNotOpenInstaller", { error: messageOf(error) }));
     }
   }
 
   async function removeSource(source: TrackedSource): Promise<boolean> {
-    if (!(await confirmDialog(`Remove ${source.repo} from your catalog?`))) return false;
+    if (!(await requestConfirm(t("dialogs.removeConfirm", { repo: source.repo })))) return false;
     deleteResumeSession(source.id);
     sources = sources.filter((item) => item.id !== source.id);
-    persistSources();
+    const nextSelection = new Set(selectedAppIds);
+    nextSelection.delete(source.id);
+    selectedAppIds = nextSelection;
+    selectionMode = nextSelection.size > 0;
+    const wasPinned = appPinned.has(source.id);
+    const nextPinned = new Set(appPinned);
+    nextPinned.delete(source.id);
+    appPinned = nextPinned;
+    if (wasPinned) savePinned();
+    const { [source.id]: _removedCategories, ...nextCategories } = appCategories;
+    appCategories = nextCategories;
+    if (selectedSourceId === source.id) selectedSourceId = null;
+    await persistSources();
     return true;
   }
 
   function releaseDateLabel(value?: string): string {
-    if (!value) return "Date unavailable";
+    if (!value) return t("status.dateUnavailable");
     const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return "Date unavailable";
+    if (Number.isNaN(date.getTime())) return t("status.dateUnavailable");
     return new Intl.DateTimeFormat("en", { dateStyle: "medium" }).format(date);
   }
 
   function sourceStatusLabel(source: TrackedSource): string {
-    if (checking.includes(source.id)) return "Checking for updates";
-    if (source.error) return `Error checking for updates: ${source.error}`;
-    if (source.version && isInstalled(source) && !hasUpdate(source)) return "Up to date";
-    if (source.version && hasUpdate(source)) return "Update available";
-    if (source.version) return "Not installed";
-    return "Pending";
+    if (checking.includes(source.id)) return t("sourceStatus.checking");
+    if (source.error) return t("sourceStatus.errorChecking", { error: source.error });
+    if (source.version && isInstalled(source) && !hasUpdate(source)) return t("sourceStatus.upToDate");
+    if (source.version && hasUpdate(source)) return t("sourceStatus.updateAvailable");
+    if (source.version) return t("sourceStatus.notInstalled");
+    return t("sourceStatus.pending");
   }
 
-  // Multi-select and batch actions
   function toggleSelection(sourceId: string): void {
     const newSelection = new Set(selectedAppIds);
     if (newSelection.has(sourceId)) {
@@ -1254,8 +1617,36 @@
   function savePinned(): void {
     if (!ready) return;
     void setSetting("plugins.pinned", [...appPinned]).catch((error) => {
-      showSnackbar(`Could not save pinned apps: ${messageOf(error)}`, 6000, "error");
+      showSnackbar(t("snackbar.savePinnedError", { error: messageOf(error) }), 6000, "error");
     });
+  }
+
+  function saveFavorites(): void {
+    if (!ready) return;
+    void setSetting("plugins.favorites", [...favoriteIds]).catch((error) => {
+      showSnackbar(t("snackbar.saveFavoritesError", { error: messageOf(error) }), 6000, "error");
+    });
+  }
+
+  function setPrimaryView(view: "all" | "ignored"): void {
+    primaryView = view;
+    if (ready) {
+      void setSetting("plugins.applicationView", view).catch((error) => {
+        showSnackbar(t("errors.couldNotSaveViewPreference", { error: messageOf(error) }), 6000, "error");
+      });
+    }
+  }
+
+  function toggleFavorite(sourceId: string): void {
+    const next = new Set(favoriteIds);
+    if (next.has(sourceId)) next.delete(sourceId);
+    else next.add(sourceId);
+    favoriteIds = next;
+    saveFavorites();
+  }
+
+  function isFavorite(sourceId: string): boolean {
+    return favoriteIds.has(sourceId);
   }
 
   function togglePin(sourceId: string): void {
@@ -1277,60 +1668,329 @@
     return appCategories[sourceId]?.includes(category) ?? false;
   }
 
-  // Batch actions
+  type BatchOperationResult = {
+    sourceId: string;
+    ok: boolean;
+    error?: string;
+    skipped?: boolean;
+    skipReason?: string;
+  };
+
+  type BatchOperationSummary = {
+    total: number;
+    completed: number;
+    failed: number;
+    skipped: number;
+    results: BatchOperationResult[];
+    summary: string;
+  };
+
+  async function runBatchOperation(
+    name: string,
+    ids: Set<string>,
+    operation: (id: string) => Promise<BatchOperationResult>,
+    onProgress?: (progress: { completed: number; total: number; status: "completed" | "failed" | "skipped" }) => void,
+  ): Promise<BatchOperationSummary> {
+    const results: BatchOperationResult[] = [];
+    let completed = 0;
+    let failed = 0;
+    let skipped = 0;
+
+    const idArray = Array.from(ids);
+    for (let i = 0; i < idArray.length; i++) {
+      const id = idArray[i];
+      let result: BatchOperationResult;
+      try {
+        result = await operation(id);
+      } catch (error: unknown) {
+        result = {
+          sourceId: id,
+          ok: false,
+          error: error instanceof Error ? error.message : String(error),
+          skipped: false,
+        };
+      }
+      results.push(result);
+      if (result.skipped) {
+        skipped++;
+      } else if (!result.ok) {
+        failed++;
+      } else {
+        completed++;
+      }
+      onProgress?.({
+        completed: i + 1,
+        total: idArray.length,
+        status: result.skipped ? "skipped" : result.ok ? "completed" : "failed",
+      });
+    }
+
+    const totalFailed = results.filter((r) => !r.ok && !r.skipped).length;
+    const totalSkipped = results.filter((r) => r.skipped).length;
+    const totalCompleted = results.filter((r) => r.ok && !r.skipped).length;
+
+    const itemWord = idArray.length === 1 ? t("batch.app") : t("batch.apps");
+    const summary = t("batch.summary", { completed: totalCompleted, failed: totalFailed, skipped: totalSkipped, total: idArray.length, itemWord });
+
+    return {
+      total: idArray.length,
+      completed: totalCompleted,
+      failed: totalFailed,
+      skipped: totalSkipped,
+      results,
+      summary,
+    };
+  }
+
   async function batchDelete(): Promise<void> {
     if (selectedAppIds.size === 0) return;
-    if (!confirm(`Delete ${selectedAppIds.size} selected app(s)?`)) return;
-    for (const id of selectedAppIds) {
-      const source = sources.find((s) => s.id === id);
-      if (source) await removeSource(source);
-    }
+    if (!(await requestConfirm(t("dialogs.batchDeleteConfirm", { count: selectedAppIds.size })))) return;
+
+    const summary = await runBatchOperation(
+      "delete",
+      selectedAppIds,
+      async (id: string): Promise<BatchOperationResult> => {
+        const source = sources.find((s) => s.id === id);
+        if (!source) {
+          return { sourceId: id, ok: false, skipped: true, skipReason: t("batch.skipReason.notFound") };
+        }
+        try {
+          await removeSource(source);
+          return { sourceId: id, ok: true };
+        } catch (error: unknown) {
+          return {
+            sourceId: id,
+            ok: false,
+            error: error instanceof Error ? error.message : String(error),
+          };
+        }
+      },
+      () => {}, // no real-time progress for delete
+    );
+
+    showSnackbar(summary.summary, 6000, summary.failed > 0 ? "error" : "info");
     clearSelection();
     showActionsSheet = false;
   }
 
   async function batchCheckRelease(): Promise<void> {
     if (selectedAppIds.size === 0) return;
-    for (const id of selectedAppIds) {
-      await checkSource(id);
-    }
+
+    const summary = await runBatchOperation(
+      "check for updates",
+      selectedAppIds,
+      async (id: string): Promise<BatchOperationResult> => {
+        const source = sources.find((s) => s.id === id);
+        if (!source) {
+          return { sourceId: id, ok: false, skipped: true, skipReason: t("batch.skipReason.notFound") };
+        }
+        try {
+          await checkSource(id);
+          return { sourceId: id, ok: true };
+        } catch (error: unknown) {
+          return {
+            sourceId: id,
+            ok: false,
+            error: error instanceof Error ? error.message : String(error),
+            skipped: true,
+            skipReason: error instanceof Error ? error.message : String(error),
+          };
+        }
+      },
+      (progress) => showSnackbar(
+        t("batch.progress", { completed: progress.completed, total: progress.total, status: progress.status }),
+        3000,
+        progress.status === t("batch.failed") ? "error" : "info",
+      ),
+    );
+
+    showSnackbar(summary.summary, 6000, "info");
     clearSelection();
     showActionsSheet = false;
   }
 
   async function batchInstallOrUpdate(): Promise<void> {
     if (selectedAppIds.size === 0) return;
-    for (const id of selectedAppIds) {
-      const source = sources.find((s) => s.id === id);
-      if (source && canInstallOrUpdate(source)) {
-        await runPrimaryAction(source);
-      }
-    }
+
+    const summary = await runBatchOperation(
+      "install or update",
+      selectedAppIds,
+      async (id: string): Promise<BatchOperationResult> => {
+        const source = sources.find((s) => s.id === id);
+        if (!source) {
+          return { sourceId: id, ok: false, skipped: true, skipReason: t("batch.skipReason.notFound") };
+        }
+        if (!canInstallOrUpdate(source)) {
+          return {
+            sourceId: id,
+            ok: false,
+            skipped: true,
+            skipReason: t("batch.skipReason.notInstallable"),
+          };
+        }
+        try {
+          await runPrimaryAction(source);
+          return { sourceId: id, ok: true };
+        } catch (error: unknown) {
+          return {
+            sourceId: id,
+            ok: false,
+            error: error instanceof Error ? error.message : String(error),
+          };
+        }
+      },
+      (progress) => showSnackbar(
+        t("batch.progress", { completed: progress.completed, total: progress.total, status: progress.status }),
+        3000,
+        progress.status === t("batch.failed") ? "error" : "info",
+      ),
+    );
+
+    showSnackbar(summary.summary, 6000, "info");
     clearSelection();
     showActionsSheet = false;
   }
 
   async function batchPin(): Promise<void> {
     if (selectedAppIds.size === 0) return;
-    for (const id of selectedAppIds) {
-      if (!appPinned.has(id)) togglePin(id);
-    }
-    savePinned();
+
+    const summary = await runBatchOperation(
+      "pin",
+      selectedAppIds,
+      async (id: string): Promise<BatchOperationResult> => {
+        if (appPinned.has(id)) {
+          return { sourceId: id, ok: true, skipped: true, skipReason: t("batch.skipReason.alreadyPinned") };
+        }
+        try {
+          togglePin(id);
+          savePinned();
+          return { sourceId: id, ok: true };
+        } catch (error: unknown) {
+          return {
+            sourceId: id,
+            ok: false,
+            error: error instanceof Error ? error.message : String(error),
+          };
+        }
+      },
+      (progress) => showSnackbar(
+        t("batch.progress", { completed: progress.completed, total: progress.total, status: progress.status }),
+        3000,
+        progress.status === t("batch.failed") ? "error" : "info",
+      ),
+    );
+
+    showSnackbar(summary.summary, 6000, "info");
     clearSelection();
     showActionsSheet = false;
   }
 
   async function batchUnpin(): Promise<void> {
     if (selectedAppIds.size === 0) return;
-    for (const id of selectedAppIds) {
-      if (appPinned.has(id)) togglePin(id);
-    }
-    savePinned();
+
+    const summary = await runBatchOperation(
+      "unpin",
+      selectedAppIds,
+      async (id: string): Promise<BatchOperationResult> => {
+        if (!appPinned.has(id)) {
+          return { sourceId: id, ok: true, skipped: true, skipReason: t("batch.skipReason.notPinned") };
+        }
+        try {
+          togglePin(id);
+          savePinned();
+          return { sourceId: id, ok: true };
+        } catch (error: unknown) {
+          return {
+            sourceId: id,
+            ok: false,
+            error: error instanceof Error ? error.message : String(error),
+          };
+        }
+      },
+      (progress) => showSnackbar(
+        t("batch.progress", { completed: progress.completed, total: progress.total, status: progress.status }),
+        3000,
+        progress.status === t("batch.failed") ? "error" : "info",
+      ),
+    );
+
+    showSnackbar(summary.summary, 6000, "info");
     clearSelection();
     showActionsSheet = false;
   }
 
-  // Filter sheet actions
+  async function batchFavorite(): Promise<void> {
+    if (selectedAppIds.size === 0) return;
+
+    const summary = await runBatchOperation(
+      "favorite",
+      selectedAppIds,
+      async (id: string): Promise<BatchOperationResult> => {
+        const next = new Set(favoriteIds);
+        if (next.has(id)) {
+          return { sourceId: id, ok: true, skipped: true, skipReason: t("batch.skipReason.alreadyFavorited") };
+        }
+        next.add(id);
+        favoriteIds = next;
+        try {
+          saveFavorites();
+          return { sourceId: id, ok: true };
+        } catch (error: unknown) {
+          return {
+            sourceId: id,
+            ok: false,
+            error: error instanceof Error ? error.message : String(error),
+          };
+        }
+      },
+      (progress) => showSnackbar(
+        t("batch.progress", { completed: progress.completed, total: progress.total, status: progress.status }),
+        3000,
+        progress.status === t("batch.failed") ? "error" : "info",
+      ),
+    );
+
+    showSnackbar(summary.summary, 6000, "info");
+    clearSelection();
+    showActionsSheet = false;
+  }
+
+  async function batchUnfavorite(): Promise<void> {
+    if (selectedAppIds.size === 0) return;
+
+    const summary = await runBatchOperation(
+      "unfavorite",
+      selectedAppIds,
+      async (id: string): Promise<BatchOperationResult> => {
+        const next = new Set(favoriteIds);
+        if (!next.has(id)) {
+          return { sourceId: id, ok: true, skipped: true, skipReason: t("batch.skipReason.notFavorited") };
+        }
+        next.delete(id);
+        favoriteIds = next;
+        try {
+          saveFavorites();
+          return { sourceId: id, ok: true };
+        } catch (error: unknown) {
+          return {
+            sourceId: id,
+            ok: false,
+            error: error instanceof Error ? error.message : String(error),
+          };
+        }
+      },
+      (progress) => showSnackbar(
+        t("batch.progress", { completed: progress.completed, total: progress.total, status: progress.status }),
+        3000,
+        progress.status === t("batch.failed") ? "error" : "info",
+      ),
+    );
+
+    showSnackbar(summary.summary, 6000, "info");
+    clearSelection();
+    showActionsSheet = false;
+  }
+
   function openFilterSheet(): void {
     showFilterSheet = true;
   }
@@ -1363,39 +2023,46 @@
         filterUpdatedOnly ||
         filterNotInstalledOnly ||
         filterSource ||
-        filterCategory,
+        filterCategory ||
+        primaryView !== "all" ||
+        filterIntelOnly ||
+        filterDiscontinued ||
+        filterCheckFailures ||
+        filterFavorites ||
+        filterRecent,
     ),
   );
 
-  // Sort actions
+  function persistSort(): void {
+    if (!ready) return;
+    void setSetting("plugins.sort", { sortBy, sortDirection }).catch((error) => {
+      showSnackbar(t("errors.couldNotSaveSortPreferences", { error: messageOf(error) }), 6000, "error");
+    });
+  }
+
   function setSortBy(newSortBy: typeof sortBy): void {
-    if (sortBy === newSortBy) {
-      sortDirection = sortDirection === "asc" ? "desc" : "asc";
-    } else {
-      sortBy = newSortBy;
-      sortDirection = "asc";
-    }
-    if (ready) {
-      void setSetting("plugins.sort", { sortBy, sortDirection }).catch((error) => {
-        showSnackbar(`Could not save sort preferences: ${messageOf(error)}`, 6000, "error");
-      });
-    }
+    sortBy = newSortBy;
+    persistSort();
   }
 
-  const sortModes: ("name" | "author" | "lastUpdated" | "updateStatus" | "pinned")[] = ["name", "author", "lastUpdated", "updateStatus", "pinned"];
-  function cycleSort(): void {
-    const currentIndex = sortModes.indexOf(sortBy);
-    const nextSortBy = sortModes[(currentIndex + 1) % sortModes.length];
-    setSortBy(nextSortBy);
-    showSnackbar(`Ordenado por: ${nextSortBy} (${sortDirection === "asc" ? "ascendente" : "descendente"})`);
+  function setSortDirection(newDirection: typeof sortDirection): void {
+    sortDirection = newDirection;
+    persistSort();
   }
 
-  // Get unique categories for filter dropdown
+  const sortOptions: { value: "name" | "author" | "lastUpdated" | "updateStatus" | "pinned"; label: string }[] = [
+    { value: "name", label: t("menus.sortByName") },
+    { value: "author", label: t("menus.sortByAuthor") },
+    { value: "lastUpdated", label: t("menus.sortByLastUpdated") },
+    { value: "updateStatus", label: t("menus.sortByUpdateStatus") },
+    { value: "pinned", label: t("menus.sortByPinned") },
+  ];
+
+
   const allCategories = $derived(
     [...new Set(Object.values(appCategories).flat())].sort(),
   );
 
-  // Get unique sources for filter dropdown
   const allSources = $derived(
     [...new Set(sources.map((s) => s.url))].sort(),
   );
@@ -1403,20 +2070,20 @@
 </script>
 
 <svelte:head>
-<title>Updainium — Application updates</title>
+  <title>{t("app.name")} \u2014 {t("app.description")}</title>
   <meta
     name="description"
-    content="Manage the apps you follow on GitHub and download their latest installers."
+    content={t("app.metaDescription")}
   />
 </svelte:head>
 
 <div class="app-shell">
   <aside class="sidebar">
-    <a class="brand" href="/" aria-label="Updainium, home">
-      <img class="brand-logo" src="/logo.svg" alt="" />
+    <a class="brand" href="/" aria-label={t("app.name") + ", home"}>
+      <img class="brand-logo" src={import.meta.env.VITE_RELEASE_CHANNEL === "canary" ? "/logo-canary.svg" : import.meta.env.VITE_RELEASE_CHANNEL === "beta" ? "/logo-beta.svg" : "/logo.svg"} alt="" />
       <span>updainium</span>
     </a>
-    <div class="sidebar-label">Library</div>
+    <div class="sidebar-label">{t("sidebar.library")}</div>
     <button class="nav-item active" type="button">
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <rect x="4" y="4" width="6" height="6" rx="1.5"></rect>
@@ -1424,24 +2091,24 @@
         <rect x="4" y="14" width="6" height="6" rx="1.5"></rect>
         <rect x="14" y="14" width="6" height="6" rx="1.5"></rect>
       </svg>
-      <span>Apps</span>
+      <span>{t("navigation.apps")}</span>
       <span class="nav-count">{sources.length}</span>
     </button>
     <div class="sidebar-bottom">
       <div class="system-card">
         <span class="system-dot"></span>
-        <div><span class="system-label">This device</span><strong>{platformName}</strong></div>
+        <div><span class="system-label">{t("sidebar.thisDevice")}</span><strong>{platformName}</strong></div>
       </div>
-      <span class="sidebar-version">UPDAINIUM DESKTOP</span>
+      <span class="sidebar-version">{t("sidebar.updainiumDesktop")}</span>
     </div>
   </aside>
 
   <main class="main-content">
-    <header class="topbar" aria-label="Sync status">
+    <header class="topbar" aria-label={t("status.syncStatus")}>
       <div class="sync-indicator" class:checking={checking.length > 0} aria-live="polite" aria-atomic="true">
         <span class="sync-dot" aria-hidden="true"></span>
         <span class="sync-label">{syncLabel}</span>
-        <button class="sync-button" type="button" aria-label="Check for updates" title="Check for updates" disabled={!sources.length || checking.length > 0} onclick={refreshAll}>
+        <button class="sync-button" type="button" aria-label={t("dialogs.checkForUpdates")} data-tooltip={t("dialogs.checkForUpdates")} disabled={!sources.length || checking.length > 0} onclick={refreshAll}>
           <svg height="16px" viewBox="0 -960 960 960" width="16px" fill="currentColor" aria-hidden="true" class:spinning={checking.length > 0}><path d="M204-318q-22-38-33-78t-11-82q0-134 93-228t227-94h7l-64-64 56-56 160 160-160 160-56-56 64-64h-7q-100 0-170 70.5T240-478q0 26 6 51t18 49l-60 60ZM481-40 321-200l160-160 56-56-64 64h7q100 0 170-70.5T720-482q0-26-6-51t-18-49l60-60q22 38 33 78t11 82q0 134-93 228t-227 94h-7l64 64-56 56Z"/></svg>
         </button>
       </div>
@@ -1450,24 +2117,24 @@
       {#if showAddSection}
         <section class="add-section" aria-labelledby="add-title">
           <div class="add-heading">
-            <button class="back-button" type="button" aria-label="Back to apps" onclick={() => { showAddSection = false; editingSourceId = null; }}>
+            <button class="back-button" type="button" aria-label={t("dialogs.backToApps")} data-tooltip={t("dialogs.backToApps")} onclick={() => { showAddSection = false; editingSourceId = null; }}>
               <svg xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px" fill="currentColor" aria-hidden="true"><path d="M640-80 240-480l400-400 71 71-329 329 329 329-71 71Z"/></svg>
             </button>
-            <h1 id="add-title">{editingSourceId ? "Edit app" : "Add an app"}</h1>
+            <h1 id="add-title">{editingSourceId ? t("addApp.headingEdit") : t("addApp.headingAdd")}</h1>
           </div>
-          <p class="add-intro">{editingSourceId ? "Update the source and release file to follow." : "Add a source and choose which release file to follow."}</p>
+          <p class="add-intro">{editingSourceId ? t("addApp.introEdit") : t("addApp.introAdd")}</p>
           <form class="add-form" onsubmit={saveSource}>
             <label class="add-field">
-              <span class="visually-hidden">Repository URL</span>
-              <input bind:value={sourceUrl} placeholder="Source URL of the application" type="url" required />
+              <span class="visually-hidden">{t("addApp.sourceUrl")}</span>
+              <input bind:value={sourceUrl} placeholder={t("addApp.sourceUrl")} type="url" required />
               <span class="field-symbol field-symbol-filled" aria-hidden="true">
                 <svg xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px" fill="currentColor"><path d="M440-440H200v-80h240v-240h80v240h240v80H520v240h-80v-240Z"/></svg>
               </span>
             </label>
             <div class:app-file-drag-over={appFileDragOver} class="identifier-field-row">
               <label class="add-field">
-                <span class="visually-hidden">Installed app identifier</span>
-                <input bind:value={sourceAppIdentifier} placeholder="Installed app/package identifier (optional)" type="text" />
+                <span class="visually-hidden">{t("addApp.appIdentifier")}</span>
+                <input bind:value={sourceAppIdentifier} placeholder={t("addApp.appIdentifier")} type="text" />
                 <span class="field-symbol" aria-hidden="true">
                   <svg viewBox="0 0 24 24"><path d="M12 3 4 7v5c0 5 3.4 8 8 9 4.6-1 8-4 8-9V7l-8-4Z"></path><path d="m9 12 2 2 4-4"></path></svg>
                 </span>
@@ -1479,7 +2146,7 @@
                 onclick={identifyAppIdentifier}
                 disabled={identifyingAppIdentifier || !sourceUrl.trim()}
               >
-                {identifyingAppIdentifier ? "Searching…" : "Identify ID"}
+                {identifyingAppIdentifier ? t("actions.searching") : t("actions.identifyId")}
               </Button>
               <Button
                 class="primary-button identify-button"
@@ -1488,30 +2155,122 @@
                 onclick={chooseAppFile}
                 disabled={identifyingAppIdentifier}
               >
-                Choose app
+                {t("actions.chooseApp")}
               </Button>
             </div>
-            <p class="app-file-hint">Or drag the installed app, executable, or package-owned file here.</p>
+            <p class="app-file-hint">{t("addApp.dragHint")}</p>
             <label class="add-field">
-              <span class="visually-hidden">File extension</span>
-              <input bind:value={sourceExtension} placeholder="File extension (optional), e.g. .AppImage or .zip" type="text" />
+              <span class="visually-hidden">{t("addApp.extension")}</span>
+              <input bind:value={sourceExtension} placeholder={t("addApp.extension")} type="text" />
               <span class="field-symbol" aria-hidden="true">
                 <svg viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 4.5 4.5"></path></svg>
               </span>
             </label>
             <label class="add-field">
-              <span class="visually-hidden">Architecture</span>
+              <span class="visually-hidden">{t("addApp.assetPattern")}</span>
+              <input
+                bind:value={sourceAssetPattern}
+                placeholder={t("addApp.assetPattern")}
+                type="text"
+                oninput={() => {
+                  patternPreviewAssets = null;
+                  patternPreviewError = "";
+                }}
+              />
+              <span class="field-symbol" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 4.5 4.5"></path></svg>
+              </span>
+            </label>
+            <label class="add-field">
+              <span class="visually-hidden">{t("addApp.assetPatternMode")}</span>
+              <select
+                bind:value={sourceAssetPatternMode}
+                onchange={() => {
+                  patternPreviewAssets = null;
+                  patternPreviewError = "";
+                }}
+              >
+                <option value="regex">{t("addApp.assetPatternRegex")}</option>
+                <option value="exact">{t("addApp.assetPatternExact")}</option>
+              </select>
+            </label>
+            <p class="app-file-hint">{t("addApp.assetPatternHint")}</p>
+            {#if sourceAssetPattern.trim()}
+              <section class="pattern-preview-panel" aria-label={t("addApp.patternPreviewEmpty")}>
+                <div class="pattern-preview-head">
+                  <div class="pattern-preview-copy">
+                    <div class="pattern-preview-subtitle">
+                      {patternPreviewAssets
+                        ? t("addApp.patternMatchCount", { count: patternPreviewAssets.length })
+                        : t("addApp.patternPreviewEmpty")}
+                    </div>
+                  </div>
+                  {#if isValidAssetPattern(sourceAssetPattern.trim(), sourceAssetPatternMode)}
+                    <Button
+                      class="primary-button pattern-preview-button"
+                      variant="unelevated"
+                      type="button"
+                      onclick={previewAssetPattern}
+                      disabled={patternPreviewLoading || !sourceUrl.trim()}
+                    >
+                      {#if patternPreviewLoading}
+                        <span class="button-spinner" aria-hidden="true"></span>
+                      {/if}
+                      {patternPreviewLoading ? t("addApp.previewingAssets") : t("addApp.previewMatchingAssets")}
+                    </Button>
+                  {/if}
+                </div>
+                {#if !isValidAssetPattern(sourceAssetPattern.trim(), sourceAssetPatternMode)}
+                  <p class="pattern-preview-message pattern-preview-message-error">{t("errors.invalidAssetPattern")}</p>
+                {:else if patternPreviewError}
+                  <p class="pattern-preview-message pattern-preview-message-error">{patternPreviewError}</p>
+                {:else if patternPreviewAssets}
+                  <ul class="pattern-preview-list">
+                    {#each patternPreviewAssets as name}
+                      <li class="pattern-preview-item">
+                        <span class="pattern-preview-name">{name}</span>
+                      </li>
+                    {/each}
+                  </ul>
+                {/if}
+              </section>
+            {/if}
+            <label class="add-field">
+              <span class="visually-hidden">{t("addApp.architecture")}</span>
               <select bind:value={sourceArchitecture}>
                 {#each architectures as architecture}
                   <option value={architecture.value}>{architecture.label}</option>
                 {/each}
               </select>
             </label>
-            <p class="add-hint">The latest release will be checked for the chosen extension and architecture, or matched to this platform automatically — including extensionless executables such as frankenphp-linux-x86_64 — when no extension is set. The identifier must match the app bundle, package, or uninstall registry entry on this device.</p>
+            {#if editingSourceId}
+              <div class="add-field" style="width:100%;">
+                <span class="visually-hidden">{t("detail.updateChannel")}</span>
+                <label style="width:100%;display:block;">
+                  {t("detail.updateChannel")}
+                  <select bind:value={editUpdateChannel} style="width:100%;">
+                    <option value="stable">{t("addApp.channelStable")}</option>
+                    <option value="pre-release">{t("addApp.channelPreRelease")}</option>
+                  </select>
+                </label>
+              </div>
+              <div class="add-field">
+                <span class="visually-hidden">{t("detail.skippedVersion")}</span>
+                <input bind:value={editSkippedVersion} placeholder={t("addApp.skippedVersion")} type="text" />
+              </div>
+              <div class="add-field">
+                <span class="visually-hidden">{t("detail.ignoreForDays")}</span>
+                <input bind:value={editIgnoreDays} placeholder={t("addApp.ignoreDays")} type="number" min="0" />
+              </div>
+              <label class="filter-toggle" style="margin-top:-16px;margin-left:30px;display:flex;align-items:center;gap:6px;">
+                <input type="checkbox" bind:checked={editIgnoreIndefinitely} />
+                <span>{t("addApp.ignoreIndefinitely")}</span>
+              </label>
+            {/if}
             <div class="add-actions">
-              <button class="back-link" type="button" onclick={() => { showAddSection = false; editingSourceId = null; }}>Cancel</button>
+              <button class="back-link" type="button" onclick={() => { showAddSection = false; editingSourceId = null; }}>{t("actions.cancel")}</button>
               <Button class="primary-button" variant="unelevated" type="submit" disabled={adding}>
-                {adding ? (editingSourceId ? "Saving…" : "Adding…") : editingSourceId ? "Save changes" : "Add application"}
+                {adding ? (editingSourceId ? t("actions.saving") : t("actions.adding")) : editingSourceId ? t("actions.saveChanges") : t("actions.addApplication")}
               </Button>
             </div>
           </form>
@@ -1519,7 +2278,7 @@
       {:else if selectedSource}
         <section class="app-detail" aria-labelledby="detail-title">
           <div class="detail-identity">
-            <button class="back-button" type="button" aria-label="Back to apps" onclick={() => (selectedSourceId = null)}>
+            <button class="back-button" type="button" aria-label={t("dialogs.backToApps")} data-tooltip={t("dialogs.backToApps")} onclick={() => (selectedSourceId = null)}>
               <svg xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px" fill="currentColor" aria-hidden="true"><path d="M640-80 240-480l400-400 71 71-329 329 329 329-71 71Z"/></svg>
             </button>
             <div class="detail-avatar" aria-hidden="true">
@@ -1530,97 +2289,111 @@
             </div>
             <div class="detail-name">
               <h1 id="detail-title">{selectedSource.repo.split("/").at(-1)}</h1>
-              <span>by {selectedSource.repo.split("/").slice(0, -1).join("/")}</span>
+              <span>{t("library.byAuthor", { author: selectedSource.repo.split("/").slice(0, -1).join("/") })}</span>
             </div>
           </div>
 
-          <section class="detail-card release-card" aria-label="Latest release">
+          <section class="detail-card release-card" aria-label={t("detail.latestRelease")}>
             <div class="detail-release">
-              <div class="detail-section-label">Latest release</div>
-              <h2>{selectedSource.version || "Release not checked yet"}</h2>
-              <div class="detail-asset">{selectedSource.assetName || `Looking for ${selectedSource.assetExtension || "a release asset"}`}</div>
-              <div class="release-published">Release date: {releaseDateLabel(selectedSource.releaseDate)}</div>
+              <div class="detail-section-label">{t("detail.latestRelease")}</div>
+              <h2>{selectedSource.version || t("cards.releaseNotChecked")}</h2>
+              <div class="detail-asset">{selectedSource.assetName || t("cards.lookingForAsset", { extension: selectedSource.assetExtension })}</div>
+              <div class="release-published">{t("cards.releaseDateLabel", { date: releaseDateLabel(selectedSource.releaseDate) })}</div>
             </div>
             {#if isInstalled(selectedSource)}
             <div class="installed-version">
-              <span class="detail-section-label">Installed version</span>
+              <span class="detail-section-label">{t("detail.installedVersion")}</span>
               {#if selectedSource.installedVersionSource === "manual" && selectedSource.lastKnownInstalledVersion}
-                <strong>{selectedSource.lastKnownInstalledVersion}</strong><span class="version-source">Manually set</span>
+                <strong>{selectedSource.lastKnownInstalledVersion}</strong><span class="version-source">{t("cards.manuallySet")}</span>
               {:else if typeof installedVersions[selectedSource.id] === "string" && installedVersions[selectedSource.id]?.trim()}
-                <strong>{installedVersions[selectedSource.id]}</strong><span class="version-source">Detected on this device</span>
+                <strong>{installedVersions[selectedSource.id]}</strong><span class="version-source">{t("cards.detectedOnDevice")}</span>
               {:else if installedVersionForComparison(selectedSource)}
-                <strong>{installedVersionForComparison(selectedSource)}</strong><span class="version-source">Last known</span>
+                <strong>{installedVersionForComparison(selectedSource)}</strong><span class="version-source">{t("cards.lastKnown")}</span>
               {:else if installedVersions[selectedSource.id] === null}
-                <strong>Not detected</strong>
+                <strong>{t("cards.notDetected")}</strong>
               {:else}
-                <strong>Unknown</strong>
+                <strong>{t("cards.unknown")}</strong>
               {/if}
             </div>
             <div class="installed-version-actions">
-            {#if selectedSource.version && selectedSource.version !== "Unversioned release" && !installedVersionIsCurrent(selectedSource)}
+            {#if selectedSource.version && selectedSource.version !== t("cards.unversionedRelease") && !installedVersionIsCurrent(selectedSource)}
               <button class="mark-current-button" type="button" onclick={() => markUpToDate(selectedSource)}>
-                Mark as up to date
+                {t("actions.markUpToDate")}
               </button>
             {/if}
               <button class="mark-current-button" type="button" onclick={() => openInstalledVersionEditor(selectedSource)}>
-                {selectedSource.installedVersionSource === "manual" ? "Edit saved version" : "Set installed version"}
+                {selectedSource.installedVersionSource === "manual" ? t("actions.editSavedVersion") : t("actions.setInstalledVersion")}
               </button>
               {#if selectedSource.installedVersionSource === "manual"}
-                <button class="mark-current-button" type="button" onclick={() => clearManualInstalledVersion(selectedSource)}>Clear saved version</button>
+                <button class="mark-current-button" type="button" onclick={() => clearManualInstalledVersion(selectedSource)}>{t("actions.clearSavedVersion")}</button>
               {/if}
             </div>
             {#if installedVersionEditorOpenFor === selectedSource.id}
               <div class="installed-version-editor">
-                <label for="installed-version-input">Installed version</label>
-                <input id="installed-version-input" bind:value={installedVersionDraft} placeholder="e.g. 1.2.3" />
+                <label for="installed-version-input">{t("detail.installedVersion")}</label>
+                <input id="installed-version-input" bind:value={installedVersionDraft} placeholder={t("detail.placeholderVersion")} />
                 <div class="installed-version-editor-actions">
-                  <button class="mark-current-button" type="button" onclick={() => saveManualInstalledVersion(selectedSource)} disabled={!installedVersionDraft.trim()}>Save version</button>
-                  <button class="mark-current-button" type="button" onclick={() => (installedVersionEditorOpenFor = null)}>Cancel</button>
+                  <button class="mark-current-button" type="button" onclick={() => saveManualInstalledVersion(selectedSource)} disabled={!installedVersionDraft.trim()}>{t("actions.saveVersion")}</button>
+                  <button class="mark-current-button" type="button" onclick={() => (installedVersionEditorOpenFor = null)}>{t("actions.cancel")}</button>
                 </div>
-                <div class="installed-version-hint">Set an older version to preview update availability and release notes.</div>
+                <div class="installed-version-hint">{t("detail.setOlderVersionHint")}</div>
               </div>
             {/if}
             {/if}
             {#if selectedSource.downloadPath}
-              <button class="reopen-link" type="button" onclick={() => reopenDownloaded(selectedSource)}>Open downloaded file</button>
+              <button class="reopen-link" type="button" onclick={() => reopenDownloaded(selectedSource)}>{t("actions.reopenDownloaded")}</button>
             {/if}
           </section>
-          {#if selectedSource.version && selectedSource.version !== "Unversioned release" && (hasUpdate(selectedSource) || !installedVersionForComparison(selectedSource))}
-            <section class="detail-card release-notes-card" aria-label="Release notes">
-              <div class="detail-section-label">Release notes</div>
-              <h2>What’s new in {selectedSource.version}</h2>
+{#if selectedSource.version && selectedSource.version !== t("cards.unversionedRelease")}
+            <section class="detail-card release-notes-card" aria-label={t("detail.releaseNotes")}>
+              <div class="detail-section-label">{t("detail.releaseNotes")}</div>
+              <div class="heading-actions" style="justify-content: space-between;">
+                <h2>{t("detail.whatsNewIn", { version: selectedSource.version })}</h2>
+                {#if releaseNotesTranslationEnabled}
+                  <button class="icon-button release-translate-button" type="button" aria-label={translationIsShown ? t("detail.showOriginal") : t("detail.translateLocally")} data-tooltip={translationBusyKey === translationKey && translationProgress ? translationProgress : (translationIsShown ? t("detail.showOriginal") : t("detail.translateLocally"))} onclick={toggleLatestReleaseNotesTranslation} disabled={translationBusyKey !== null}>
+                    {#if translationBusyKey === translationKey}
+                      <svg class="spinning" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="24px" width="24px" fill="#1f1f1f" aria-hidden="true"><path d="M8.13,21.21Q6.3,20.43 4.94,19.06Q3.58,17.7 2.79,15.88T2,11.99T2.79,8.11T4.94,4.94T8.13,2.79T12,2q0.43,0 0.71,0.29T13,3q0,0.42-0.29,0.71T12,4Q8.68,4 6.34,6.34T4,12t2.34,5.66T12,20t5.66-2.34T20,12q0-0.43 0.29-0.71T21,11q0.43,0 0.71,0.29T22,12q0,2.05-0.79,3.88t-2.15,3.19t-3.17,2.15T12.01,22T8.13,21.21Z"/></svg>
+                    {:else}
+                      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="24px" width="24px" fill="#1f1f1f" aria-hidden="true"><path d="M11.9,22l4.55-12h2.1L23.1,22H21l-1.07-3.05H15.08L14,22H11.9ZM4,19L2.6,17.6l5.05-5.05q-0.88-0.88-1.59-2T4.75,8h2.1q0.5,0.97 1,1.7t1.2,1.45q0.82-0.82 1.71-2.31T12.1,6H1V4H8V2h2V4h7V6H14.1q-0.53,1.8-1.58,3.7t-2.07,2.9l2.4,2.45L12.1,17.1L9.05,13.98L4,19Zm11.7-1.8h3.6l-1.8-5.1l-1.8,5.1Z"/></svg>
+                    {/if}
+                  </button>
+                {/if}
+              </div>
+              {#if translationError && translationError.key === translationKey}
+                <p class="translation-error">{translationError.message}</p>
+              {/if}
               {#if selectedSource.releaseNotes?.trim()}
                 <div class="release-notes-content markdown-body" use:releaseNoteLinkOpener>{@html renderedReleaseNotes}</div>
               {:else}
-                <p class="release-notes-empty">No release notes were provided for this release.</p>
+                <p class="release-notes-empty">{t("cards.noReleaseNotes")}</p>
               {/if}
             </section>
           {/if}
-          <section class="detail-card hash-card" aria-label="Hash certificate">
-            <div class="detail-section-label">Hash certificate (SHA-256)</div>
+          <section class="detail-card hash-card" aria-label={t("detail.hashCertificate")}>
+            <div class="detail-section-label">{t("detail.hashCertificate")}</div>
             {#if selectedSource.sha256}
-              <div class="hash-label">Published by source</div>
+              <div class="hash-label">{t("cards.publishedBySource")}</div>
               <code class="hash-value">{formatSha256(selectedSource.sha256)}</code>
             {/if}
             {#if selectedSource.downloadedSha256}
-              <div class="hash-label">Downloaded file</div>
+              <div class="hash-label">{t("cards.downloadedFile")}</div>
               <code class="hash-value">{formatSha256(selectedSource.downloadedSha256)}</code>
             {/if}
             <div class:hash-failed={selectedSource.hashVerified === false && Boolean(selectedSource.sha256)} class="hash-status">
               {#if selectedSource.hashVerified === true}
-                Verified against the SHA-256 published by the source.
+                {t("cards.verifiedAgainstSource")}
               {:else if selectedSource.hashVerified === false && selectedSource.sha256}
-                Verification failed. The downloaded file was not opened.
+                {t("cards.verificationFailed")}
               {:else if selectedSource.downloadedSha256}
-                Calculated locally; no published checksum was available for comparison.
+                {t("cards.calculatedLocally")}
               {:else if selectedSource.sha256}
-                The downloaded file will be verified against this published checksum.
+                {t("cards.pendingVerification")}
               {:else}
-                No published checksum available. SHA-256 will be calculated after download, but cannot be verified against the source.
+                {t("cards.noChecksumAvailable")}
               {/if}
             </div>
             <div class="verification-status" style={selectedSource.verificationStatus === "verified" || selectedSource.hashVerified === true ? "color: #1d9bf0;" : selectedSource.verificationStatus === "failed" || selectedSource.hashVerified === false ? "color: #e9254f;" : ""}>
-              Integrity status:
+              {t("cards.integrityStatus")}
               {#if selectedSource.verificationStatus === "verified" || selectedSource.hashVerified === true}
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="18px" width="18px" fill="currentColor" aria-hidden="true" style="vertical-align:middle;"><path d="M8.6,22.5L6.7,19.3L3.1,18.5l0.35-3.7L1,12L3.45,9.2L3.1,5.5L6.7,4.7L8.6,1.5L12,2.95L15.4,1.5l1.9,3.2l3.6,0.8L20.55,9.2L23,12l-2.45,2.8l0.35,3.7l-3.6,0.8l-1.9,3.2L12,21.05L8.6,22.5Zm0.85-2.55L12,18.85l2.6,1.1l1.4-2.4l2.75-0.65L18.5,14.1L20.35,12L18.5,9.85l0.25-2.8L16,6.45l-1.45-2.4L12,5.15L9.4,4.05L8,6.45L5.25,7.05L5.5,9.85L3.65,12L5.5,14.1L5.25,16.95L8,17.55l1.45,2.4ZM12,12Zm-1.05,3.55L16.6,9.9L15.2,8.45L10.95,12.7L8.8,10.6L7.4,12l3.55,3.55Z"/></svg>
               {:else if selectedSource.verificationStatus === "failed" || selectedSource.hashVerified === false}
@@ -1630,25 +2403,28 @@
               {/if}
               <strong>
                 {selectedSource.verificationStatus === "verified" || selectedSource.hashVerified === true
-                  ? "Verified"
+                  ? t("cards.verified")
                   : selectedSource.verificationStatus === "failed" || selectedSource.hashVerified === false
-                    ? "Verification failed"
+                    ? t("cards.verificationFailedStatus")
                     : selectedSource.sha256
-                      ? "Pending verification"
-                      : "No checksum available"}
+                      ? t("cards.pendingVerificationStatus")
+                      : t("cards.noChecksumAvailableStatus")}
               </strong>
             </div>
             {#if isInstalled(selectedSource)}
-            <button class="mark-current-button" type="button" title="Verify checksum" disabled={verifying !== null} style={verifying !== null ? "opacity:0.6;pointer-events:none;cursor:not-allowed;" : ""} onclick={() => verifySource(selectedSource)}>
-              {verifying === selectedSource.id ? "Verifying..." : "Verify checksum"}
+            <button class="mark-current-button" type="button" title={t("actions.verifyChecksum")} disabled={verifying !== null} style={verifying !== null ? "opacity:0.6;pointer-events:none;cursor:not-allowed;" : ""} onclick={() => verifySource(selectedSource)}>
+              {verifying === selectedSource.id ? t("actions.verifying") : t("actions.verifyChecksum")}
             </button>
             {/if}
           </section>
-          <section class="detail-card source-card" aria-label="Source details">
+          <section class="detail-card source-card" aria-label={t("detail.sourceDetails")}>
             <a class="detail-repository" href={selectedSource.url} target="_blank" rel="noreferrer">{selectedSource.url}</a>
-            <div class="detail-extension">Requested file type <strong>{selectedSource.assetExtension || "Automatic platform match"}</strong></div>
-            {#if selectedSource.assetExtension}
-              <div class="detail-extension">Architecture <strong>{architectures.find((architecture) => architecture.value === (selectedSource.assetArchitecture ?? "auto"))?.label ?? "Automatic (this device)"}</strong></div>
+            <div class="detail-extension">{t("cards.requestedFileType", { extension: selectedSource.assetExtension || t("cards.automaticPlatformMatch") })}</div>
+            {#if selectedSource.assetPattern}
+              <div class="detail-extension">{t("cards.assetPattern", { pattern: selectedSource.assetPattern })}</div>
+            {/if}
+            {#if selectedSource.assetExtension || selectedSource.assetPattern}
+              <div class="detail-extension">{t("cards.architecture", { architecture: architectures.find((architecture) => architecture.value === (selectedSource.assetArchitecture ?? "auto"))?.label ?? t("addApp.architectureAuto") })}</div>
             {/if}
             {#if selectedSource.assetUrl}
               {#if downloading === selectedSource.id}
@@ -1679,25 +2455,59 @@
                   {/if}
                 </div>
               {/if}
-              <Button class="detail-download" variant="text" type="button" onclick={() => downloadAndOpen(selectedSource)} disabled={downloading !== null || uninstalling !== null}>
-                {#if downloading === selectedSource.id}
-                  <span class="button-spinner"></span>{downloadStatusLabel}
-                {:else}
+              {#if downloading === selectedSource.id}
+                <div class="download-controls">
+                  {#if downloadPaused}
+                    <Button
+                      class="detail-download"
+                      variant="text"
+                      type="button"
+                      onclick={() => resumeDownload(selectedSource)}
+                      disabled={uninstalling !== null}
+                    >
+                      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="20px" width="20px" fill="#1f1f1f" aria-hidden="true"><path d="M8,19V5l11,7L8,19Zm2-7Zm0,3.35L15.25,12L10,8.65v6.7Z"/></svg>
+                      {t("actions.resume")}
+                    </Button>
+                  {:else}
+                    <Button
+                      class="detail-download"
+                      variant="text"
+                      type="button"
+                      onclick={() => pauseDownload(selectedSource)}
+                      disabled={uninstalling !== null}
+                    >
+                      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="20px" width="20px" fill="#1f1f1f" aria-hidden="true"><path d="M13,19V5h6V19H13ZM5,19V5h6V19H5Zm10-2h2V7H15V17ZM7,17H9V7H7V17ZM7,7V17V7Zm8,0V17V7Z"/></svg>
+                      {t("actions.pause")}
+                    </Button>
+                  {/if}
+                  <Button
+                    class="detail-download"
+                    variant="text"
+                    type="button"
+                    onclick={() => cancelDownload(selectedSource)}
+                    disabled={uninstalling !== null}
+                  >
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="20px" width="20px" fill="#b00020" aria-hidden="true"><path d="M8,8v8V8ZM6,18V6H18V18H6Zm2-2h8V8H8v8Z"/></svg>
+                    {t("actions.cancel")}
+                  </Button>
+                </div>
+              {:else}
+                <Button class="detail-download" variant="text" type="button" onclick={() => downloadAndOpen(selectedSource)} disabled={downloading !== null || uninstalling !== null}>
                   <svg xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px" fill="currentColor" aria-hidden="true"><path d="M480-320 280-520l56-58 104 104v-326h80v326l104-104 56 58-200 200ZM240-160q-33 0-56.5-23.5T160-240v-120h80v120h480v-120h80v120q0 33-23.5 56.5T720-160H240Z"/></svg>
-                  Download release asset
-                {/if}
-              </Button>
+                  {t("actions.downloadAsset")}
+                </Button>
+              {/if}
             {/if}
           </section>
 
           <div class="detail-actions">
-            <button class="detail-icon-button" type="button" aria-label={`Edit ${selectedSource.repo}`} title="Edit app" onclick={() => editSource(selectedSource)} disabled={checking.includes(selectedSource.id) || operationInFlight(selectedSource)}>
+            <button class="detail-icon-button" type="button" aria-label={t("dialogs.editAppAria", { name: selectedSource.repo })} data-tooltip={t("dialogs.editApp")} onclick={() => editSource(selectedSource)} disabled={checking.includes(selectedSource.id) || operationInFlight(selectedSource)}>
               <svg xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px" fill="currentColor" class="detail-icon-filled" aria-hidden="true"><path d="M200-200h57l391-391-57-57-391 391v57Zm-80 80v-170l528-527q12-11 26.5-17t30.5-6q16 0 31 6t26 18l55 56q12 11 17.5 26t5.5 30q0 16-5.5 30.5T817-647L290-120H120Zm640-584-56-56 56 56Zm-141 85-28-29 57 57-29-28Z"/></svg>
             </button>
-            <button class="detail-icon-button" type="button" aria-label="Check release again" title="Check release again" onclick={() => refreshSource(selectedSource)} disabled={checking.includes(selectedSource.id)}>
+            <button class="detail-icon-button" type="button" aria-label={t("cards.checkAgain")} data-tooltip={t("cards.checkAgain")} onclick={() => refreshSource(selectedSource)} disabled={checking.includes(selectedSource.id)}>
               <svg xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px" fill="currentColor" class="detail-icon-filled" class:spinning={checking.includes(selectedSource.id)} aria-hidden="true"><path d="M204-318q-22-38-33-78t-11-82q0-134 93-228t227-94h7l-64-64 56-56 160 160-160 160-56-56 64-64h-7q-100 0-170 70.5T240-478q0 26 6 51t18 49l-60 60ZM481-40 321-200l160-160 56 56-64 64h7q100 0 170-70.5T720-482q0-26-6-51t-18-49l60-60q22 38 33 78t11 82q0 134-93 228t-227 94h-7l64 64-56 56Z"/></svg>
             </button>
-            <button class="detail-icon-button" type="button" aria-label={`Remove ${selectedSource.repo}`} title="Remove app" onclick={async () => { if (await removeSource(selectedSource)) selectedSourceId = null; }}>
+            <button class="detail-icon-button" type="button" aria-label={t("dialogs.removeAppAria", { name: selectedSource.repo })} data-tooltip={t("dialogs.removeApp")} onclick={async () => { if (await removeSource(selectedSource)) selectedSourceId = null; }}>
               <svg xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px" fill="currentColor" class="detail-icon-filled" aria-hidden="true"><path d="M280-120q-33 0-56.5-23.5T200-200v-520h-40v-80h200v-40h240v40h200v80h-40v520q0 33-23.5 56.5T680-120H280Zm400-600H280v520h400v-520ZM360-280h80v-360h-80v360Zm160 0h80v-360h-80v360ZM280-720v520-520Z"/></svg>
             </button>
             <button
@@ -1715,21 +2525,26 @@
       {:else}
       <div class="page-heading">
         <div>
-          <h1>Apps</h1>
+          <h1>{t("navigation.apps")}</h1>
         </div>
         <div class="heading-actions">
+          {#if eligibleUpdateCount > 0 || updateAllInProgress}
+            <Button class="primary-button" variant="unelevated" type="button" onclick={updateAllApps} disabled={updateAllInProgress || checking.length > 0 || !sources.length}>
+              {updateAllInProgress ? t("updateAll.updatingAll") : t("updateAll.updateAllCount", { count: eligibleUpdateCount })}
+            </Button>
+          {/if}
           <Button
             class="icon-button refresh-button"
             variant="text"
             type="button"
-            aria-label="Check for updates"
-            title="Check for updates"
+aria-label={t("dialogs.checkForUpdates")}
+            data-tooltip={t("dialogs.checkForUpdates")}
             onclick={refreshAll}
             disabled={!sources.length || checking.length > 0}
           >
             <svg class:spinning={checking.length > 0} xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px" fill="currentColor" aria-hidden="true"><path d="M204-318q-22-38-33-78t-11-82q0-134 93-228t227-94h7l-64-64 56-56 160 160-160 160-56-56 64-64h-7q-100 0-170 70.5T240-478q0 26 6 51t18 49l-60 60ZM481-40 321-200l160-160 56 56-64 64h7q100 0 170-70.5T720-482q0-26-6-51t-18-49l60-60q22 38 33 78t11 82q0 134-93 228t-227 94h-7l64 64-56 56Z"/></svg>
           </Button>
-          <a class="settings-button" href="/settings" aria-label="Settings" title="Settings">
+          <a class="settings-button" href="/settings" aria-label={t("cards.settings")} data-tooltip={t("cards.settings")}>
             <svg xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px" fill="currentColor" aria-hidden="true"><path d="m370-80-16-128q-13-5-24.5-12T307-235l-119 50L78-375l103-78q-1-7-1-13.5v-27q0-6.5 1-13.5L78-585l110-190 119 50q11-8 23-15t24-12l16-128h220l16 128q13 5 24.5 12t22.5 15l119-50 110 190-103 78q1 7 1 13.5v27q0 6.5-2 13.5l103 78-110 190-118-50q-11 8-23 15t-24 12L590-80H370Zm70-80h79l14-106q31-8 57.5-23.5T639-327l99 41 39-68-86-65q5-14 7-29.5t2-31.5q0-16-2-31.5t-7-29.5l86-65-39-68-99 42q-22-23-48.5-38.5T533-694l-13-106h-79l-14 106q-31 8-57.5 23.5T321-633l-99-41-39 68 86 64q-5 15-7 30t-2 32q0 16 2 31t7 30l-86 65 39 68 99-42q22 23 48.5 38.5T427-266l13 106Zm42-180q58 0 99-41t41-99q0-58-41-99t-99-41q-59 0-99.5 41T342-480q0 58 40.5 99t99.5 41Zm-2-140Z"/></svg>
           </a>
           <Button class="primary-button add-button" variant="unelevated" type="button" onclick={() => {
@@ -1738,6 +2553,18 @@
             } else {
               editingSourceId = null;
               sourceAppIdentifier = "";
+              sourceExtension = "";
+              sourceArchitecture = "auto";
+              sourceAssetPattern = "";
+              sourceAssetPatternMode = "regex";
+              patternPreviewAssets = null;
+              patternPreviewError = "";
+              sourceUrl = "";
+              editUpdateChannel = "stable";
+              editSkippedVersion = "";
+              editIgnoredUntil = "";
+              editIgnoreIndefinitely = false;
+              editIgnoreDays = "";
               showAddSection = true;
             }
           }}>
@@ -1746,7 +2573,7 @@
             {:else}
               <svg xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px" fill="currentColor" aria-hidden="true"><path d="M440-440H200v-80h240v-240h80v240h240v80H520v240h-80v-240Z"/></svg>
             {/if}
-            {selectionMode ? "Actions" : "Add"}
+            {selectionMode ? t("cards.actions") : t("actions.add")}
           </Button>
         </div>
       </div>
@@ -1756,48 +2583,93 @@
           <span class="summary-icon purple">
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1.5"></rect><rect x="14" y="4" width="6" height="6" rx="1.5"></rect><rect x="4" y="14" width="6" height="6" rx="1.5"></rect><rect x="14" y="14" width="6" height="6" rx="1.5"></rect></svg>
           </span>
-          <div><span class="summary-label">In your library</span><strong>{sources.length}</strong></div>
+          <div><span class="summary-label">{t("library.inYourLibrary")}</span><strong>{sources.length}</strong></div>
         </div>
         <div class="summary-card">
           <span class="summary-icon green">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"></path></svg>
           </span>
-          <div><span class="summary-label">With release detected</span><strong>{sources.filter((source) => source.assetUrl).length}</strong></div>
+          <div><span class="summary-label">{t("library.withReleaseDetected")}</span><strong>{sources.filter((source) => source.assetUrl).length}</strong></div>
         </div>
         <div class="summary-card platform-summary">
           <span class="summary-icon blue">
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"></rect><path d="M8 21h8M12 17v4"></path></svg>
           </span>
-          <div><span class="summary-label">Installers for</span><strong>{platformName}</strong></div>
+          <div><span class="summary-label">{t("library.installersFor", { platform: platformName })}</span></div>
         </div>
       </div>
 
       <div class="list-heading">
-        <div class="list-heading-title"><h2>Your library</h2><span class="list-count">{selectionMode ? `${selectedAppIds.size} selected` : `${visibleSources.length} ${visibleSources.length === 1 ? "app" : "apps"}`}</span></div>
+        <div class="list-heading-title"><h2>{t("library.yourLibrary")}</h2><span class="list-count">{selectionMode ? t("library.selectedCount", { count: selectedAppIds.size }) : t("library.appCount", { count: visibleSources.length })}</span></div>
         <div class="search-and-controls">
           <div class="search-box">
             <label class="search-input">
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-4-4"></path></svg>
-              <input bind:value={filter} placeholder="Search" aria-label="Search apps" />
+              <input bind:value={filter} placeholder={t("library.search")} aria-label={t("library.search")} />
             </label>
             <div class="control-buttons">
               {#if selectedAppIds.size > 0}
-                <Button class="icon-button" variant="text" type="button" aria-label="Clear selection" onclick={clearSelection}>
+                <Button class="icon-button" variant="text" type="button" aria-label={t("menus.clearSelection")} data-tooltip={t("menus.clearSelection")} onclick={clearSelection}>
                   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="20px" width="20px" fill="currentColor" aria-hidden="true"><path d="M19.78,22.6L14.18,17H7V9.82L1.4,4.22L2.8,2.8L21.2,21.2l-1.43,1.4ZM9,15h3.18L9,11.83V15Zm8-0.83l-2-2V9H11.83l-2-2H17v7.17ZM5,19v2q-0.83,0-1.41-0.59T3,19H5ZM3,17V15H5v2H3Zm0-4V11H5v2H3ZM3,9V7H5V9H3ZM7,21V19H9v2H7ZM7,5V3H9V5H7Zm4,16V19h2v2H11ZM11,5V3h2V5H11Zm4,16V19h2v2H15ZM15,5V3h2V5H15Zm4,12V15h2v2H19Zm0-4V11h2v2H19Zm0-4V7h2V9H19Zm0-4V3q0.83,0 1.41,0.59T21,5H19Z"/></svg>
                 </Button>
               {:else}
-                <Button class="icon-button" variant="text" type="button" aria-label="Select all" onclick={selectAll}>
+                <Button class="icon-button" variant="text" type="button" aria-label={t("menus.selectAll")} data-tooltip={t("menus.selectAll")} onclick={selectAll}>
                   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="20px" width="20px" fill="currentColor" aria-hidden="true"><path d="M7,17V7H17V17H7Zm2-2h6V9H9v6ZM5,19v2q-0.83,0-1.41-0.59T3,19H5ZM3,17V15H5v2H3Zm0-4V11H5v2H3ZM3,9V7H5V9H3ZM5,5H3Q3,4.17 3.59,3.59T5,3V5ZM7,21V19H9v2H7ZM7,5V3H9V5H7Zm4,16V19h2v2H11ZM11,5V3h2V5H11Zm4,16V19h2v2H15ZM15,5V3h2V5H15Zm4,16V19h2q0,0.82-0.59,1.41T19,21Zm0-4V15h2v2H19Zm0-4V11h2v2H19Zm0-4V7h2V9H19Zm0-4V3q0.83,0 1.41,0.59T21,5H19Z"/></svg>
                 </Button>
               {/if}
-              <span style="font-size: 12px; color: var(--muted, #6b6a78); min-width: 18px; text-align: center; margin-top: 10px; margin-left: -8px;">{sources.length}</span>
-              <Button class="icon-button" variant="text" type="button" aria-label={`Sort by ${sortBy}`} title={`Sort by ${sortBy} (${sortDirection})`} onclick={cycleSort}>
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="20px" width="20px" fill="currentColor" aria-hidden="true"><path d="M10,18V16h4v2H10ZM6,13V11H18v2H6ZM3,8V6H21V8H3Z"/></svg>
-              </Button>
+              <span class="control-count">{sources.length}</span>
+              <div class="views-menu">
+                <button type="button" class="icon-button" aria-label={t("menus.sort")} data-tooltip={t("menus.sort")} aria-expanded={showSortMenu} onclick={() => (showSortMenu = !showSortMenu)}>
+                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="20px" width="20px" fill="currentColor" aria-hidden="true"><path d="M3,18V16H9v2H3Zm0-5V11H15v2H3ZM3,8V6H21V8H3Z"/></svg>
+                </button>
+                {#if showSortMenu}
+                  <button class="menu-overlay" type="button" aria-label={t("menus.closeSortMenu")} onclick={() => (showSortMenu = false)}></button>
+                  <div class="views-menu-panel">
+                    <div class="menu-section">
+                      <span class="menu-section-title">{t("menus.sortBy")}</span>
+                      {#each sortOptions as option (option.value)}
+                        <button type="button" class:active={sortBy === option.value} aria-pressed={sortBy === option.value} onclick={() => setSortBy(option.value)}>{option.label}</button>
+                      {/each}
+                    </div>
+                    <div class="menu-section">
+                      <span class="menu-section-title">{t("menus.order")}</span>
+                      <div class="segmented" role="group" aria-label={t("menus.sortOrder")}>
+                        <button type="button" class:active={sortDirection === "asc"} aria-pressed={sortDirection === "asc"} onclick={() => setSortDirection("asc")}>{t("menus.ascending")}</button>
+                        <button type="button" class:active={sortDirection === "desc"} aria-pressed={sortDirection === "desc"} onclick={() => setSortDirection("desc")}>{t("menus.descending")}</button>
+                      </div>
+                    </div>
+                  </div>
+                {/if}
+              </div>
+              <div class="views-menu">
+                <button type="button" class="icon-button" aria-label={t("menus.viewsAndFilters")} data-tooltip={t("menus.viewsAndFilters")} onclick={() => (showViewsMenu = !showViewsMenu)}>
+                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="24px" width="24px" fill="#1f1f1f" aria-hidden="true"><path d="M10,18V16h4v2H10ZM6,13V11H18v2H6ZM3,8V6H21V8H3Z"/></svg>
+                </button>
+                {#if showViewsMenu}
+                  <button class="menu-overlay" type="button" aria-label={t("menus.closeViewsMenu")} onclick={() => (showViewsMenu = false)}></button>
+                  <div class="views-menu-panel">
+                    <div class="menu-section">
+                      <span class="menu-section-title">{t("menus.views")}</span>
+                      <div class="segmented" role="group" aria-label={t("menus.viewsLabel")}>
+                        <button type="button" class:active={primaryView === "all"} aria-pressed={primaryView === "all"} onclick={() => { setPrimaryView("all"); }}>{t("menus.all", { count: sources.length })}</button>
+                        <button type="button" class:active={primaryView === "ignored"} aria-pressed={primaryView === "ignored"} onclick={() => { setPrimaryView("ignored"); }}>{t("menus.ignored", { count: sources.filter((s) => isIgnored(s)).length })}</button>
+                      </div>
+                    </div>
+                    <div class="menu-section">
+                      <span class="menu-section-title">{t("menus.filters")}</span>
+                      <label><input type="checkbox" bind:checked={filterIntelOnly} /><span class="filter-name">{t("menus.intelOnly")}</span><span class="filter-count">{sources.filter((s) => isIntelOnlySource(s)).length}</span></label>
+                      <label><input type="checkbox" bind:checked={filterDiscontinued} /><span class="filter-name">{t("menus.discontinued")}</span><span class="filter-count">{sources.filter((s) => isDiscontinuedSource(s)).length}</span></label>
+                      <label><input type="checkbox" bind:checked={filterCheckFailures} /><span class="filter-name">{t("menus.checkFailures")}</span><span class="filter-count">{sources.filter((s) => hasCheckFailure(s)).length}</span></label>
+                      <label><input type="checkbox" bind:checked={filterFavorites} /><span class="filter-name">{t("menus.favorites")}</span><span class="filter-count">{favoriteIds.size}</span></label>
+                      <label><input type="checkbox" bind:checked={filterRecent} /><span class="filter-name">{t("menus.recent")}</span><span class="filter-count">{sources.filter((s) => isRecentSource(s, { now: new Date() })).length}</span></label>
+                    </div>
+                  </div>
+                {/if}
+              </div>
             </div>
           </div>
           {#if checking.length > 0}
-            <span class="linear-progress" role="progressbar" aria-label="Checking for updates">
+            <span class="linear-progress" role="progressbar" aria-label={t("status.checking")}>
               <span class="linear-progress-bar primary"><span></span></span>
               <span class="linear-progress-bar secondary"><span></span></span>
             </span>
@@ -1807,50 +2679,53 @@
 
       {#if !sources.length}
         <div class="empty-state">
-          <p>No apps yet. Press Add to get started.</p>
+          <p>{t("library.emptyState")}</p>
         </div>
       {:else if !visibleSources.length}
-        <div class="empty-filter">No apps match “{filter}”.</div>
+        <div class="empty-filter">{t("library.emptyFilter", { filter })}</div>
       {:else}
         <div class="app-list">
           {#each visibleSources as source (source.id)}
             {@const sourceError = source.error}
             {@const isSelectedSource = selectionMode && isSelected(source.id)}
-            <Card variant="outlined" class={`app-card${isSelectedSource ? " app-card--selected" : ""}${isPinned(source.id) ? " app-card--pinned" : ""}`}>
+            <Card variant="outlined" role="button" tabindex={0} aria-label={selectionMode ? t("library.toggleSelectionFor", { name: source.repo.split("/").at(-1) }) : t("library.openDetailsFor", { name: source.repo.split("/").at(-1) })} class={`app-card${isSelectedSource ? " app-card--selected" : ""}${isPinned(source.id) ? " app-card--pinned" : ""}`} onclick={() => selectionMode ? toggleSelection(source.id) : (selectedSourceId = source.id)} onkeydown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); if (selectionMode) toggleSelection(source.id); else selectedSourceId = source.id; } }}>
               <article class="app-card-content">
                 <div class="avatar-status">
-                  <button class="avatar-open-button" type="button" onclick={() => selectionMode ? toggleSelection(source.id) : (selectedSourceId = source.id)} aria-label={selectionMode ? `Toggle selection for ${source.repo.split("/").at(-1)}` : `Open ${source.repo.split("/").at(-1)} details`}>
+                  <span class="avatar-open-button" aria-hidden="true">
                     <span class="app-avatar" class:has-icon={Boolean(source.iconUrl)}>
                       {source.repo.split("/").at(-1)?.slice(0, 1).toUpperCase() ?? "G"}
                       {#if source.iconUrl}
                         <img src={source.iconUrl} alt="" onerror={(event) => event.currentTarget.setAttribute("hidden", "")} />
                       {/if}
                     </span>
-                  </button>
+                  </span>
                   {#if sourceError}
                     <span class="avatar-error-tooltip-anchor">
                       <button
                         class="avatar-error-badge error"
                         type="button"
-                        aria-label={`Show update error for ${appNameFor(source)}`}
+                        onclick={(event) => event.stopPropagation()}
+                        aria-label={t("errors.showUpdateErrorFor", { name: appNameFor(source) })}
                         aria-describedby={`source-error-${source.id}`}
                         aria-haspopup="dialog"
                       ></button>
-                      <span class="avatar-error-tooltip" id={`source-error-${source.id}`} role="dialog" aria-label="Update check error">
-                        <strong>Update check error</strong>
+                      <span class="avatar-error-tooltip" id={`source-error-${source.id}`} role="dialog" aria-label={t("errors.updateCheckError")}>
+                        <strong>{t("errors.updateCheckError")}</strong>
                         <span class="avatar-error-message">{sourceError}</span>
-                        <button class="avatar-error-copy" type="button" onclick={() => copySourceError(sourceError)}>Copy</button>
+                        <button class="avatar-error-copy" type="button" onclick={(event) => { event.stopPropagation(); copySourceError(sourceError); }}>{t("actions.copy")}</button>
                       </span>
                     </span>
                   {:else}
                     <span class="avatar-error-badge" class:checking={checking.includes(source.id)} class:uptodate={!checking.includes(source.id) && source.version && isInstalled(source)} title={sourceStatusLabel(source)} aria-hidden="true"></span>
                   {/if}
                 </div>
-                <button class="app-open-button" type="button" onclick={() => selectionMode ? toggleSelection(source.id) : (selectedSourceId = source.id)} aria-label={selectionMode ? `Toggle selection for ${source.repo.split("/").at(-1)}` : `Open ${source.repo.split("/").at(-1)} details`}>
+                <div class="app-open-button" aria-hidden="true">
                   <span class="app-details">
                     <span class="app-title-row">
                       <span class="app-name">{source.repo.split("/").at(-1)}</span>
-                      {#if hasUpdate(source)}<span class="update-badge">Update available</span>{/if}
+                      {#if hasUpdate(source)}<span class="update-badge">{t("library.updateAvailable")}</span>{/if}
+                      {#if source.ignoreIndefinitely || source.ignoredUntil}<span class="update-badge" style="background:#9e9e9e;">{t("library.ignored")}</span>{/if}
+                      {#if source.skippedVersion}<span class="update-badge" style="background:#ff9800;">{t("library.skippedVersion", { version: source.skippedVersion })}</span>{/if}
                       {#if appCategories[source.id]?.length}
                         <span class="category-badges">
                           {#each appCategories[source.id] as cat}
@@ -1859,13 +2734,13 @@
                         </span>
                       {/if}
                     </span>
-                    <span class="repo-link">by {source.repo.split("/").slice(0, -1).join("/")}</span>
+                    <span class="repo-link">{t("library.byAuthor", { author: source.repo.split("/").slice(0, -1).join("/") })}</span>
                   </span>
                   <span class="release-summary">
                     {#if source.version}<span class="release-version">{source.version}</span>{/if}
-                    <span class="release-date" title="Latest release date">{releaseDateLabel(source.releaseDate)}</span>
+                    <span class="release-date" title={t("library.releaseDate")}>{releaseDateLabel(source.releaseDate)}</span>
                   </span>
-                </button>
+                </div>
               </article>
             </Card>
           {/each}
@@ -1876,47 +2751,47 @@
   </main>
 
   {#if showFilterSheet}
-    <button class="bottom-sheet-overlay" onclick={closeFilterSheet} aria-label="Close filter sheet"></button>
+    <button class="bottom-sheet-overlay" onclick={closeFilterSheet} aria-label={t("dialogs.closeFilterSheet")}></button>
     <section class="bottom-sheet filter-sheet" aria-labelledby="filter-title">
       <div class="sheet-header">
-        <h2 id="filter-title">Filtrar apps</h2>
-        <button class="close-button" type="button" onclick={closeFilterSheet} aria-label="Close filter">
+        <h2 id="filter-title">{t("dialogs.filterApps")}</h2>
+        <button class="close-button" type="button" onclick={closeFilterSheet} aria-label={t("dialogs.closeFilter")} data-tooltip={t("actions.close")}>
           <svg xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px" fill="currentColor" aria-hidden="true"><path d="m256-200-56-56 224-224-224-224 56-56 224 224 224-224 56 56-224 224 224 224-56 56-224-224-224 224Z"/></svg>
         </button>
       </div>
       <div class="sheet-content">
         <div class="filter-section">
-          <h3>Buscar por</h3>
+          <h3>{t("filters.searchBy")}</h3>
           <label class="filter-field">
-            <span class="filter-label">Nombre de app</span>
-            <input bind:value={filterName} placeholder="Filtrar por nombre de la aplicación" type="text" />
+            <span class="filter-label">{t("filters.appName")}</span>
+            <input bind:value={filterName} placeholder={t("filters.byName")} type="text" />
           </label>
           <label class="filter-field">
-            <span class="filter-label">Autor</span>
-            <input bind:value={filterAuthor} placeholder="Filtrar por autor/organización" type="text" />
+            <span class="filter-label">{t("filters.author")}</span>
+            <input bind:value={filterAuthor} placeholder={t("filters.byAuthor")} type="text" />
           </label>
           <label class="filter-field">
-            <span class="filter-label">ID de la app</span>
-            <input bind:value={filterAppId} placeholder="Filtrar por identificador de paquete" type="text" />
+            <span class="filter-label">{t("filters.appId")}</span>
+            <input bind:value={filterAppId} placeholder={t("filters.byAppId")} type="text" />
           </label>
         </div>
         <div class="filter-section">
-          <h3>Estado</h3>
+          <h3>{t("filters.status")}</h3>
           <label class="filter-toggle">
             <input type="checkbox" bind:value={filterUpdatedOnly} />
-            <span>Aplicaciones actualizadas</span>
+            <span>{t("filters.updatedApps")}</span>
           </label>
           <label class="filter-toggle">
             <input type="checkbox" bind:value={filterNotInstalledOnly} />
-            <span>Apps no instaladas</span>
+            <span>{t("filters.notInstalled")}</span>
           </label>
         </div>
         <div class="filter-section">
-          <h3>Filtrar por fuente</h3>
+          <h3>{t("filters.filterBySource")}</h3>
           <label class="filter-field">
-            <span class="filter-label">Fuente</span>
+            <span class="filter-label">{t("filters.source")}</span>
             <select bind:value={filterSource}>
-              <option value="">Todas las fuentes</option>
+              <option value="">{t("filters.allSources")}</option>
               {#each allSources as src}
                 <option value={src}>{src}</option>
               {/each}
@@ -1924,11 +2799,11 @@
           </label>
         </div>
         <div class="filter-section">
-          <h3>Categoría / Etiqueta</h3>
+          <h3>{t("filters.categoryTag")}</h3>
           <label class="filter-field">
-            <span class="filter-label">Categoría</span>
+            <span class="filter-label">{t("filters.category")}</span>
             <select bind:value={filterCategory}>
-              <option value="">Todas las categorías</option>
+              <option value="">{t("filters.allCategories")}</option>
               {#each allCategories as cat}
                 <option value={cat}>{cat}</option>
               {/each}
@@ -1944,18 +2819,18 @@
         </div>
       </div>
       <div class="sheet-actions">
-        <button class="secondary-button" type="button" onclick={clearFilters}>Cancelar</button>
-        <Button class="primary-button" variant="unelevated" type="button" onclick={applyFilters}>Continuar</Button>
+        <button class="secondary-button" type="button" onclick={clearFilters}>{t("actions.cancel")}</button>
+        <Button class="primary-button" variant="unelevated" type="button" onclick={applyFilters}>{t("dialogs.continue")}</Button>
       </div>
     </section>
   {/if}
 
-  {#if showActionsSheet && selectionMode && selectedAppIds.size > 0}
-    <button class="bottom-sheet-overlay" onclick={() => { showActionsSheet = false; }} aria-label="Close actions sheet"></button>
+{#if showActionsSheet && selectionMode && selectedAppIds.size > 0}
+    <button class="bottom-sheet-overlay" onclick={() => { showActionsSheet = false; }} aria-label={t("dialogs.closeActionsSheet")}></button>
     <section class="bottom-sheet actions-sheet" aria-labelledby="actions-title">
       <div class="sheet-header">
-        <h2 id="actions-title">Acciones ({selectedAppIds.size} seleccionadas)</h2>
-        <button class="close-button" type="button" onclick={() => { showActionsSheet = false; }} aria-label="Close actions">
+        <h2 id="actions-title">{t("dialogs.actionsTitle", { count: selectedAppIds.size })}</h2>
+        <button class="close-button" type="button" onclick={() => { showActionsSheet = false; }} aria-label={t("dialogs.closeActions")} data-tooltip={t("actions.close")}>
           <svg xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px" fill="currentColor" aria-hidden="true"><path d="m256-200-56-56 224-224-224-224 56-56 224 224 224-224 56 56-224 224 224 224-56 56-224-224-224 224Z"/></svg>
         </button>
       </div>
@@ -1963,29 +2838,45 @@
         <div class="action-list">
           <button class="action-item destructive" type="button" onclick={batchDelete}>
             <svg xmlns="http://www.w3.org/2000/svg" height="20px" viewBox="0 -960 960 960" width="20px" fill="currentColor" aria-hidden="true"><path d="M280-120q-33 0-56.5-23.5T200-200v-520h-40v-80h200v-40h240v40h200v80h-40v520q0 33-23.5 56.5T680-120H280Zm400-600H280v520h400v-520ZM360-280h80v-360h-80v360Zm160 0h80v-360h-80v360ZM280-720v520-520Z"/></svg>
-            <span>Eliminar</span>
+            <span>{t("cards.delete")}</span>
           </button>
           <button class="action-item" type="button" onclick={batchCheckRelease}>
             <svg xmlns="http://www.w3.org/2000/svg" height="20px" viewBox="0 -960 960 960" width="20px" fill="currentColor" aria-hidden="true"><path d="M204-318q-22-38-33-78t-11-82q0-134 93-228t227-94h7l-64-64 56-56 160 160-160 160-56-56 64-64h-7q-100 0-170 70.5T240-478q0 26 6 51t18 49l-60 60ZM481-40 321-200l160-160 56 56-64 64h7q100 0 170-70.5T720-482q0-26-6-51t-18-49l60-60q22 38 33 78t11 82q0 134-93 228t-227 94h-7l64 64-56 56Z"/></svg>
-            <span>Comprobar release de nuevo</span>
+            <span>{t("cards.recheckRelease")}</span>
           </button>
           <button class="action-item" type="button" onclick={batchInstallOrUpdate}>
             <svg xmlns="http://www.w3.org/2000/svg" height="20px" viewBox="0 -960 960 960" width="20px" fill="currentColor" aria-hidden="true"><path d="M480-320 280-520l56-58 104 104v-326h80v326l104-104 56 58-200 200ZM240-160q-33 0-56.5-23.5T160-240v-120h80v120h480v-120h80v120q0 33-23.5 56.5T720-160H240Z"/></svg>
-            <span>Instalar o actualizar</span>
+            <span>{t("cards.installOrUpdate")}</span>
           </button>
           <button class="action-item" type="button" onclick={batchPin}>
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="20px" width="20px" fill="currentColor" aria-hidden="true"><path d="M16,12l2,2v2H13v6l-1,1l-1-1V16H6V14l2-2V5H7V3H17V5H16v7ZM8.85,14h6.3L14,12.85V5H10v7.85L8.85,14ZM12,14Z"/></svg>
-            <span>Anclar al principio</span>
+            <span>{t("cards.pinToTop")}</span>
           </button>
           <button class="action-item" type="button" onclick={batchUnpin}>
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="20px" width="20px" fill="currentColor" aria-hidden="true"><path d="M17,3V5H16v8.17l-2-2V5H10V7.18L7.83,5L7,4.17V3H17ZM12,23l-1-1V16H6V14l2-2V10.85L1.4,4.2L2.8,2.8L21.2,21.2l-1.45,1.4L13.15,16H13v6l-1,1ZM8.85,14h2.3l-1.1-1.1L10,12.85L8.85,14ZM12,9.17ZM10.05,12.9Z"/></svg>
-            <span>Desanclar</span>
+            <span>{t("cards.unpin")}</span>
           </button>
-
+          <button class="action-item" type="button" onclick={batchFavorite}>
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="20px" width="20px" fill="currentColor" aria-hidden="true"><path d="M11,11.48ZM11,21L7.83,18.15q-1.8-1.63-3.09-2.9t-2.12-2.4T1.39,10.68Q1,9.63 1,8.48Q1,6.13 2.58,4.56T6.5,3Q7.8,3 8.98,3.55T11,5.1q0.85-1 2.03-1.55T15.5,3q2.03,0 3.4,1.14T20.78,7q0,0-0.34,0T19.71,7T18.99,7T18.65,7Q18.2,6 17.33,5.5T15.5,5q-1.27,0-2.2,0.69T11.58,7.5H10.43Q9.65,6.38 8.66,5.69Q7.68,5 6.5,5Q5.08,5 4.04,5.99Q3,6.97 3,8.48Q3,9.3 3.35,10.15T4.6,12.11q0.9,1.11 2.45,2.6T11,18.3q0.65-0.57 1.53-1.32t1.4-1.32t1.4-1.25q0,0 0.22,0.22q0.22,0.23 0.49,0.49t0.49,0.49t0.23,0.22q-0.55,0.5-1.4,1.24t-1.5,1.31L11,21Zm7-4V14H15V12h3V9h2v3h3v2H20v3H18Z"/></svg>
+            <span>{t("cards.markFavorite")}</span>
+          </button>
+          <button class="action-item" type="button" onclick={batchUnfavorite}>
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="20px" width="20px" fill="currentColor" aria-hidden="true"><path d="M11,11.48ZM11,21L7.83,18.15q-1.8-1.63-3.09-2.9t-2.12-2.4T1.39,10.68Q1,9.63 1,8.48Q1,6.13 2.58,4.56T6.5,3Q7.8,3 8.98,3.55T11,5.1q0.85-1 2.03-1.55T15.5,3q2.1,0 3.83,1.47t1.72,4q0,0.35-0.05,0.74T20.85,10q0,0-0.34,0t-0.73,0t-0.73,0q-0.34,0-0.34,0q0.13-0.45 0.2-0.85T19,8.4q0-1.88-1.25-2.64T15.5,5q-1.27,0-2.2,0.69T11.58,7.5H10.43Q9.65,6.38 8.66,5.69Q7.68,5 6.5,5Q5.08,5 4.04,5.99Q3,6.97 3,8.48Q3,6.97 3,8.48Q3,9.3 3.35,10.15T4.6,12.11q0.9,1.11 2.45,2.6T11,18.3q0.65-0.57 1.53-1.32t1.4-1.32t1.4-1.25q0,0 0.22,0.22q0.22,0.23 0.49,0.49t0.49,0.49t0.23,0.22q-0.55,0.5-1.4,1.24t-1.5,1.31L11,21Zm4-7V12h8v2H15Z"/></svg>
+            <span>{t("cards.removeFavorite")}</span>
+          </button>
         </div>
       </div>
     </section>
   {/if}
+
+  <Dialog bind:open={removeConfirmOpen} onSMUIDialogClosed={() => resolveConfirm(false)} aria-labelledby="remove-confirm-title" aria-describedby="remove-confirm-content">
+    <DialogTitle id="remove-confirm-title">{t("dialogs.removeConfirmTitle", { name: removeConfirmTitle })}</DialogTitle>
+    <DialogContent id="remove-confirm-content">{t("dialogs.removeConfirmMessage", { name: removeConfirmMessage })}</DialogContent>
+    <DialogActions>
+      <Button onclick={() => resolveConfirm(false)} variant="unelevated">{t("actions.cancel")}</Button>
+      <Button onclick={() => resolveConfirm(true)} variant="unelevated" class="destructive-button">{t(removeConfirmActionLabel)}</Button>
+    </DialogActions>
+  </Dialog>
 
 </div>
 
@@ -2036,21 +2927,18 @@
   .sidebar-version { display: block; padding: 17px 11px 0; color: #b0afba; font-size: 9px; font-weight: 650; letter-spacing: 1px; }
   .main-content { min-height: 100vh; margin-left: 244px; }
   .topbar { position: sticky; top: 0; z-index: 1; display: flex; height: 65px; align-items: center; justify-content: space-between; padding: 0 48px; border-bottom: 1px solid #ececf2; background: rgb(255 255 255 / 88%); backdrop-filter: blur(12px); }
-  .breadcrumb { display: flex; align-items: center; gap: 11px; color: #93919e; font-size: 12px; }
-  .breadcrumb strong { color: #494854; font-weight: 600; }
-  .crumb-slash { color: #c9c8d0; }
   .sync-indicator { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 20px; background: #f8f7fb; border: 1px solid #e9e7f1; font-size: 12px; color: #6b6a78; font-weight: 500; white-space: nowrap; }
   .sync-indicator.checking { background: #f0e7ff; border-color: #d8c7ff; color: #6148d5; }
   .sync-dot { width: 8px; height: 8px; flex: 0 0 auto; border-radius: 50%; background: #9E9E9E; box-shadow: 0 0 0 3px color-mix(in srgb, #9E9E9E 25%, transparent); }
   .sync-indicator.checking .sync-dot { background: #2196F3; animation: sync-pulse 2s ease-in-out infinite; box-shadow: 0 0 0 3px color-mix(in srgb, #2196F3 30%, transparent); }
   .sync-label { font-size: 12px; font-weight: 500; }
-  .sync-button { display: grid; width: 32px; height: 32px; place-items: center; border: 0; border-radius: 50%; background: transparent; color: #6b6a78; cursor: pointer; transition: background .16s ease, color .16s ease; }
+  .sync-button { display: grid; width: 40px; height: 40px; place-items: center; border: 0; border-radius: 50%; background: transparent; color: #6b6a78; cursor: pointer; transition: background .16s ease, color .16s ease; }
   .sync-button:hover { background: #f2efff; color: #6148d5; }
   .sync-button:disabled { opacity: .5; cursor: wait; }
-  .sync-button svg { width: 16px; height: 16px; fill: currentColor; stroke: none; }
+  .sync-button svg { width: 21px; height: 21px; fill: currentColor; stroke: none; }
   @keyframes sync-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .4; } }
   .content { width: min(1120px, 100%); margin: 0 auto; padding: 39px 48px 54px; }
-  .page-heading { display: flex; align-items: end; justify-content: space-between; gap: 24px; }
+  .page-heading { display: flex; align-items: center; justify-content: space-between; gap: 24px; }
   .heading-actions { display: flex; align-items: center; gap: 8px; }
   .settings-button { display: grid; width: 40px; height: 40px; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--accent); transition: color .16s ease; }
   .settings-button:hover { color: var(--accent-strong, var(--accent)); }
@@ -2063,6 +2951,131 @@
   :global(.primary-button:active) { transform: translateY(1px); }
   :global(.primary-button svg) { width: 16px; height: 16px; }
   :global(.primary-button:disabled) { opacity: .64; cursor: wait; }
+  :global(.mdc-dialog),
+  :global(.mdc-dialog__scrim) {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  :global(.mdc-dialog) {
+    display: none;
+    z-index: 200;
+  }
+  :global(.mdc-dialog--open),
+  :global(.mdc-dialog--opening),
+  :global(.mdc-dialog--closing) { display: flex; }
+  :global(.mdc-dialog__scrim) {
+    background: rgba(0, 0, 0, 0.32);
+    backdrop-filter: blur(2px);
+    opacity: 0;
+    z-index: -1;
+    transition: opacity 150ms linear;
+  }
+  :global(.mdc-dialog--open .mdc-dialog__scrim) { opacity: 1; }
+  :global(.mdc-dialog__container) {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    opacity: 0;
+    pointer-events: none;
+    z-index: 200;
+    transition: opacity 75ms linear, transform 150ms 0ms cubic-bezier(0, 0, 0.2, 1);
+  }
+  :global(.mdc-dialog--open .mdc-dialog__container) { opacity: 1; pointer-events: auto; }
+  :global(.mdc-dialog__surface) {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    min-width: 280px;
+    max-width: 560px;
+    max-height: calc(100% - 32px);
+    padding: 0;
+    border-radius: 12px;
+    background: var(--surface-raised, #fffaff);
+    overflow-y: auto;
+    pointer-events: auto;
+    outline: 0;
+    transform: scale(0.96);
+    box-shadow: 0 24px 38px 3px rgba(0, 0, 0, 0.14), 0 11px 15px -7px rgba(0, 0, 0, 0.2), 0 9px 46px 8px rgba(0, 0, 0, 0.12);
+    transition: transform 150ms 0ms cubic-bezier(0, 0, 0.2, 1);
+  }
+  :global(.mdc-dialog--open .mdc-dialog__surface) { transform: none; }
+  @media (max-width: 592px) {
+    :global(.mdc-dialog__surface) { max-width: calc(100vw - 32px); }
+  }
+  :global(.mdc-dialog__title) {
+    margin: 0;
+    padding: 24px 24px 0;
+    color: var(--text, #24212a);
+    font-size: 18px;
+    font-weight: 600;
+    letter-spacing: 0.0125em;
+  }
+  :global(.mdc-dialog__content) {
+    padding: 16px 24px 24px;
+    color: var(--muted, #56515d);
+    font-size: 14px;
+    line-height: 1.5;
+    overflow: auto;
+  }
+  :global(.mdc-dialog__actions) {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 12px;
+    padding: 16px 24px 20px;
+    border-top: 1px solid var(--border, #e9e0ec);
+  }
+  :global(.mdc-dialog__button) {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 36px;
+    min-width: 80px;
+    padding: 0 18px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--text, #24212a);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: normal;
+    text-transform: none;
+    cursor: pointer;
+    transition: background 0.16s ease, color 0.16s ease, transform 0.1s ease;
+  }
+  :global(.mdc-dialog__button):hover {
+    background: var(--surface-muted, #eee7f0);
+  }
+  :global(.mdc-dialog__button):active {
+    transform: scale(0.98);
+  }
+  :global(.mdc-dialog__button):focus-visible {
+    outline: 2px solid var(--accent, #705394);
+    outline-offset: 2px;
+  }
+  :global(.mdc-dialog__button.destructive-button),
+  :global(.destructive-button) {
+    color: var(--accent-strong, #b00020);
+    font-weight: 600;
+  }
+  :global(.mdc-dialog__button.destructive-button):hover,
+  :global(.destructive-button):hover {
+    background: color-mix(in srgb, var(--accent-strong, #b00020) 8%, transparent);
+    color: var(--accent-strong, #b00020);
+  }
+  :global(.mdc-dialog__button.destructive-button):focus-visible,
+  :global(.destructive-button):focus-visible {
+    outline: 2px solid var(--accent-strong, #b00020);
+    outline-offset: 2px;
+  }
   .summary-row { display: grid; grid-template-columns: 1fr 1fr 1.25fr; gap: 13px; margin-top: 30px; }
   .summary-card { display: flex; min-height: 81px; align-items: center; gap: 12px; padding: 14px 15px; border: 1px solid #eeedf3; border-radius: 9px; background: #fff; }
   .summary-icon { display: grid; width: 36px; height: 36px; flex: 0 0 auto; place-items: center; border-radius: 9px; }
@@ -2073,8 +3086,28 @@
   .summary-card div { display: grid; gap: 6px; min-width: 0; }
   .summary-label { color: #898894; font-size: 11px; }
   .summary-card strong { overflow: hidden; color: #33323e; font-size: 17px; font-weight: 690; letter-spacing: -.35px; text-overflow: ellipsis; white-space: nowrap; }
-  .platform-summary strong { font-size: 12px; }
   .list-heading { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 18px; margin: 38px 0 13px; flex-wrap: wrap; }
+  .views-menu { position: relative; display: inline-flex; align-items: center; vertical-align: middle; }
+  .views-menu .icon-button { display: inline-flex; align-items: center; justify-content: center; height: 28px; min-width: 28px; width: 28px; padding: 0; margin: 0; }
+  .views-menu .icon-button svg { width: 20px; height: 20px; fill: #1f1f1f; stroke: none; }
+  .views-menu .menu-overlay { position: fixed; inset: 0; background: transparent; border: 0; z-index: 20; }
+  .views-menu-panel { position: absolute; right: 0; top: calc(100% + 8px); z-index: 21; min-width: 260px; padding: 16px; border: none; border-radius: 16px; background: color-mix(in srgb, var(--accent, #705394) 95%, var(--surface, #fff)); box-shadow: 0 12px 32px rgba(0,0,0,.18); display: flex; flex-direction: column; gap: 12px; }
+  .menu-section { display: flex; flex-direction: column; gap: 8px; }
+  .menu-section:not(:last-child) { padding-bottom: 8px; border-bottom: 1px solid rgba(255,255,255,.2); }
+  .menu-section-title { font-size: 11px; font-weight: 700; color: rgba(255,255,255,.8); text-transform: uppercase; letter-spacing: .8px; }
+  .views-menu-panel .segmented { display: flex; gap: 4px; padding: 4px; border-radius: 999px; background: rgba(0,0,0,.16); }
+  .views-menu-panel .segmented button { flex: 1 1 0; padding: 8px 12px; border-radius: 999px; text-align: center; font-size: 13px; font-weight: 500; color: rgba(255,255,255,.85); }
+  .views-menu-panel .segmented button:hover { background: rgba(255,255,255,.12); color: #fff; }
+  .views-menu-panel .segmented button.active { background: #fff; color: var(--accent, #705394); font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.15); }
+  .views-menu-panel .segmented button.active:hover { background: #fff; }
+  .views-menu-panel button { text-align: left; border: 0; background: transparent; padding: 10px 12px; border-radius: 8px; cursor: pointer; font-size: 14px; color: rgba(255,255,255,.85); transition: all .2s ease; }
+  .views-menu-panel button:hover { background: rgba(255,255,255,.12); color: #fff; }
+  .views-menu-panel button.active { background: rgba(255,255,255,.25); color: #fff; font-weight: 500; }
+  .views-menu-panel label { display: flex; align-items: center; gap: 12px; width: 100%; box-sizing: border-box; padding: 8px 12px; font-size: 14px; text-align: left; white-space: nowrap; cursor: pointer; color: rgba(255,255,255,.9); border-radius: 8px; transition: background .2s ease; }
+  .views-menu-panel label:hover { background: rgba(255,255,255,.12); }
+  .views-menu-panel label input { flex: 0 0 auto; margin: 0; width: 16px; height: 16px; cursor: pointer; accent-color: #fff; }
+  .filter-name { flex: 1 1 auto; }
+  .filter-count { flex: 0 0 auto; font-size: 12px; opacity: .7; }
   .list-heading > div { display: flex; align-items: baseline; gap: 10px; }
   h2 { margin: 0; color: #302f3b; font-size: 15px; font-weight: 690; letter-spacing: -.2px; }
   .list-count { color: #a09faa; font-size: 11px; }
@@ -2131,7 +3164,7 @@
   .search-box input { width: 100%; min-width: 0; border: 0; outline: none; background: transparent; color: #454451; font-size: 11px; }
   .search-box input::placeholder { color: #aaa9b4; }
   .app-list { display: grid; gap: 10px; }
-  :global(.app-card) { display: flex; min-height: 116px; flex-direction: column; border: 1px solid #eeedf3; border-radius: 9px; background: #fff; transition: border-color .15s, box-shadow .15s; }
+  :global(.app-card) { display: flex; min-height: 116px; flex-direction: column; border: 1px solid #eeedf3; border-radius: 9px; background: #fff; transition: border-color .15s, box-shadow .15s; cursor: pointer; }
   :global(.app-card.app-card--pinned) { background: color-mix(in srgb, var(--accent, #705394) 12%, var(--surface, #f7f0f8)); border-color: color-mix(in srgb, var(--accent, #705394) 35%, var(--border, #e9e0ec)); }
   :global(.app-card:hover) { border-color: #e0dcf5; box-shadow: 0 4px 15px rgb(38 28 87 / 4%); }
   .app-card-content { display: flex; min-height: inherit; align-items: center; gap: 15px; padding: 17px 16px; }
@@ -2172,6 +3205,7 @@
   :global(.icon-button svg) { width: 16px; height: 16px; }
   :global(.refresh-button svg) { width: 21px; height: 21px; fill: currentColor; stroke: none; }
   .spinning { animation: spin .8s linear infinite; }
+  .icon-button.release-translate-button svg { fill: currentColor; stroke: none; }
   @keyframes spin { to { transform: rotate(360deg); } }
   .button-spinner { width: 12px; height: 12px; border: 2px solid rgb(255 255 255 / 40%); border-top-color: #fff; border-radius: 50%; animation: spin .8s linear infinite; }
   :global(.icon-button.refresh-button) { display: flex; width: 40px; height: 40px; min-width: 0; align-items: center; justify-content: center; gap: 0; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--accent); font-size: 12px; white-space: nowrap; transition: color .16s ease; }
@@ -2180,7 +3214,7 @@
   .empty-state { display: flex; min-height: 358px; flex-direction: column; align-items: center; justify-content: center; padding: 35px; border: 1px dashed #e5e3ed; border-radius: 10px; background: #fff; text-align: center; }
   .empty-state > p { max-width: 410px; margin: 9px 0 19px; color: #8c8a97; font-size: 12px; line-height: 1.65; }
   .empty-filter { padding: 43px 16px; border: 1px solid #eeedf3; border-radius: 8px; background: #fff; color: #8c8a97; text-align: center; font-size: 12px; }
-  .add-section { width: min(760px, 100%); animation: section-enter .2s ease-out both; }
+  .add-section { width: min(760px, 100%); margin: 0 auto; animation: section-enter .2s ease-out both; }
   .add-heading { display: flex; align-items: center; gap: 15px; }
   .add-heading h1 { font-size: 32px; font-weight: 450; letter-spacing: -.6px; }
   .back-button { display: grid; width: 38px; height: 38px; flex: 0 0 auto; place-items: center; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--text, #24212a); cursor: pointer; transition: background .16s ease, transform .16s ease; }
@@ -2193,7 +3227,18 @@
   .identifier-field-row .add-field { min-width: 0; flex: 1; }
   :global(.identify-button) { flex: 0 0 auto; }
   .identifier-field-row.app-file-drag-over { outline: 2px solid var(--accent, #705394); outline-offset: 4px; }
-  .app-file-hint { margin: -8px 6px 0; color: var(--muted, #56515d); font-size: 12px; }
+  .app-file-hint { margin: -8px 30px 0; color: var(--muted, #56515d); font-size: 12px; }
+  .pattern-preview-panel { display: flex; flex-direction: column; gap: 16px; padding: 22px 38px; border-radius: 32px; background: var(--surface-muted, #eee7f0); }
+  .pattern-preview-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  .pattern-preview-copy { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+  .pattern-preview-subtitle { color: var(--text, #24212a); font-size: 18px; }
+  :global(.primary-button.pattern-preview-button) { flex: 0 0 auto; min-height: 40px; padding: 0 24px; border-radius: 20px; font-size: 14px; font-weight: 500; letter-spacing: 0.1px; white-space: nowrap; }
+  .pattern-preview-message { margin: 0; padding: 12px 16px; border-radius: 12px; background: var(--surface-muted, #eee7f0); color: var(--muted, #56515d); font-size: 12px; line-height: 16px; letter-spacing: 0.4px; }
+  .pattern-preview-message-error { color: #b3261e; background: color-mix(in srgb, #b3261e 8%, var(--surface-raised, #fffaff)); }
+  .pattern-preview-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; border: 1px solid var(--border, #e9e0ec); border-radius: 16px; background: var(--surface-raised, #fffaff); overflow: hidden; }
+  .pattern-preview-item { display: flex; min-width: 0; align-items: center; min-height: 48px; padding: 12px 16px; }
+  .pattern-preview-item + .pattern-preview-item { border-top: 1px solid var(--border, #e9e0ec); }
+  .pattern-preview-name { min-width: 0; overflow-wrap: anywhere; color: var(--text, #24212a); font-family: "Roboto Mono", monospace; font-size: 13px; line-height: 20px; letter-spacing: 0.25px; }
   .add-field { display: flex; min-height: 76px; align-items: center; gap: 14px; padding: 0 22px 0 26px; border: 1px solid transparent; border-radius: 26px; background: var(--surface-muted, #eee7f0); color: var(--muted, #56515d); transition: border-color .18s ease, background .18s ease, box-shadow .18s ease; }
   .add-field:focus-within { border-color: color-mix(in srgb, var(--accent, #705394) 34%, transparent); background: var(--surface-raised, #fffaff); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent, #705394) 9%, transparent); }
   .add-field input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text, #24212a); font-size: 17px; }
@@ -2203,13 +3248,12 @@
   .field-symbol svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .field-symbol-filled svg { fill: currentColor; stroke: none; }
   .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; clip-path: inset(50%); }
-  .add-hint { margin: 2px 6px; color: var(--muted, #56515d); font-size: 12px; line-height: 1.55; }
   .add-actions { display: flex; justify-content: flex-end; align-items: center; gap: 12px; margin-top: 7px; }
   .back-link { padding: 10px 14px; border: 0; border-radius: 20px; background: transparent; color: var(--muted, #56515d); cursor: pointer; transition: background .16s ease; }
   .back-link:hover { background: var(--surface-muted, #eee7f0); }
   .app-detail { width: 100%; animation: section-enter .2s ease-out both; }
   .detail-identity { display: flex; min-height: 118px; align-items: center; gap: 17px; padding: 20px 23px; border-radius: 23px; background: var(--surface, #f7f0f8); }
-  .detail-avatar { position: relative; display: grid; width: 68px; height: 68px; flex: 0 0 auto; place-items: center; border-radius: 21px; background: var(--surface-raised, #fffaff); color: var(--accent, #705394); font-size: 27px; }
+  .detail-avatar { position: relative; display: grid; width: 68px; height: 68px; flex: 0 0 auto; place-items: center; border-radius: 21px; color: var(--accent, #705394); font-size: 27px; }
   .detail-name { min-width: 0; }
   .detail-name h1 { overflow: hidden; margin: 0 0 5px; color: var(--text, #24212a); font-size: 24px; font-weight: 450; letter-spacing: -.35px; text-overflow: ellipsis; white-space: nowrap; }
   .detail-name span { color: var(--muted, #56515d); font-size: 14px; }
@@ -2261,11 +3305,15 @@
   .source-card { padding: 19px 24px; }
   .detail-repository { display: block; overflow-wrap: anywhere; color: var(--text, #24212a); font-size: 15px; font-style: italic; text-decoration: underline; text-underline-offset: 3px; }
   .detail-extension { margin-top: 9px; color: var(--muted, #56515d); font-size: 14px; }
-  .detail-extension strong { display: block; margin-top: 4px; color: var(--text, #24212a); font-weight: 450; overflow-wrap: anywhere; }
   :global(.detail-download) { display: flex; width: calc(100% + 48px); min-height: 58px; margin: 19px -24px -19px; align-items: center; justify-content: center; gap: 10px; border: 0; border-top: 1px solid color-mix(in srgb, var(--border, #e9e0ec) 60%, transparent); border-radius: 0; background: color-mix(in srgb, var(--surface) 72%, var(--surface-raised)); color: var(--accent-strong, #60427f); font-size: 15px; transition: background .16s ease; }
   :global(.detail-download:hover) { background: var(--surface-muted, #eee7f0); }
   :global(.detail-download svg) { width: 19px; height: 19px; fill: currentColor; stroke: none; }
   :global(.detail-download:disabled) { opacity: .65; cursor: wait; }
+  .download-controls { display: flex; gap: 10px; margin: 16px -24px -19px; padding: 0 24px; }
+  .download-controls :global(.detail-download) { flex: 1; width: auto; margin: 0; border-radius: 0; border: 0; border-top: 0; background: transparent; color: var(--muted, #56515d); font-size: 13px; padding: 8px 12px; }
+  .download-controls :global(.detail-download):hover { background: var(--surface-muted, #eee7f0); color: var(--accent, #705394); }
+  .download-controls :global(.detail-download svg) { width: 16px; height: 16px; }
+  .download-controls :global(.detail-download:disabled) { opacity: .5; cursor: not-allowed; }
   .detail-actions { display: flex; gap: 10px; margin-top: 18px; padding: 20px 22px; border-radius: 22px; background: var(--surface, #f7f0f8); }
   .detail-install-button { min-width: 104px; margin-left: auto; padding: 0 22px; border: 0; border-radius: 22px; background: #e9dcff; color: #4e3973; font-size: 15px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
   .detail-install-button:hover:not(:disabled) { background: #ddcaff; }
@@ -2313,7 +3361,6 @@
     .summary-icon { width: 31px; height: 31px; }
     .summary-label { font-size: 9px; }
     .summary-card strong { font-size: 15px; }
-    .platform-summary strong { font-size: 11px; }
     .list-heading { align-items: flex-start; flex-direction: column; margin-top: 29px; }
     .search-box { width: 100%; }
     .app-card-content { align-items: flex-start; gap: 10px; padding: 13px 11px; }
@@ -2354,12 +3401,10 @@
     .nav-item { color: var(--muted); }
     .nav-item.active { color: var(--accent); background: var(--surface-muted); }
     .system-card { border-color: var(--border); background: var(--surface); }
-    .system-card strong, .breadcrumb strong, h1, h2, .summary-card strong,
+    .system-card strong, h1, h2, .summary-card strong,
     .app-name { color: var(--text); }
     .main-content { background: var(--page); }
     .topbar { border-color: var(--border); background: color-mix(in srgb, var(--page) 88%, transparent); }
-    .breadcrumb { color: var(--muted); }
-    .crumb-slash { color: var(--subtle); }
     .content { width: min(1240px, 100%); padding: 45px 52px 60px; }
     h1 { font-size: 36px; font-weight: 500; letter-spacing: -.8px; }
     .summary-card, .empty-filter, .empty-state {
@@ -2603,9 +3648,11 @@
     .add-form { gap: 12px; }
     .add-field { min-height: 76px; padding: 0 17px 0 22px; border-radius: 28px; }
     .add-field input { font-size: 16px; }
+    .pattern-preview-panel { padding: 15px 16px; border-radius: 20px; }
+    .pattern-preview-head { align-items: stretch; flex-direction: column; gap: 12px; }
+    :global(.primary-button.pattern-preview-button) { width: 100%; }
     .identifier-field-row { flex-wrap: wrap; }
     .identifier-field-row .add-field { flex-basis: 100%; }
-    .add-hint { margin: 3px 5px; font-size: 12px; }
     .add-actions { margin-top: 8px; }
     .detail-identity { min-height: 112px; gap: 12px; padding: 17px 14px; }
     .detail-identity .back-button { width: 30px; height: 36px; }
@@ -2623,7 +3670,6 @@
     .detail-install-button { min-width: 82px; padding: 0 12px; font-size: 13px; }
   }
 
-  /* New styles for filter, sort, and multi-select */
   .search-and-controls {
     display: flex;
     align-items: center;
@@ -2635,8 +3681,8 @@
     display: flex;
     flex: 0 0 auto;
     align-items: center;
-    gap: 2px;
-    transform: translateY(-2px);
+    gap: 4px;
+    transform: none;
   }
   .search-box :global(.icon-button),
   .search-box :global(.actions-button) {
@@ -2654,6 +3700,28 @@
     padding: 0 10px;
     font-size: 11px;
   }
+  .control-buttons :global(.mdc-button.icon-button),
+  .views-menu .icon-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    min-width: 28px;
+    height: 28px;
+    margin: 0;
+    padding: 0;
+  }
+  .control-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 16px;
+    height: 28px;
+    margin: 0;
+    color: var(--muted, #6b6a78);
+    font-size: 12px;
+    line-height: 1;
+  }
   .control-buttons :global(.icon-button svg) {
     width: 20px;
     height: 20px;
@@ -2663,22 +3731,6 @@
   :global(.app-card--selected) {
     border-color: var(--accent, #705394);
     background: color-mix(in srgb, var(--accent, #705394) 5%, transparent);
-  }
-  .selection-checkbox {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    margin-right: 8px;
-  }
-  .selection-checkbox input[type="checkbox"] {
-    width: 20px;
-    height: 20px;
-    accent-color: var(--accent, #705394);
-    cursor: pointer;
-  }
-  .pinned-badge {
-    font-size: 12px;
-    margin-right: 4px;
   }
   .category-badges {
     display: flex;
@@ -2698,8 +3750,7 @@
     line-height: 1.2;
     white-space: nowrap;
   }
-  
-  /* Bottom sheets */
+
   .bottom-sheet-overlay {
     position: fixed;
     inset: 0;
@@ -2912,7 +3963,7 @@
   .action-item.destructive svg {
     color: #b84b48;
   }
-  
+
   @keyframes fade-in {
     from { opacity: 0; }
     to { opacity: 1; }

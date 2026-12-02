@@ -7,11 +7,52 @@
   import { createBackup, parseBackup, parseGistId, restoreSources, type Backup } from "#lib/backup";
   import { registerCommand } from "#lib/commands";
   import { cacheGists, clearCachedGists, readCachedGists, chooseMainBackup, type Gist, type GistRevision } from "#lib/gists";
-  import { getSettings, loadSettings, updateSettings, type Settings } from "#lib/settings.svelte";
+  import { getSetting, getSettings, loadSettings, setSetting, updateSettings, type Settings } from "#lib/settings.svelte";
+  import { normalizeUpdateCheckInterval, updateCheckIntervals, type UpdateCheckInterval } from "#lib/updateSchedule";
   import { showSnackbar } from "#lib/snackbar.svelte";
+  import { clearReleaseNotesTranslationCache, preloadTranslationModel } from "#lib/releaseNotes";
+import { locale, locales, t } from "#lib/i18n";
 
   let backgroundEnabled = $state(false);
   let startOnLogin = $state(false);
+  let updateCheckInterval = $state<UpdateCheckInterval>("disabled");
+  let releaseNotesTranslationEnabled = $state(false);
+  let releaseNotesTranslationLanguage = $state("en");
+  let translationCacheStatus = $state("");
+
+  function clearTranslationCache(): void {
+    const removed = clearReleaseNotesTranslationCache();
+    translationCacheStatus = removed === 1 ? t("settingsPage.translationCacheCleared") : t("settingsPage.translationCacheClearedPlural", { count: removed });
+  }
+  let releaseNotesTranslationConfirmOpen = $state(false);
+  let releaseNotesTranslationPending = $state(false);
+  let releaseNotesTranslationDownloadProgress = $state<string | null>(null);
+  let releaseNotesTranslationDownloadPct = $state(0);
+  let releaseNotesTranslationDialog = $state<HTMLDialogElement>();
+
+  $effect(() => {
+    if (!releaseNotesTranslationDialog) return;
+    if (releaseNotesTranslationConfirmOpen && !releaseNotesTranslationDialog.open) {
+      releaseNotesTranslationDialog.showModal();
+    } else if (!releaseNotesTranslationConfirmOpen && releaseNotesTranslationDialog.open) {
+      releaseNotesTranslationDialog.close();
+    }
+  });
+  const updateCheckLabels: Record<UpdateCheckInterval, string> = {
+    disabled: t("settingsPage.updateChecksDisabled"),
+    hourly: t("settingsPage.updateChecksHourly"),
+    daily: t("settingsPage.updateChecksDaily"),
+    weekly: t("settingsPage.updateChecksWeekly"),
+    monthly: t("settingsPage.updateChecksMonthly"),
+  };
+  const updateCheckDescriptions: Record<UpdateCheckInterval, string> = {
+    disabled: t("settingsPage.updateChecksDisabledDesc"),
+    hourly: t("settingsPage.updateChecksHourlyDesc"),
+    daily: t("settingsPage.updateChecksDailyDesc"),
+    weekly: t("settingsPage.updateChecksWeeklyDesc"),
+    monthly: t("settingsPage.updateChecksMonthlyDesc"),
+  };
+  const updateCheckIndex = $derived(updateCheckIntervals.indexOf(updateCheckInterval));
   let ready = $state(false);
   let busy = $state(false);
   let githubBusy = $state(false);
@@ -53,32 +94,32 @@
     const disposers = [
       registerCommand({
         id: "settings.home",
-        title: "Back to apps",
-        category: "Settings",
+        title: t("settingsPage.backToApps"),
+        category: t("settingsPage.settingsCategory"),
         keywords: ["library", "home"],
         when: () => !busy,
         run: () => goto("/"),
       }),
       registerCommand({
         id: "settings.export",
-        title: "Export settings",
-        category: "Settings",
+        title: t("settingsPage.exportSettings"),
+        category: t("settingsPage.settingsCategory"),
         keywords: ["backup", "json"],
         when: () => !busy,
         run: () => run(exportJson),
       }),
       registerCommand({
         id: "settings.import",
-        title: "Import settings",
-        category: "Settings",
+        title: t("settingsPage.importSettings"),
+        category: t("settingsPage.settingsCategory"),
         keywords: ["backup", "json"],
         when: () => !busy,
         run: () => run(importJson),
       }),
       registerCommand({
         id: "settings.loadBackups",
-        title: "Load GitHub backups",
-        category: "GitHub",
+        title: t("settingsPage.loadGithubBackups"),
+        category: t("settingsPage.githubCategory"),
         keywords: ["gists", "backup"],
         when: () => !busy,
         run: () => runGithub(loadGists),
@@ -108,7 +149,7 @@
         void invoke<boolean>("github_api_token_validate")
           .then((valid) => {
             if (!disposed && !valid) {
-              showSnackbar("GitHub rejected your saved API token. Update checks fall back to anonymous requests; remove it and save a new one to keep checks reliable.", 10000, "error");
+              showSnackbar(t("settingsPage.tokenValidationFailed"), 10000, "error");
             }
           })
           .catch(() => { /* Token validation is informational only. */ });
@@ -131,12 +172,17 @@
     finally { busy = false; }
   }
 
+  async function setUpdateCheckInterval(interval: UpdateCheckInterval): Promise<void> {
+    updateCheckInterval = interval;
+    await setSetting("plugins.updateChecks.interval", interval);
+  }
+
   async function runGithub(action: () => Promise<void>): Promise<void> {
     if (busy) return;
     const attempt = ++githubAttempt;
     busy = true;
     githubBusy = true;
-    connectionStatus = "Connecting to GitHub…";
+    connectionStatus = t("settingsPage.connectingToGithub");
     try {
       await action();
     } catch (cause) {
@@ -158,9 +204,9 @@
     githubAttempt++;
     try {
       await invoke("github_cancel_request");
-      showSnackbar(connectionStatus.startsWith("Uploading")
-        ? "Cancelled. An upload already received by GitHub may still have been saved."
-        : "Cancelled.");
+      showSnackbar(connectionStatus === t("settingsPage.uploadingBackup")
+        ? t("settingsPage.cancelledUpload")
+        : t("settingsPage.cancelled"));
     } catch (cause) {
       showSnackbar(messageOf(cause), 6000, "error");
     } finally {
@@ -182,7 +228,7 @@
 
   async function exportJson(): Promise<void> {
     const saved = await invoke<boolean>("export_settings_file", { content: await backupContent() });
-    if (saved) showSnackbar("JSON backup saved.");
+    if (saved) showSnackbar(t("settingsPage.jsonBackupSaved"));
   }
 
   function previewImport(content: string, preferences = true): void {
@@ -229,18 +275,18 @@
           try { await restore(); } catch (rollback) { rollbackErrors.push(messageOf(rollback)); }
         }
       }
-      throw new Error(`Import failed: ${messageOf(cause)}${rollbackErrors.length ? ` Some settings could not be restored: ${rollbackErrors.join("; ")}` : " Your previous settings were restored."}`);
+      throw new Error(t("settingsPage.importFailed", { cause: messageOf(cause), rollbackErrors: rollbackErrors.length ? ` Some settings could not be restored: ${rollbackErrors.join("; ")}` : " Your previous settings were restored." }));
     }
     if (applyPreferences) {
       backgroundEnabled = backup.settings.backgroundEnabled;
       startOnLogin = backup.settings.startOnLogin;
     }
     pendingBackup = null;
-    showSnackbar(`Import complete. ${nextSources.length} apps in your catalog. Return to Apps to check their releases on this computer.`);
+    showSnackbar(t("settingsPage.importComplete", { count: nextSources.length }));
   }
 
   async function loadGists(): Promise<void> {
-    connectionStatus = "Connecting to GitHub and loading backups…";
+    connectionStatus = t("settingsPage.connectingAndLoading");
     const attempt = githubAttempt;
     const loaded = await invoke<Gist[]>("github_list_backups");
     if (attempt !== githubAttempt) return;
@@ -268,7 +314,7 @@
 
   async function prepareUpdate(): Promise<void> {
     const attempt = githubAttempt;
-    connectionStatus = "Checking the latest backup on GitHub…";
+    connectionStatus = t("settingsPage.checkingLatestBackup");
     const info = await invoke<{ gist: Gist; revision: string }>("github_backup_info", { id: selectedGist });
     if (attempt !== githubAttempt) return;
     gists = gists.map((gist) => gist.id === info.gist.id ? info.gist : gist);
@@ -279,7 +325,7 @@
 
   async function prepareRestore(): Promise<void> {
     const attempt = githubAttempt;
-    connectionStatus = "Loading backup revision history from GitHub…";
+    connectionStatus = t("settingsPage.loadingRevisionHistory");
     const history = await invoke<GistRevision[]>("github_backup_history", { id: selectedGist });
     if (attempt !== githubAttempt) return;
     revisions = history;
@@ -290,14 +336,14 @@
   async function connectToken(): Promise<void> {
     const attempt = githubAttempt;
     const token = accessToken.trim();
-    connectionStatus = "Validating your token and saving sign-in. If macOS asks for Keychain access, allow it to continue.";
+    connectionStatus = t("settingsPage.validatingToken");
     const account = await invoke<{ login: string }>("github_connect_token", { accessToken: token });
     if (attempt !== githubAttempt) return;
     accessToken = "";
     login = account.login;
-    connectionStatus = `Connected as ${login}. Loading backups…`;
+    connectionStatus = t("settingsPage.connectedAsSnackbar", { login });
     await loadGists();
-    showSnackbar(`Connected as ${login}.`);
+    showSnackbar(t("settingsPage.connectedAsSnackbar", { login }));
   }
 
   async function disconnect(): Promise<void> {
@@ -312,7 +358,7 @@
     showRestore = false;
     revisions = [];
     expectedRevision = "";
-    showSnackbar("Disconnected from GitHub on this device.");
+    showSnackbar(t("settingsPage.disconnectedGithub"));
   }
 
   async function runApiToken(action: () => Promise<void>): Promise<void> {
@@ -335,7 +381,7 @@
       await invoke("github_api_token_save", { accessToken: token });
       apiToken = "";
       apiTokenSaved = true;
-      showSnackbar("Token saved. Release and update checks will now use it.");
+      showSnackbar(t("settingsPage.tokenSaved"));
     });
   }
 
@@ -343,7 +389,7 @@
     await runApiToken(async () => {
       await invoke("github_api_token_clear");
       apiTokenSaved = false;
-      showSnackbar("GitHub API token removed. Checks fall back to anonymous requests.");
+      showSnackbar(t("settingsPage.tokenRemoved"));
     });
   }
 
@@ -353,7 +399,7 @@
 
   async function uploadGist(id: string | null): Promise<void> {
     const attempt = githubAttempt;
-    connectionStatus = "Uploading your backup to GitHub…";
+    connectionStatus = t("settingsPage.uploadingBackup");
     const content = await backupContent();
     if (attempt !== githubAttempt) return;
     const gist = await invoke<Gist>("github_write_backup", { id, content, isPublic: gistVisibility === "public", expectedRevision: id ? expectedRevision : null });
@@ -361,19 +407,19 @@
     confirmUpload = false;
     selectMainBackup(gist.id);
     await loadGists();
-    showSnackbar(`Backup saved to a ${gist.public ? "public" : "secret"} GitHub gist: https://gist.github.com/${gist.id}`);
+    showSnackbar(t("settingsPage.backupSavedToGist", { visibility: gist.public ? "public" : "secret", url: `https://gist.github.com/${gist.id}` }));
   }
 
   async function downloadGist(): Promise<void> {
     const attempt = githubAttempt;
-    connectionStatus = "Downloading your backup from GitHub…";
+    connectionStatus = t("settingsPage.downloadingBackup");
     const content = await invoke<string>("github_read_backup", { id: parseGistId(selectedGist), revision: selectedRevision || null });
     if (attempt === githubAttempt) previewImport(content);
   }
 
   async function importSharedGist(): Promise<void> {
     const attempt = githubAttempt;
-    connectionStatus = "Downloading the shared gist from GitHub…";
+    connectionStatus = t("settingsPage.downloadingSharedGist");
     const content = await invoke<string>("github_read_backup", { id: parseGistId(sharedGist) });
     if (attempt === githubAttempt) previewImport(content, false);
   }
@@ -381,6 +427,9 @@
   onMount(async () => {
     await loadSettings();
     backgroundEnabled = getSettings().backgroundEnabled;
+    updateCheckInterval = normalizeUpdateCheckInterval(getSetting("plugins.updateChecks.interval"));
+    releaseNotesTranslationEnabled = getSetting("plugins.releaseNotes.enabled") === true;
+    releaseNotesTranslationLanguage = (getSetting("plugins.releaseNotes.language") as string) || "en";
     try {
       startOnLogin = await isEnabled();
     } catch (cause) {
@@ -409,41 +458,106 @@
       showSnackbar(messageOf(cause), 6000, "error");
     }
   }
+
+  async function requestReleaseNotesTranslationEnabled(enabled: boolean): Promise<void> {
+    if (!enabled) {
+      void setReleaseNotesTranslationEnabled(false);
+      return;
+    }
+    releaseNotesTranslationConfirmOpen = true;
+  }
+
+  async function setReleaseNotesTranslationEnabled(enabled: boolean): Promise<void> {
+    try {
+      await setSetting("plugins.releaseNotes.enabled", enabled);
+      releaseNotesTranslationEnabled = enabled;
+    } catch (cause) {
+      showSnackbar(messageOf(cause), 6000, "error");
+    }
+  }
+
+  async function confirmReleaseNotesTranslation(): Promise<void> {
+    releaseNotesTranslationPending = true;
+    releaseNotesTranslationDownloadProgress = t("settingsPage.downloadingTranslationModel");
+    releaseNotesTranslationDownloadPct = 0;
+    try {
+      await preloadTranslationModel("en", releaseNotesTranslationLanguage, (status) => {
+        releaseNotesTranslationDownloadProgress = status;
+        const match = status.match(/(\d+)%/);
+        if (match) releaseNotesTranslationDownloadPct = Number(match[1]);
+      });
+      await setReleaseNotesTranslationEnabled(true);
+      releaseNotesTranslationConfirmOpen = false;
+      releaseNotesTranslationDownloadProgress = null;
+      releaseNotesTranslationDownloadPct = 0;
+      showSnackbar(t("settingsPage.localTranslationEnabled"), 4000, "info");
+    } catch (cause) {
+      releaseNotesTranslationDownloadProgress = `${t("settingsPage.modelDownloadFailed", { error: cause instanceof Error ? cause.message : String(cause) })}`;
+      showSnackbar(t("settingsPage.modelDownloadFailed", { error: cause instanceof Error ? cause.message : String(cause) }), 6000, "error");
+    } finally {
+      releaseNotesTranslationPending = false;
+    }
+  }
+
+  function cancelReleaseNotesTranslation(): void {
+    releaseNotesTranslationConfirmOpen = false;
+  }
+
+  async function setReleaseNotesTranslationLanguage(language: string): Promise<void> {
+    try {
+      await setSetting("plugins.releaseNotes.language", language);
+      releaseNotesTranslationLanguage = language;
+    } catch (cause) {
+      showSnackbar(messageOf(cause), 6000, "error");
+    }
+  }
 </script>
 
 <svelte:head>
-  <title>Updainium — Settings</title>
-  <meta name="description" content="Configure how Updainium starts and runs." />
+  <title>{t("settingsPage.title")} \u2014 {t("app.name")}</title>
+  <meta name="description" content={t("settingsPage.subtitle")} />
 </svelte:head>
 
 {#snippet backupVisibility()}
-  <label class="field">Backup visibility
+  <label class="field">{t("settingsPage.backupVisibility")}
     <select bind:value={gistVisibility} disabled={busy}>
-      <option value="secret">Secret — unlisted, readable by anyone with the link</option>
-      <option value="public">Public — visible to everyone and discoverable on GitHub</option>
+      <option value="secret">{t("settingsPage.secretOption")}</option>
+      <option value="public">{t("settingsPage.publicOption")}</option>
     </select>
   </label>
-  {#if gistVisibility === "public"}<p class="warning">A public backup shares your tracked apps and startup preferences with everyone.</p>{/if}
+  {#if gistVisibility === "public"}<p class="warning">{t("settingsPage.publicWarning")}</p>{/if}
 {/snippet}
 
 <main class="settings-page">
   <section class="content">
       <div class="page-heading">
-      <a class="back-button" href="/" aria-label="Back to apps" title="Back to apps">
+      <a class="back-button" href="/" aria-label={t("settingsPage.backToApps")} data-tooltip={t("settingsPage.backToApps")}>
         <svg xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px" fill="currentColor" aria-hidden="true"><path d="M640-80 240-480l400-400 71 71-329 329 329 329-71 71Z"/></svg>
       </a>
       <div>
-        <h1>Settings</h1>
-        <p>App behavior, backups, and migration</p>
+        <h1>{t("settingsPage.title")}</h1>
+        <p>{t("settingsPage.subtitle")}</p>
         </div>
       </div>
 
+      <section class="settings-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="language-heading" style="margin-bottom: 24px;">
+        <h2 id="language-heading">{t("settingsPage.language")}</h2>
+        <div class="group-body">
+          <label class="field">{t("settingsPage.interfaceLanguage")}
+            <select bind:value={$locale}>
+              {#each locales as item (item.value)}
+                <option value={item.value}>{item.label}</option>
+              {/each}
+            </select>
+          </label>
+        </div>
+      </section>
       <section class="settings-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="startup-heading">
-        <h2 id="startup-heading">App behavior</h2>
+        <h2 id="startup-heading">{t("settingsPage.appBehavior")}</h2>
         <label class="setting-row">
           <span class="setting-copy">
-            <strong>Keep running in the background</strong>
-            <span>Keep Updainium available in the system tray when its window is closed.</span>
+            <strong>{t("settingsPage.background")}</strong>
+            <span>{t("settingsPage.backgroundDesc")}</span>
           </span>
           <span class="material-switch">
             <input
@@ -457,8 +571,8 @@
         </label>
         <label class="setting-row">
           <span class="setting-copy">
-            <strong>Start when the system starts</strong>
-            <span>Launch Updainium automatically when you sign in.</span>
+            <strong>{t("settingsPage.startOnLogin")}</strong>
+            <span>{t("settingsPage.startOnLoginDesc")}</span>
           </span>
           <span class="material-switch">
             <input
@@ -471,168 +585,321 @@
           </span>
         </label>
       </section>
-      <section class="settings-group backup-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="backup-heading">
-        <h2 id="backup-heading">Import and export</h2>
-        <div class="group-body">
-          <p>Move your tracked apps and startup preferences between computers using a JSON backup. Downloaded files, release caches, and GitHub credentials are excluded.</p>
-          <div class="actions">
-            <button disabled={!ready || busy} onclick={() => run(exportJson)}>Export JSON</button>
-            <button disabled={!ready || busy} onclick={() => run(importJson)}>Import JSON</button>
+      <section class="settings-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="update-checks-heading" style="margin-top: 24px;">
+        <h2 id="update-checks-heading">{t("settingsPage.updateChecks")}</h2>
+        <div class="setting-row interval-row">
+          <span class="setting-copy">
+            <strong>{t("settingsPage.frequency")}: {updateCheckLabels[updateCheckInterval]}</strong>
+            <span>{updateCheckDescriptions[updateCheckInterval]}</span>
+          </span>
+          <div class="interval-slider" style="--fill: calc(16px + (100% - 32px) * {updateCheckIndex / (updateCheckIntervals.length - 1)});">
+            <div class="interval-control">
+              <div class="interval-track" aria-hidden="true">
+                {#each updateCheckIntervals as interval, index (interval)}
+                  <span class="interval-stop" class:reached={index <= updateCheckIndex} style="left: calc(16px + (100% - 32px) * {index / (updateCheckIntervals.length - 1)});"></span>
+                {/each}
+              </div>
+              <input
+                class="interval-input"
+                type="range"
+                min="0"
+                max={updateCheckIntervals.length - 1}
+                step="1"
+                value={updateCheckIndex}
+                disabled={!ready || busy}
+                aria-label={t("settingsPage.updateChecksFrequency")}
+                aria-valuetext={updateCheckLabels[updateCheckInterval]}
+                oninput={(event) => (updateCheckInterval = updateCheckIntervals[Number(event.currentTarget.value)])}
+                onchange={(event) => run(() => setUpdateCheckInterval(updateCheckIntervals[Number(event.currentTarget.value)]))}
+              />
+            </div>
+            <div class="interval-stops" aria-hidden="true">
+              {#each updateCheckIntervals as interval, index (interval)}
+                <span
+                  class:active={interval === updateCheckInterval}
+
+
+                  style="left: calc(16px + (100% - 32px) * {index / (updateCheckIntervals.length - 1)});"
+                >{updateCheckLabels[interval]}</span>
+              {/each}
+            </div>
           </div>
-          <label class="field">Import from a shared gist
-            <input bind:value={sharedGist} disabled={busy} placeholder="https://gist.github.com/username/gist-id or a gist ID" />
+        </div>
+      </section>
+      <section class="settings-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="release-notes-translation-heading" style="margin-top: 24px;">
+        <h2 id="release-notes-translation-heading">{t("settingsPage.releaseNotesTranslation")}</h2>
+        <div class="group-body">
+          <label class="setting-row">
+            <span class="setting-copy">
+              <strong>{t("settingsPage.translateReleaseNotes")}</strong>
+              <span>{t("settingsPage.translateReleaseNotesDesc")}</span>
+            </span>
+            <span class="material-switch">
+              <input
+                type="checkbox"
+                checked={releaseNotesTranslationEnabled}
+                disabled={!ready || busy}
+                onchange={(event) => {
+                  const checked = event.currentTarget.checked;
+                  event.currentTarget.checked = releaseNotesTranslationEnabled;
+                  if (checked) run(() => requestReleaseNotesTranslationEnabled(true));
+                  else run(() => requestReleaseNotesTranslationEnabled(false));
+                }}
+              />
+              <span class="switch-track"></span>
+            </span>
           </label>
-          <p>Import apps someone shared with you. Sign-in is not required for public or secret gists.</p>
-          <div class="actions"><button class="secondary" disabled={!ready || busy || !sharedGist.trim()} onclick={() => runGithub(importSharedGist)}>Preview gist import</button></div>
+          <label class="field">{t("settingsPage.preferredLanguage")}
+            <select
+              bind:value={releaseNotesTranslationLanguage}
+              disabled={!ready || busy || !releaseNotesTranslationEnabled}
+              onchange={() => run(() => setReleaseNotesTranslationLanguage(releaseNotesTranslationLanguage))}
+            >
+              <option value="sq">Shqip (Albanian)</option>
+              <option value="ar">العربية (Arabic)</option>
+              <option value="az">Azərbaycan (Azerbaijani)</option>
+              <option value="bn">বাংলা (Bengali)</option>
+              <option value="eu">Euskara (Basque)</option>
+              <option value="bs">Bosanski (Bosnian)</option>
+              <option value="bg">Български (Bulgarian)</option>
+              <option value="ca">Català (Catalan)</option>
+              <option value="zh-CN">简体中文 (Chinese Simplified)</option>
+              <option value="zh-TW">繁體中文 (Chinese Traditional)</option>
+              <option value="hr">Hrvatski (Croatian)</option>
+              <option value="cs">Čeština (Czech)</option>
+              <option value="da">Dansk (Danish)</option>
+              <option value="nl">Nederlands (Dutch)</option>
+              <option value="en">English</option>
+              <option value="et">Eesti (Estonian)</option>
+              <option value="fi">Suomi (Finnish)</option>
+              <option value="fr">Français (French)</option>
+              <option value="gl">Galego (Galician)</option>
+              <option value="de">Deutsch (German)</option>
+              <option value="el">Ελληνικά (Greek)</option>
+              <option value="gu">ગુજરાતી (Gujarati)</option>
+              <option value="he">עברית (Hebrew)</option>
+              <option value="hi">हिन्दी (Hindi)</option>
+              <option value="hu">Magyar (Hungarian)</option>
+              <option value="is">Íslenska (Icelandic)</option>
+              <option value="id">Bahasa Indonesia (Indonesian)</option>
+              <option value="it">Italiano (Italian)</option>
+              <option value="ja">日本語 (Japanese)</option>
+              <option value="kn">ಕನ್ನಡ (Kannada)</option>
+              <option value="ko">한국어 (Korean)</option>
+              <option value="lv">Latviešu (Latvian)</option>
+              <option value="lt">Lietuvių (Lithuanian)</option>
+              <option value="ms">Bahasa Melayu (Malay)</option>
+              <option value="ml">മലയാളം (Malayalam)</option>
+              <option value="nb">Norsk bokmål (Norwegian Bokmål)</option>
+              <option value="fa">فارسی (Persian)</option>
+              <option value="pl">Polski (Polish)</option>
+              <option value="pt">Português (Portuguese)</option>
+              <option value="ro">Română (Romanian)</option>
+              <option value="ru">Русский (Russian)</option>
+              <option value="sr">Српски (Serbian)</option>
+              <option value="sk">Slovenčina (Slovak)</option>
+              <option value="sl">Slovenščina (Slovenian)</option>
+              <option value="es">Español (Spanish)</option>
+              <option value="sv">Svenska (Swedish)</option>
+              <option value="ta">தமிழ் (Tamil)</option>
+              <option value="te">తెలుగు (Telugu)</option>
+              <option value="th">ไทย (Thai)</option>
+              <option value="tr">Türkçe (Turkish)</option>
+              <option value="uk">Українська (Ukrainian)</option>
+              <option value="vi">Tiếng Việt (Vietnamese)</option>
+            </select>
+          </label>
+          <div class="actions">
+            <button class="secondary" type="button" disabled={busy} onclick={clearTranslationCache}>{t("settingsPage.clearTranslationCacheBtn")}</button>
+          </div>
+          {#if translationCacheStatus}
+            <p style="margin: 0 26px 18px; font-size: 13px;">{translationCacheStatus}</p>
+          {/if}
+        </div>
+      </section>
+      <section class="settings-group backup-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="backup-heading">
+        <h2 id="backup-heading">{t("settingsPage.backups")}</h2>
+        <div class="group-body">
+          <p>{t("settingsPage.backupDesc")}</p>
+          <div class="actions">
+            <button disabled={!ready || busy} onclick={() => run(exportJson)}>{t("settingsPage.export")}</button>
+            <button disabled={!ready || busy} onclick={() => run(importJson)}>{t("settingsPage.import")}</button>
+          </div>
+          <label class="field">{t("settingsPage.importFromSharedGist")}
+            <input bind:value={sharedGist} disabled={busy} placeholder={t("settingsPage.sharedGistPlaceholder")} />
+          </label>
+          <p>{t("settingsPage.importSharedDesc")}</p>
+          <div class="actions"><button class="secondary" disabled={!ready || busy || !sharedGist.trim()} onclick={() => runGithub(importSharedGist)}>{t("settingsPage.previewGistImport")}</button></div>
         </div>
       </section>
 
-      {#if pendingBackup}
-        <section class="settings-group backup-group review-panel" aria-labelledby="preview-heading">
-          <h2 id="preview-heading">Review backup</h2>
-          <div class="group-body">
-            <p>{pendingBackup.sources.length} apps · Exported {pendingBackup.exportedAt}</p>
-            {#if pendingBackup.sources.length}
-              <ul>{#each pendingBackup.sources.slice(0, 8) as source}<li>{source.repo}</li>{/each}</ul>
-              {#if pendingBackup.sources.length > 8}<p>And {pendingBackup.sources.length - 8} more apps.</p>{/if}
-            {/if}
-            <label class="field">Import behavior
-              <select bind:value={importMode} disabled={busy}>
-                <option value="merge">Add to current apps — keep existing apps and add missing apps</option>
-                <option value="replace">Clean and import — replace the entire app catalog</option>
-              </select>
-            </label>
-            {#if importMode === "replace"}<p class="warning">This replaces all currently tracked apps with the apps in this backup.</p>{/if}
-            <label class="check-field"><input type="checkbox" bind:checked={applyPreferences} disabled={busy} />Apply startup and background preferences</label>
-            <p>Backup preferences: background {pendingBackup.settings.backgroundEnabled ? "on" : "off"}, start on login {pendingBackup.settings.startOnLogin ? "on" : "off"}.</p>
-            <p>App identifiers and file preferences are preserved. You may need to adjust them when moving to a different operating system.</p>
-            <div class="actions">
-              <button disabled={busy} onclick={() => run(applyImport)}>Confirm import</button>
-              <button class="secondary" disabled={busy} onclick={() => pendingBackup = null}>Cancel</button>
-            </div>
-          </div>
-        </section>
-      {/if}
-
-      <section class="settings-group backup-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="github-heading">
-        <h2 id="github-heading">GitHub Gist backups</h2>
+{#if pendingBackup}
+      <section class="settings-group backup-group review-panel" aria-labelledby="preview-heading">
+        <h2 id="preview-heading">{t("settingsPage.reviewBackup")}</h2>
         <div class="group-body">
-          <p>Save and restore the same JSON backup through your GitHub account, or share your app catalog with a gist link.</p>
-          {#if githubBusy}<p role="status" aria-live="polite">{connectionStatus || "Working with GitHub…"}</p>{/if}
+          <p>{t("settingsPage.appsExported", { count: pendingBackup.sources.length, date: pendingBackup.exportedAt })}</p>
+          {#if pendingBackup.sources.length}
+            <ul>{#each pendingBackup.sources.slice(0, 8) as source}<li>{source.repo}</li>{/each}</ul>
+            {#if pendingBackup.sources.length > 8}<p>{t("settingsPage.andMoreApps", { count: pendingBackup.sources.length - 8 })}</p>{/if}
+          {/if}
+          <label class="field">{t("settingsPage.importBehavior")}
+            <select bind:value={importMode} disabled={busy}>
+              <option value="merge">{t("settingsPage.mergeOption")}</option>
+              <option value="replace">{t("settingsPage.replaceOption")}</option>
+            </select>
+          </label>
+          {#if importMode === "replace"}<p class="warning">{t("settingsPage.replaceWarning")}</p>{/if}
+          <label class="check-field"><input type="checkbox" bind:checked={applyPreferences} disabled={busy} />{t("settingsPage.applyPreferences")}</label>
+          <p>{t("settingsPage.backupPrefs", { background: pendingBackup.settings.backgroundEnabled ? "on" : "off", startOnLogin: pendingBackup.settings.startOnLogin ? "on" : "off" })}</p>
+          <p>{t("settingsPage.identifiersPreserved")}</p>
+          <div class="actions">
+            <button disabled={busy} onclick={() => run(applyImport)}>{t("settingsPage.confirmImport")}</button>
+            <button class="secondary" disabled={busy} onclick={() => pendingBackup = null}>{t("settingsPage.cancel")}</button>
+          </div>
+        </div>
+      </section>
+    {/if}
+
+<section class="settings-group backup-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="github-heading">
+        <h2 id="github-heading">{t("settingsPage.githubBackups")}</h2>
+        <div class="group-body">
+          <p>{t("settingsPage.githubDesc")}</p>
+          {#if githubBusy}<p role="status" aria-live="polite">{connectionStatus || t("settingsPage.working")}</p>{/if}
           {#if login}
-            <div class="account-row"><strong>Connected as {login}</strong><button class="secondary" disabled={busy} onclick={() => runGithub(disconnect)}>Disconnect</button></div>
-            <p>Your sign-in is saved in this computer’s system credential store. Tokens are never included in JSON or gist backups.</p>
+            <div class="account-row"><strong>{t("settingsPage.connectedAs", { login })}</strong><button class="secondary" disabled={busy} onclick={() => runGithub(disconnect)}>{t("settingsPage.disconnect")}</button></div>
+            <p>{t("settingsPage.signInStored")}</p>
             {#if !backupsLoaded}
-              <p>Load your existing backups before creating or updating one.</p>
-              <div class="actions"><button disabled={busy} onclick={() => runGithub(loadGists)}>Load backups</button></div>
+              <p>{t("settingsPage.loadBackupsDesc")}</p>
+              <div class="actions"><button disabled={busy} onclick={() => runGithub(loadGists)}>{t("settingsPage.loadBackups")}</button></div>
             {:else if !gists.length}
-              <p>Create your main backup once, then update the same gist. Older versions stay in its revision history.</p>
+              <p>{t("settingsPage.createBackupDesc")}</p>
               {@render backupVisibility()}
               <div class="actions">
-                <button disabled={!ready || busy} onclick={() => runGithub(() => uploadGist(null))}>Create backup</button>
-                <button class="secondary" disabled={busy} onclick={() => runGithub(loadGists)}>Refresh</button>
+                <button disabled={!ready || busy} onclick={() => runGithub(() => uploadGist(null))}>{t("settingsPage.createBackup")}</button>
+                <button class="secondary" disabled={busy} onclick={() => runGithub(loadGists)}>{t("settingsPage.refresh")}</button>
               </div>
             {:else}
               {#if gists.length > 1}
-                <label class="field">Main backup
+                <label class="field">{t("settingsPage.mainBackup")}
                   <select value={selectedGist} disabled={busy} onchange={(event) => selectMainBackup(event.currentTarget.value)}>
-                    <option value="">Choose your main backup</option>
-                    {#each gists as gist}<option value={gist.id}>{gist.description || "Updainium backup"} · {new Date(gist.updated_at).toLocaleString()} · {gist.id.slice(0, 8)} · {gist.public ? "public" : "secret"}</option>{/each}
+                    <option value="">{t("settingsPage.chooseMainBackup")}</option>
+                    {#each gists as gist}<option value={gist.id}>{t("settingsPage.backupDescription", { description: gist.description || t("settingsPage.updainiumBackup"), date: new Date(gist.updated_at).toLocaleString(), id: gist.id.slice(0, 8), visibility: gist.public ? t("settingsPage.public") : t("settingsPage.secret") })}</option>{/each}
                   </select>
                 </label>
-                <p>Your choice is remembered for this GitHub account on this computer. Other gists are kept.</p>
+                <p>{t("settingsPage.backupChoiceRemembered")}</p>
               {/if}
               {#if mainBackup}
-                <p><strong>Main backup · {mainBackup.public ? "Public" : "Secret"}</strong><br />Last updated {new Date(mainBackup.updated_at).toLocaleString()}</p>
-                <p>Updates reuse this gist and preserve its previous versions.</p>
+                <p><strong>{t("settingsPage.mainBackupUpdated", { visibility: mainBackup.public ? t("settingsPage.public") : t("settingsPage.secret") })}</strong><br />{t("settingsPage.lastUpdated", { date: new Date(mainBackup.updated_at).toLocaleString() })}</p>
+                <p>{t("settingsPage.updatesReuseGist")}</p>
               {:else}
-                <p>Select the gist you want to keep updating.</p>
+                <p>{t("settingsPage.selectGistToUpdate")}</p>
               {/if}
               <div class="actions">
-                <button disabled={!ready || busy || !mainBackup} onclick={() => runGithub(prepareUpdate)}>Update backup</button>
-                <button class="secondary" disabled={!ready || busy || !mainBackup} onclick={() => runGithub(prepareRestore)}>Restore backup</button>
-                <button class="secondary" disabled={busy || !mainBackup} onclick={() => runGithub(() => openGist(selectedGist))}>Open gist</button>
-                <button class="secondary" disabled={busy} onclick={() => runGithub(loadGists)}>Refresh</button>
+                <button disabled={!ready || busy || !mainBackup} onclick={() => runGithub(prepareUpdate)}>{t("settingsPage.updateBackup")}</button>
+                <button class="secondary" disabled={!ready || busy || !mainBackup} onclick={() => runGithub(prepareRestore)}>{t("settingsPage.restoreBackup")}</button>
+                <button class="secondary" disabled={busy || !mainBackup} onclick={() => runGithub(() => openGist(selectedGist))}>{t("settingsPage.openGist")}</button>
+                <button class="secondary" disabled={busy} onclick={() => runGithub(loadGists)}>{t("settingsPage.refresh")}</button>
               </div>
               {#if confirmUpload && mainBackup}
                 <div class="upload-confirm">
-                  <p>The latest backup was updated {new Date(mainBackup.updated_at).toLocaleString()}. Check this date if another computer also uses this backup.</p>
-                  <p>Upload your current apps and preferences as a new revision? Existing revisions and visibility will be preserved.</p>
+                  <p>{t("settingsPage.latestBackupUpdated", { date: new Date(mainBackup.updated_at).toLocaleString() })}</p>
+                  <p>{t("settingsPage.uploadCurrentAsRevision")}</p>
                   <div class="actions">
-                    <button disabled={busy} onclick={() => runGithub(() => uploadGist(selectedGist))}>Confirm update</button>
-                    <button class="secondary" disabled={busy} onclick={() => confirmUpload = false}>Cancel</button>
+                    <button disabled={busy} onclick={() => runGithub(() => uploadGist(selectedGist))}>{t("settingsPage.confirmUpdate")}</button>
+                    <button class="secondary" disabled={busy} onclick={() => confirmUpload = false}>{t("settingsPage.cancel")}</button>
                   </div>
                 </div>
               {/if}
               {#if showRestore}
                 <div class="upload-confirm">
-                  <label class="field">Version to restore
+                  <label class="field">{t("settingsPage.versionToRestore")}
                     <select bind:value={selectedRevision} disabled={busy}>
-                      <option value="">Latest version</option>
-                      {#each revisions.slice(1) as revision}<option value={revision.version}>{new Date(revision.committed_at).toLocaleString()} · {revision.version.slice(0, 8)}</option>{/each}
+                      <option value="">{t("settingsPage.latestVersion")}</option>
+                      {#each revisions.slice(1) as revision}<option value={revision.version}>{t("settingsPage.revisionOption", { date: new Date(revision.committed_at).toLocaleString(), id: revision.version.slice(0, 8) })}</option>{/each}
                     </select>
                   </label>
-                  <p>Choose the latest backup or an older revision. You can review the apps and choose add or replace before importing.</p>
+                  <p>{t("settingsPage.chooseLatestOrOlder")}</p>
                   <div class="actions">
-                    <button disabled={busy} onclick={() => runGithub(downloadGist)}>Preview restore</button>
-                    <button class="secondary" disabled={busy} onclick={() => showRestore = false}>Cancel</button>
+                    <button disabled={busy} onclick={() => runGithub(downloadGist)}>{t("settingsPage.previewRestore")}</button>
+                    <button class="secondary" disabled={busy} onclick={() => showRestore = false}>{t("settingsPage.cancel")}</button>
                   </div>
                 </div>
               {/if}
               <details class="additional-backup">
-                <summary>Create a separate backup</summary>
-                <p>Use another gist for a separate app collection. It becomes your main backup; existing gists are kept.</p>
+                <summary>{t("settingsPage.createSeparateBackup")}</summary>
+                <p>{t("settingsPage.separateBackupDesc")}</p>
                 {@render backupVisibility()}
-                <div class="actions"><button class="secondary" disabled={!ready || busy} onclick={() => runGithub(() => uploadGist(null))}>Create separate backup</button></div>
+                <div class="actions"><button class="secondary" disabled={!ready || busy} onclick={() => runGithub(() => uploadGist(null))}>{t("settingsPage.createSeparateBackupBtn")}</button></div>
               </details>
             {/if}
           {:else}
-            <p>Create a GitHub personal access token with the <strong>gist</strong> scope, then paste it here. A fine-grained token with Gists read and write permission also works.</p>
+            <p>{t("settingsPage.createTokenDesc")}</p>
             <div class="actions">
-              <button type="button" class="secondary" disabled={busy} onclick={() => runGithub(() => openUrl("https://github.com/settings/tokens/new?scopes=gist&description=Updainium"))}>Create GitHub token</button>
+              <button type="button" class="secondary" disabled={busy} onclick={() => runGithub(() => openUrl("https://github.com/settings/tokens/new?scopes=gist&description=Updainium"))}>{t("settingsPage.createGithubToken")}</button>
             </div>
             <form onsubmit={(event) => { event.preventDefault(); if (accessToken.trim()) void runGithub(connectToken); }}>
-              <label class="field">GitHub token<input type="password" bind:value={accessToken} disabled={busy} autocomplete="off" spellcheck="false" /></label>
-              <div class="actions"><button type="submit" disabled={busy || !accessToken.trim()}>{githubBusy ? "Connecting…" : "Connect token"}</button></div>
+              <label class="field">{t("settingsPage.githubTokenLabel")}<input type="password" bind:value={accessToken} disabled={busy} autocomplete="off" spellcheck="false" /></label>
+              <div class="actions"><button type="submit" disabled={busy || !accessToken.trim()}>{githubBusy ? t("settingsPage.connecting") : t("settingsPage.connectToken")}</button></div>
             </form>
           {/if}
         </div>
       </section>
 
-      <section class="settings-group backup-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="api-token-heading">
-        <h2 id="api-token-heading">GitHub API token</h2>
+<section class="settings-group backup-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="api-token-heading">
+        <h2 id="api-token-heading">{t("settingsPage.apiToken")}</h2>
         <div class="group-body">
-          <p>Release and update checks contact the GitHub API. In some regions or behind some networks, GitHub blocks unauthenticated requests. A personal access token keeps those checks reliable. This is separate from the gist-backup sign-in and does not need the gist scope.</p>
+          <p>{t("settingsPage.apiTokenDesc")}</p>
           {#if apiTokenSaved}
             <div class="account-row">
-              <strong>A GitHub API token is saved on this device</strong>
-              <button class="secondary" disabled={busy} onclick={clearApiToken}>{apiTokenBusy ? "Removing…" : "Remove token"}</button>
+              <strong>{t("settingsPage.apiTokenSaved")}</strong>
+              <button class="secondary" disabled={busy} onclick={clearApiToken}>{apiTokenBusy ? t("settingsPage.removing") : t("settingsPage.removeToken")}</button>
             </div>
-            <p>It is stored in this computer’s system credential store and never included in JSON or gist backups.</p>
+            <p>{t("settingsPage.apiTokenStored")}</p>
           {:else}
-            <p>Create a token without any scopes — a plain classic token can read public repository data — then paste it here. The token is checked against GitHub before saving.</p>
+            <p>{t("settingsPage.createTokenNoScopes")}</p>
             <div class="actions">
-              <button type="button" class="secondary" disabled={busy} onclick={() => void openUrl("https://github.com/settings/tokens/new?description=Updainium")}>Create GitHub token</button>
+              <button type="button" class="secondary" disabled={busy} onclick={() => void openUrl("https://github.com/settings/tokens/new?description=Updainium")}>{t("settingsPage.createGithubTokenAlt")}</button>
             </div>
             <form onsubmit={(event) => { event.preventDefault(); if (apiToken.trim()) void saveApiToken(); }}>
-              <label class="field">GitHub token<input type="password" bind:value={apiToken} disabled={busy} autocomplete="off" spellcheck="false" /></label>
-              <div class="actions"><button type="submit" disabled={busy || !apiToken.trim()}>{apiTokenBusy ? "Verifying…" : "Save token"}</button></div>
+              <label class="field">{t("settingsPage.githubTokenLabel2")}<input type="password" bind:value={apiToken} disabled={busy} autocomplete="off" spellcheck="false" /></label>
+              <div class="actions"><button type="submit" disabled={busy || !apiToken.trim()}>{apiTokenBusy ? t("settingsPage.verifying") : t("settingsPage.saveToken")}</button></div>
             </form>
           {/if}
         </div>
       </section>
-      {#if busy}<p role="status" class="busy-status">Working…</p>{/if}
+      {#if busy}<p role="status" class="busy-status">{t("settingsPage.working")}</p>{/if}
   </section>
 </main>
 
 <dialog bind:this={githubDialog} class="github-progress" aria-labelledby="github-progress-title" oncancel={(event) => { event.preventDefault(); void cancelGithub(); }}>
-  <h2 id="github-progress-title">Connecting to GitHub</h2>
+  <h2 id="github-progress-title">{t("settingsPage.connectingToGithub")}</h2>
   <div class="group-body">
     <div class="progress-track" aria-hidden="true"><span></span></div>
-    <p role="status" aria-live="polite">{connectionStatus || "Waiting for GitHub…"}</p>
-    <div class="actions"><button class="secondary" disabled={cancellingGithub} onclick={cancelGithub}>{cancellingGithub ? "Cancelling…" : "Cancel"}</button></div>
+    <p role="status" aria-live="polite">{connectionStatus || t("settingsPage.waitingForGithub")}</p>
+    <div class="actions"><button class="secondary" disabled={cancellingGithub} onclick={cancelGithub}>{cancellingGithub ? t("settingsPage.cancelling") : t("settingsPage.cancel")}</button></div>
   </div>
 </dialog>
+{#if releaseNotesTranslationConfirmOpen}
+  <dialog bind:this={releaseNotesTranslationDialog} class="release-notes-translation-dialog" aria-labelledby="rnt-dialog-title" oncancel={(event) => { event.preventDefault(); cancelReleaseNotesTranslation(); }}>
+    <h2 id="rnt-dialog-title">{t("settingsPage.enableLocalTranslation")}</h2>
+    <div class="group-body">
+      <p>{t("settingsPage.localTranslationDesc1")}</p>
+      <p>{t("settingsPage.localTranslationDesc2")}</p>
+      {#if releaseNotesTranslationDownloadProgress}
+        <p class="release-notes-translation-legend">{releaseNotesTranslationDownloadProgress}</p>
+        <div class="progress-track" aria-hidden="true">
+          <span style="width: {releaseNotesTranslationDownloadPct}%"></span>
+        </div>
+      {/if}
+      <div class="actions">
+        <button class="secondary" type="button" disabled={releaseNotesTranslationPending} onclick={cancelReleaseNotesTranslation}>{t("settingsPage.cancel")}</button>
+        <button type="button" disabled={releaseNotesTranslationPending} onclick={confirmReleaseNotesTranslation}>
+          {releaseNotesTranslationPending ? t("settingsPage.downloading") : t("settingsPage.downloadAndEnable")}
+        </button>
+      </div>
+    </div>
+  </dialog>
+{/if}
 
 <style>
   :global(*) { box-sizing: border-box; }
@@ -642,7 +909,8 @@
   .github-progress { width: min(440px, calc(100vw - 40px)); padding: 0; border: 1px solid var(--border); border-radius: 24px; color: var(--text); background: var(--surface-raised); box-shadow: 0 16px 64px #0004; }
   .github-progress::backdrop { background: #0006; }
   .progress-track { height: 4px; overflow: hidden; border-radius: 4px; background: var(--surface-muted); margin-top: 12px; }
-  .progress-track span { display: block; width: 40%; height: 100%; background: var(--accent); animation: github-progress 1.2s ease-in-out infinite alternate; }
+  .progress-track span { display: block; height: 100%; background: var(--accent); animation: github-progress 1.2s ease-in-out infinite alternate; }
+  .progress-track span[style] { animation: none; transition: width 0.2s ease; }
   @keyframes github-progress { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
   @media (prefers-reduced-motion: reduce) { .progress-track span { animation: none; width: 100%; } }
   .backup-group { margin-top: 24px; }
@@ -655,7 +923,11 @@
   button:disabled { opacity: .5; cursor: default; }
   button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
   .field { display: grid; gap: 8px; margin: 16px 0; font-weight: 500; }
-  .field input, .field select { width: 100%; min-width: 0; padding: 12px; border: 1px solid var(--border); border-radius: 12px; color: var(--text); background: var(--surface-raised); font: inherit; }
+  .field input, .field select { width: 100%; min-width: 0; padding: 12px 16px; border: 1px solid var(--border); border-radius: 12px; color: var(--text); background: var(--surface-raised); font: inherit; transition: border-color .16s ease, box-shadow .16s ease; }
+  .field select { appearance: none; -webkit-appearance: none; -moz-appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='%2356515d' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; background-size: 20px; padding-right: 40px; cursor: pointer; }
+  .field select:hover:not(:disabled) { border-color: var(--accent); }
+  .field select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent); }
+  .field select:disabled { opacity: .5; cursor: default; }
   .check-field { display: flex; align-items: center; gap: 10px; margin: 20px 0 0; }
   .check-field input { accent-color: var(--accent); }
   .account-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; }
@@ -674,6 +946,13 @@
   .page-heading p { margin: 9px 0 0; color: var(--muted); font-size: 14px; }
   .settings-group { max-width: 760px; overflow: hidden; border: 1px solid transparent; border-radius: 24px; background: var(--surface); }
   .settings-group { transition: opacity .2s ease; }
+  .release-notes-translation-legend { margin: 12px 0 0; padding: 0; color: var(--muted, #56515d); font-size: 13px; line-height: 1.5; }
+  .settings-group .field { margin-top: 12px; }
+  .release-notes-translation-dialog { width: min(480px, calc(100vw - 40px)); padding: 0; border: 1px solid var(--border); border-radius: 24px; color: var(--text); background: var(--surface-raised); box-shadow: 0 16px 64px #0004; }
+  .release-notes-translation-dialog::backdrop { background: #0006; }
+  .release-notes-translation-dialog h2 { margin: 0; padding: 22px 26px 12px; color: var(--text); font-size: 20px; font-weight: 500; }
+  .release-notes-translation-dialog .group-body { padding: 0 26px 24px; }
+  .release-notes-translation-dialog .group-body p { color: var(--muted); line-height: 1.55; margin: 0 0 12px; }
   .settings-group.review-dimmed { opacity: .3; }
   .review-panel { border-color: var(--accent); box-shadow: 0 4px 24px color-mix(in srgb, var(--accent) 12%, transparent); scroll-margin-top: 24px; }
   @media (prefers-reduced-motion: reduce) {
@@ -682,6 +961,25 @@
   h2 { margin: 0; padding: 22px 26px 12px; color: var(--text); font-size: 20px; font-weight: 500; }
   .setting-row { display: flex; min-height: 86px; align-items: center; justify-content: space-between; gap: 24px; padding: 17px 26px; cursor: pointer; }
   .setting-row + .setting-row { border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent); }
+  .interval-row { align-items: flex-start; }
+  .interval-slider { display: grid; flex: 0 0 320px; gap: 6px; min-width: 220px; padding-top: 4px; }
+  .interval-control { position: relative; height: 44px; }
+  .interval-track { position: absolute; top: 50%; right: 0; left: 0; height: 16px; transform: translateY(-50%); border-radius: 999px; background: linear-gradient(to right, var(--accent, #705394) var(--fill), #e2ddf6 var(--fill)); }
+  .interval-stop { position: absolute; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px; border-radius: 50%; background: var(--accent, #705394); }
+  .interval-stop.reached { background: #fff; }
+  .interval-input { position: absolute; inset: 0 14px; height: 100%; margin: 0; background: transparent; appearance: none; -webkit-appearance: none; cursor: pointer; }
+  .interval-input::-webkit-slider-runnable-track { height: 100%; background: transparent; }
+  .interval-input::-webkit-slider-thumb { -webkit-appearance: none; width: 4px; height: 28px; margin-top: 8px; border: 0; border-radius: 2px; background: var(--accent, #705394); }
+  .interval-input::-moz-range-track { height: 100%; background: transparent; }
+  .interval-input::-moz-range-thumb { width: 4px; height: 28px; margin-top: 8px; border: 0; border-radius: 2px; background: var(--accent, #705394); }
+  .interval-input:focus-visible { outline: none; }
+  .interval-input:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent, #705394) 25%, transparent); }
+  .interval-input:disabled { cursor: default; opacity: .5; }
+  .interval-stops { position: relative; height: 40px; font-size: 12px; color: var(--muted); }
+  .interval-stops span { position: absolute; top: 8px; transform: translateX(-50%); white-space: nowrap; width: 64px; text-align: center; letter-spacing: 0.3px; font-weight: 500; }
+
+
+  .interval-stops .active { color: var(--accent); font-weight: 600; }
   .setting-copy { display: grid; gap: 6px; }
   .setting-copy strong { color: var(--text); font-size: 15px; font-weight: 500; }
   .setting-copy span { color: var(--muted); font-size: 13px; line-height: 1.45; }

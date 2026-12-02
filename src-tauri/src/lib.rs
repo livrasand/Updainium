@@ -1,21 +1,30 @@
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
-use std::{fs, io::{Read, Write}, process::Command};
+use std::{
+    collections::HashMap,
+    fs,
+    io::{Read, Write},
+    process::Command,
+    sync::atomic::{AtomicBool, Ordering},
+    sync::Arc,
+    time::Duration,
+};
 mod backup;
+mod deep_link;
 mod github;
 mod process;
-mod deep_link;
 use sha2::{Digest, Sha256};
 #[cfg(not(target_os = "macos"))]
 use tauri::menu::Submenu;
 use tauri::{
-    menu::{Menu, MenuItem},
+    menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     webview::PageLoadEvent,
     Emitter, Manager,
 };
 use tauri_plugin_autostart::MacosLauncher;
 use tauri_plugin_deep_link::DeepLinkExt;
+use tokio::sync::Mutex;
 
 #[derive(serde::Serialize)]
 struct Platform {
@@ -37,6 +46,25 @@ struct DownloadProgress {
     phase: &'static str,
     received: u64,
     total: Option<u64>,
+}
+
+#[derive(Clone)]
+struct DownloadControl {
+    cancelled: Arc<AtomicBool>,
+    paused: Arc<AtomicBool>,
+}
+
+#[derive(Default)]
+struct DownloadsState {
+    downloads: Mutex<HashMap<String, DownloadControl>>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct DownloadMeta {
+    etag: Option<String>,
+    last_modified: Option<String>,
+    received: u64,
 }
 
 fn emit_download_progress(
@@ -67,6 +95,41 @@ fn prepare_linux_rendering() {
 #[cfg(not(target_os = "linux"))]
 fn prepare_linux_rendering() {}
 
+#[tauri::command]
+async fn download_and_decompress_model(
+    _app: tauri::AppHandle,
+    url: String,
+    expected_hash: Option<String>,
+) -> Result<tauri::ipc::Response, String> {
+    let client = reqwest::Client::new();
+    let response = client.get(&url).send().await.map_err(|e| e.to_string())?;
+    if !response.status().is_success() {
+        return Err(format!("HTTP {}", response.status()));
+    }
+    let compressed = response.bytes().await.map_err(|e| e.to_string())?;
+    eprintln!("Downloaded {} bytes from {}", compressed.len(), url);
+
+    let decompressed = zstd::stream::decode_all(&compressed[..])
+        .map_err(|e| format!("zstd decompression failed: {}", e))?;
+    eprintln!(
+        "Decompressed {} -> {} bytes",
+        compressed.len(),
+        decompressed.len()
+    );
+
+    if let Some(hash) = expected_hash {
+        let mut hasher = Sha256::new();
+        hasher.update(&decompressed);
+        let result = hasher.finalize();
+        let hex = format!("{:x}", result);
+        if hex != hash {
+            return Err(format!("SHA-256 mismatch: expected {}, got {}", hash, hex));
+        }
+    }
+
+    Ok(tauri::ipc::Response::new(decompressed))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     prepare_linux_rendering();
@@ -81,6 +144,7 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,
@@ -114,8 +178,6 @@ pub fn run() {
 
             deep_link::install(app);
 
-            // A link that launched the app is stored by the plugin (macOS open-url event,
-            // or argv on Windows/Linux). Links received while running arrive via on_open_url.
             let startup_urls: Vec<String> = app
                 .deep_link()
                 .get_current()
@@ -129,14 +191,44 @@ pub fn run() {
 
             let open_url_handle = app.handle().clone();
             app.deep_link().on_open_url(move |event| {
-                let urls: Vec<String> = event.urls().into_iter().map(|url| url.to_string()).collect();
+                let urls: Vec<String> = event
+                    .urls()
+                    .into_iter()
+                    .map(|url| url.to_string())
+                    .collect();
                 deep_link::handle_urls(&open_url_handle, &urls);
                 show_main_window(&open_url_handle);
             });
 
+            let status = MenuItem::with_id(
+                app,
+                "update-status",
+                "No update checks yet",
+                false,
+                None::<&str>,
+            )?;
+            let show_updates = MenuItem::with_id(
+                app,
+                "show-updates",
+                "Show available updates",
+                true,
+                None::<&str>,
+            )?;
+            let check_now = MenuItem::with_id(
+                app,
+                "check-now",
+                "Check for updates now",
+                true,
+                None::<&str>,
+            )?;
             let open = MenuItem::with_id(app, "open", "Open Updainium", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&open, &quit])?;
+            let separator = PredefinedMenuItem::separator(app)?;
+            let menu = Menu::with_items(
+                app,
+                &[&status, &show_updates, &check_now, &separator, &open, &quit],
+            )?;
+            app.manage(TrayStatusItem(status));
             let icon = app
                 .default_window_icon()
                 .cloned()
@@ -148,6 +240,14 @@ pub fn run() {
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id().as_ref() {
                     "open" => show_main_window(app),
+                    "show-updates" => {
+                        show_main_window(app);
+                        let _ = app.emit("tray-show-updates", ());
+                    }
+                    "check-now" => {
+                        show_main_window(app);
+                        let _ = app.emit("tray-check-updates", ());
+                    }
                     "quit" => app.exit(0),
                     _ => {}
                 })
@@ -169,6 +269,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             deep_link::take_pending_deep_links,
+            download_and_decompress_model,
             backup::export_settings_file,
             backup::import_settings_file,
             github::github_status,
@@ -186,6 +287,7 @@ pub fn run() {
             github::github_api_token_validate,
             get_platform,
             set_background_mode,
+            set_tray_update_status,
             process::get_running_app_state,
             process::quit_running_app,
             process::open_installed_app,
@@ -194,13 +296,87 @@ pub fn run() {
             get_installed_app_version,
             uninstall_app,
             download_release_asset,
+            download_release_asset_resilient,
+            cancel_download,
+            pause_download,
+            resume_download,
             hash_file,
             fetch_release_metadata,
             fetch_repository_icon,
+            open_cached_installer,
             open_in_editor
         ])
+        .manage(DownloadsState::default())
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[tauri::command]
+fn open_cached_installer(app: tauri::AppHandle, path: String) -> Result<(), String> {
+    let cache = fs::canonicalize(
+        app.path()
+            .app_cache_dir()
+            .map_err(|error| error.to_string())?,
+    )
+    .map_err(|error| error.to_string())?;
+    let installer = fs::canonicalize(&path).map_err(|error| error.to_string())?;
+    if !installer.starts_with(&cache) {
+        return Err("The installer is not in the download cache.".into());
+    }
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("APPIMAGE").is_some() && std::env::var_os("APPDIR").is_some() {
+        return open_with_host_environment(&path);
+    }
+    tauri_plugin_opener::open_path(path, None::<&str>).map_err(|error| error.to_string())
+}
+
+#[cfg(target_os = "linux")]
+fn open_with_host_environment(path: &str) -> Result<(), String> {
+    let appdir = std::env::var("APPDIR").unwrap_or_default();
+    let appdir_prefix = format!("{appdir}/");
+    let mut last_error = "No program was available to open the installer.".to_owned();
+    for program in ["xdg-open", "gio", "kde-open"] {
+        let mut command = Command::new(program);
+        if program == "gio" {
+            command.arg("open");
+        }
+        command.arg(path);
+        command
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        if !appdir.is_empty() {
+            for (key, value) in std::env::vars_os() {
+                let value = value.to_string_lossy();
+                if !value.contains(appdir.as_str()) {
+                    continue;
+                }
+                let kept: Vec<&str> = value
+                    .split(':')
+                    .filter(|entry| {
+                        !entry.is_empty()
+                            && *entry != appdir.as_str()
+                            && !entry.starts_with(appdir_prefix.as_str())
+                    })
+                    .collect();
+                if kept.is_empty() {
+                    command.env_remove(&key);
+                } else {
+                    command.env(&key, kept.join(":"));
+                }
+            }
+        }
+        match command.spawn() {
+            Ok(mut child) => {
+                std::thread::spawn(move || {
+                    let _ = child.wait();
+                });
+                return Ok(());
+            }
+            Err(error) => last_error = error.to_string(),
+        }
+    }
+    Err(last_error)
 }
 
 #[tauri::command]
@@ -237,7 +413,15 @@ fn open_in_editor(path: String) -> Result<(), String> {
                 return Ok(());
             }
         }
-        for editor in ["xdg-open", "gnome-text-editor", "gedit", "kate", "xed", "mousepad", "nano"] {
+        for editor in [
+            "xdg-open",
+            "gnome-text-editor",
+            "gedit",
+            "kate",
+            "xed",
+            "mousepad",
+            "nano",
+        ] {
             if Command::new(editor).arg(&path).spawn().is_ok() {
                 return Ok(());
             }
@@ -254,6 +438,21 @@ fn show_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
         let _ = window.unminimize();
         let _ = window.set_focus();
     }
+}
+
+struct TrayStatusItem(MenuItem<tauri::Wry>);
+
+#[tauri::command]
+fn set_tray_update_status(
+    status: tauri::State<'_, TrayStatusItem>,
+    count: usize,
+) -> Result<(), String> {
+    let text = match count {
+        0 => "Everything is up to date".to_string(),
+        1 => "1 update available".to_string(),
+        n => format!("{n} updates available"),
+    };
+    status.0.set_text(text).map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -1212,6 +1411,341 @@ async fn download_release_asset(
     })
 }
 
+fn backoff_delay(attempt: u32) -> Duration {
+    let delay_ms = (2u64.pow(attempt.min(6)) * 500).min(30_000);
+    Duration::from_millis(delay_ms)
+}
+
+fn meta_path_for(directory: &std::path::Path, safe_name: &str) -> std::path::PathBuf {
+    directory.join(format!("{safe_name}.meta"))
+}
+
+fn load_download_meta(directory: &std::path::Path, safe_name: &str) -> Option<DownloadMeta> {
+    let path = meta_path_for(directory, safe_name);
+    let content = fs::read_to_string(&path).ok()?;
+    serde_json::from_str(&content).ok()
+}
+
+fn save_download_meta(
+    directory: &std::path::Path,
+    safe_name: &str,
+    meta: &DownloadMeta,
+) -> Result<(), String> {
+    let path = meta_path_for(directory, safe_name);
+    let content = serde_json::to_string(meta).map_err(|error| error.to_string())?;
+    fs::write(&path, content).map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+async fn cancel_download(app: tauri::AppHandle, download_id: String) -> Result<(), String> {
+    let state = app.state::<DownloadsState>();
+    let downloads = state.downloads.lock().await;
+    if let Some(control) = downloads.get(&download_id) {
+        control.cancelled.store(true, Ordering::SeqCst);
+        control.paused.store(false, Ordering::SeqCst);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn pause_download(app: tauri::AppHandle, download_id: String) -> Result<(), String> {
+    let state = app.state::<DownloadsState>();
+    let downloads = state.downloads.lock().await;
+    if let Some(control) = downloads.get(&download_id) {
+        control.paused.store(true, Ordering::SeqCst);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn resume_download(app: tauri::AppHandle, download_id: String) -> Result<(), String> {
+    let state = app.state::<DownloadsState>();
+    let downloads = state.downloads.lock().await;
+    if let Some(control) = downloads.get(&download_id) {
+        control.paused.store(false, Ordering::SeqCst);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn download_release_asset_resilient(
+    app: tauri::AppHandle,
+    url: String,
+    file_name: String,
+    expected_sha256: Option<String>,
+    download_id: String,
+    max_retries: Option<u32>,
+) -> Result<DownloadedAsset, String> {
+    let max_retries = max_retries.unwrap_or(5);
+    let parsed_url = parse_https_url(&url, "The download must come from an HTTPS source.")?;
+    let expected_sha256 = normalize_expected_sha256(expected_sha256)?;
+    let safe_name = sanitize_download_file_name(&file_name)?;
+
+    let state = app.state::<DownloadsState>();
+
+    let control = {
+        let mut downloads = state.downloads.lock().await;
+        let new_control = DownloadControl {
+            cancelled: Arc::new(AtomicBool::new(false)),
+            paused: Arc::new(AtomicBool::new(false)),
+        };
+        downloads.insert(download_id.clone(), new_control.clone());
+        new_control
+    };
+
+    let directory = app
+        .path()
+        .app_cache_dir()
+        .map_err(|error| error.to_string())?;
+    fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let perms = fs::metadata(&directory)
+            .map_err(|error| error.to_string())?
+            .permissions();
+        if perms.mode() & 0o022 != 0 {
+            return Err("Cache directory is group- or world-writable".into());
+        }
+    }
+
+    let destination = directory.join(&safe_name);
+    let temporary = destination.with_extension("download");
+
+    let mut received: u64 = 0;
+    let mut etag: Option<String> = None;
+    let mut last_modified: Option<String> = None;
+
+    if let Some(meta) = load_download_meta(&directory, &safe_name) {
+        if meta.received > 0 && temporary.exists() {
+            received = fs::metadata(&temporary)
+                .map_err(|error| error.to_string())?
+                .len();
+            if received != meta.received {
+                received = received.min(meta.received);
+            }
+        }
+        etag = meta.etag;
+        last_modified = meta.last_modified;
+    } else if temporary.exists() {
+        received = fs::metadata(&temporary)
+            .map_err(|error| error.to_string())?
+            .len();
+    }
+
+    let mut attempt = 0;
+
+    loop {
+        if control.cancelled.load(Ordering::SeqCst) {
+            cleanup_partial(&directory, &safe_name);
+            return Err("Download cancelled".into());
+        }
+
+        while control.paused.load(Ordering::SeqCst) {
+            if control.cancelled.load(Ordering::SeqCst) {
+                cleanup_partial(&directory, &safe_name);
+                return Err("Download cancelled".into());
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+
+        attempt += 1;
+
+        let client = https_client()?;
+        let mut request = client
+            .get(parsed_url.clone())
+            .header(reqwest::header::USER_AGENT, "Updainium");
+
+        if received > 0 {
+            request = request.header(reqwest::header::RANGE, format!("bytes={}-", received));
+            if let Some(etag_val) = &etag {
+                request = request.header(reqwest::header::IF_RANGE, etag_val);
+            } else if let Some(lm) = &last_modified {
+                request = request.header(reqwest::header::IF_RANGE, lm);
+            }
+        }
+
+        let mut response = match request.send().await {
+            Ok(resp) => resp,
+            Err(error) => {
+                if attempt >= max_retries {
+                    return Err(format!(
+                        "Download failed after {max_retries} attempts: {error}"
+                    ));
+                }
+                let delay = backoff_delay(attempt);
+                emit_download_progress(&app, &download_id, "downloading", received, None);
+                tokio::time::sleep(delay).await;
+                continue;
+            }
+        };
+
+        let status = response.status();
+        let total = response.content_length();
+
+        let is_resumable = matches!(
+            status,
+            reqwest::StatusCode::PARTIAL_CONTENT | reqwest::StatusCode::OK
+        );
+
+        if !is_resumable {
+            match status {
+                reqwest::StatusCode::RANGE_NOT_SATISFIABLE => {
+                    received = 0;
+                    let _ = fs::File::create(&temporary).map_err(|error| error.to_string())?;
+                    etag = None;
+                    last_modified = None;
+                    let _ = fs::remove_file(&meta_path_for(&directory, &safe_name));
+                    continue;
+                }
+                _ => {
+                    if attempt >= max_retries {
+                        return Err(format!(
+                            "Download failed with status {status} after {max_retries} attempts"
+                        ));
+                    }
+                    let delay = backoff_delay(attempt);
+                    emit_download_progress(&app, &download_id, "downloading", received, total);
+                    tokio::time::sleep(delay).await;
+                    continue;
+                }
+            }
+        }
+
+        let response_etag = response
+            .headers()
+            .get(reqwest::header::ETAG)
+            .and_then(|v| v.to_str().ok().map(|s| s.to_owned()));
+        let response_last_modified = response
+            .headers()
+            .get(reqwest::header::LAST_MODIFIED)
+            .and_then(|v| v.to_str().ok().map(|s| s.to_owned()));
+
+        let mut file: fs::File = if status == reqwest::StatusCode::PARTIAL_CONTENT {
+            fs::OpenOptions::new()
+                .append(true)
+                .create(true)
+                .open(&temporary)
+                .map_err(|error| error.to_string())?
+        } else {
+            received = 0;
+            fs::File::create(&temporary).map_err(|error| error.to_string())?
+        };
+
+        let start_received = received;
+
+        let mut hasher = Sha256::new();
+        let mut chunk_received: u64 = 0;
+        let mut last_emit = std::time::Instant::now();
+        emit_download_progress(&app, &download_id, "downloading", start_received, total);
+
+        let mut download_cancelled = false;
+        while let Some(chunk) = response.chunk().await.map_err(|error| error.to_string())? {
+            if control.cancelled.load(Ordering::SeqCst) {
+                download_cancelled = true;
+                break;
+            }
+            while control.paused.load(Ordering::SeqCst) {
+                if control.cancelled.load(Ordering::SeqCst) {
+                    download_cancelled = true;
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+            if control.cancelled.load(Ordering::SeqCst) {
+                download_cancelled = true;
+                break;
+            }
+            hasher.update(&chunk);
+            file.write_all(&chunk).map_err(|error| error.to_string())?;
+            chunk_received += chunk.len() as u64;
+            if last_emit.elapsed() >= Duration::from_millis(100) {
+                emit_download_progress(
+                    &app,
+                    &download_id,
+                    "downloading",
+                    start_received + chunk_received,
+                    total,
+                );
+                last_emit = std::time::Instant::now();
+            }
+        }
+
+        file.sync_all().map_err(|error| error.to_string())?;
+
+        if download_cancelled {
+            cleanup_partial(&directory, &safe_name);
+            return Err("Download cancelled".into());
+        }
+
+        let final_received = start_received + chunk_received;
+
+        let mut file_hasher = Sha256::new();
+        let mut hash_file = fs::File::open(&temporary).map_err(|error| error.to_string())?;
+        let mut buffer = [0u8; 8192];
+        loop {
+            let read = hash_file
+                .read(&mut buffer)
+                .map_err(|error| error.to_string())?;
+            if read == 0 {
+                break;
+            }
+            file_hasher.update(&buffer[..read]);
+        }
+        let sha256 = format!("{:x}", file_hasher.finalize());
+
+        let meta = DownloadMeta {
+            etag: response_etag.clone(),
+            last_modified: response_last_modified.clone(),
+            received: final_received,
+        };
+        save_download_meta(&directory, &safe_name, &meta)?;
+
+        emit_download_progress(&app, &download_id, "verifying", final_received, total);
+
+        if let Some(expected_sha256) = expected_sha256.as_deref() {
+            if sha256 != expected_sha256 {
+                cleanup_partial(&directory, &safe_name);
+                return Err(format!(
+                    "The downloaded file failed SHA-256 verification. Expected {expected_sha256}, got {sha256}."
+                ));
+            }
+        }
+
+        if destination.exists() {
+            fs::remove_file(&destination).map_err(|error| error.to_string())?;
+        }
+        fs::rename(&temporary, &destination).map_err(|error| error.to_string())?;
+
+        #[cfg(unix)]
+        if destination
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("appimage"))
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&destination, fs::Permissions::from_mode(0o755))
+                .map_err(|error| error.to_string())?;
+        }
+
+        let path = destination
+            .to_str()
+            .map(str::to_owned)
+            .ok_or_else(|| "The local installer path is not valid.".to_owned())?;
+        return Ok(DownloadedAsset {
+            path,
+            sha256,
+            verified: expected_sha256.is_some(),
+        });
+    }
+}
+
+fn cleanup_partial(directory: &std::path::Path, safe_name: &str) {
+    let _ = fs::remove_file(&directory.join(format!("{safe_name}.download")));
+    let _ = fs::remove_file(&meta_path_for(directory, safe_name));
+}
+
 #[tauri::command]
 fn hash_file(path: String) -> Result<String, String> {
     let mut file = fs::File::open(&path).map_err(|error| error.to_string())?;
@@ -1268,8 +1802,14 @@ mod tests {
 
     #[test]
     fn sanitizes_download_file_names() {
-        assert_eq!(sanitize_download_file_name("app 1.2.3.msi").unwrap(), "app_1.2.3.msi");
-        assert_eq!(sanitize_download_file_name("a/b/c.AppImage").unwrap(), "a_b_c.AppImage");
+        assert_eq!(
+            sanitize_download_file_name("app 1.2.3.msi").unwrap(),
+            "app_1.2.3.msi"
+        );
+        assert_eq!(
+            sanitize_download_file_name("a/b/c.AppImage").unwrap(),
+            "a_b_c.AppImage"
+        );
         assert!(sanitize_download_file_name("").is_err());
         assert!(sanitize_download_file_name(".hidden").is_err());
     }
@@ -1277,10 +1817,15 @@ mod tests {
     #[test]
     fn normalizes_expected_sha256() {
         assert_eq!(
-            normalize_expected_sha256(Some("ABC".repeat(21) + "A")).unwrap().unwrap().len(),
+            normalize_expected_sha256(Some("ABC".repeat(21) + "A"))
+                .unwrap()
+                .unwrap()
+                .len(),
             64
         );
-        assert!(normalize_expected_sha256(Some(format!("sha256:{}", "ABC".repeat(21) + "A"))).is_ok());
+        assert!(
+            normalize_expected_sha256(Some(format!("sha256:{}", "ABC".repeat(21) + "A"))).is_ok()
+        );
         assert!(normalize_expected_sha256(Some("too-short".to_owned())).is_err());
         assert_eq!(normalize_expected_sha256(None).unwrap(), None);
     }
