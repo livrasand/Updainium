@@ -120,6 +120,7 @@ import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
   let installedVersionDraft = $state("");
   let resumeSessions = $state<Record<string, ResumeSession | undefined>>({});
   let resumeLaunching = $state(false);
+  let launchingApp = $state<string | null>(null);
   let scheduledCheckRunning = false;
 
   let showFilterSheet = $state(false);
@@ -803,6 +804,27 @@ const downloadStatusLabel = $derived(
       setSourceError(source.id, detail);
     } finally {
       resumeLaunching = false;
+    }
+  }
+
+  async function launchInstalledApp(source: TrackedSource): Promise<void> {
+    if (!isInstalled(source) || launchingApp === source.id || operationInFlight(source)) return;
+    launchingApp = source.id;
+    try {
+      const launched = await invoke<boolean>("open_installed_app", {
+        appName: appNameFor(source),
+        appIdentifier: source.appIdentifier ?? null,
+        launchPath: null,
+      });
+      if (launched) {
+        showSnackbar(t("snackbar.appLaunched", { appName: appNameFor(source) }), 4000);
+      } else {
+        showSnackbar(t("snackbar.appAlreadyRunning", { appName: appNameFor(source) }), 4000);
+      }
+    } catch (error) {
+      showSnackbar(t("errors.couldNotOpenApp", { appName: appNameFor(source), error: messageOf(error) }), 6000, "error");
+    } finally {
+      launchingApp = null;
     }
   }
 
@@ -2507,6 +2529,11 @@ const downloadStatusLabel = $derived(
             <button class="detail-icon-button" type="button" aria-label={t("cards.checkAgain")} data-tooltip={t("cards.checkAgain")} onclick={() => refreshSource(selectedSource)} disabled={checking.includes(selectedSource.id)}>
               <svg xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px" fill="currentColor" class="detail-icon-filled" class:spinning={checking.includes(selectedSource.id)} aria-hidden="true"><path d="M204-318q-22-38-33-78t-11-82q0-134 93-228t227-94h7l-64-64 56-56 160 160-160 160-56-56 64-64h-7q-100 0-170 70.5T240-478q0 26 6 51t18 49l-60 60ZM481-40 321-200l160-160 56 56-64 64h7q100 0 170-70.5T720-482q0-26-6-51t-18-49l60-60q22 38 33 78t11 82q0 134-93 228t-227 94h-7l64 64-56 56Z"/></svg>
             </button>
+            {#if isInstalled(selectedSource)}
+              <button class="detail-icon-button" type="button" aria-label={t("dialogs.openAppAria", { name: selectedSource.repo })} data-tooltip={t("dialogs.openApp")} onclick={() => void launchInstalledApp(selectedSource)} disabled={launchingApp === selectedSource.id || operationInFlight(selectedSource)}>
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="24px" width="24px" fill="currentColor" class="detail-icon-filled" aria-hidden="true"><path d="M5,21q-0.83,0-1.41-0.59T3,19V5Q3,4.17 3.59,3.59T5,3h7V5H5V19H19V12h2v7q0,0.82-0.59,1.41T19,21H5Zm4.7-5.3L8.3,14.3L17.6,5H14V3h7v7H19V6.4L9.7,15.7Z"/></svg>
+              </button>
+            {/if}
             <button class="detail-icon-button" type="button" aria-label={t("dialogs.removeAppAria", { name: selectedSource.repo })} data-tooltip={t("dialogs.removeApp")} onclick={async () => { if (await removeSource(selectedSource)) selectedSourceId = null; }}>
               <svg xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px" fill="currentColor" class="detail-icon-filled" aria-hidden="true"><path d="M280-120q-33 0-56.5-23.5T200-200v-520h-40v-80h200v-40h240v40h200v80h-40v520q0 33-23.5 56.5T680-120H280Zm400-600H280v520h400v-520ZM360-280h80v-360h-80v360Zm160 0h80v-360h-80v360ZM280-720v520-520Z"/></svg>
             </button>
@@ -2741,6 +2768,22 @@ aria-label={t("dialogs.checkForUpdates")}
                     <span class="release-date" title={t("library.releaseDate")}>{releaseDateLabel(source.releaseDate)}</span>
                   </span>
                 </div>
+                {#if isInstalled(source)}
+                  <button
+                    class="app-launch-button"
+                    type="button"
+                    aria-label={t("dialogs.openAppAria", { name: appNameFor(source) })}
+                    data-tooltip={t("dialogs.openApp")}
+                    disabled={launchingApp === source.id || operationInFlight(source)}
+                    onclick={(event) => {
+                      event.stopPropagation();
+                      void launchInstalledApp(source);
+                    }}
+                    onkeydown={(event) => event.stopPropagation()}
+                  >
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="24px" width="24px" fill="currentColor" aria-hidden="true"><path d="M5,21q-0.83,0-1.41-0.59T3,19V5Q3,4.17 3.59,3.59T5,3h7V5H5V19H19V12h2v7q0,0.82-0.59,1.41T19,21H5Zm4.7-5.3L8.3,14.3L17.6,5H14V3h7v7H19V6.4L9.7,15.7Z"/></svg>
+                  </button>
+                {/if}
               </article>
             </Card>
           {/each}
@@ -3170,6 +3213,12 @@ aria-label={t("dialogs.checkForUpdates")}
   .app-card-content { display: flex; min-height: inherit; align-items: center; gap: 15px; padding: 17px 16px; }
   .app-open-button { display: flex; min-width: 0; flex: 1; align-items: center; gap: 15px; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; }
   .app-open-button:focus-visible { outline: 2px solid var(--accent, #705394); outline-offset: 4px; border-radius: 8px; }
+  .app-launch-button { display: grid; width: 40px; height: 40px; flex: 0 0 auto; place-items: center; padding: 0; border: 1px solid transparent; border-radius: 50%; background: transparent; color: var(--muted, #56515d); cursor: pointer; transition: background .16s ease, color .16s ease, transform .16s ease; }
+  .app-launch-button:hover:not(:disabled) { background: var(--surface-muted, #eee7f0); color: var(--accent, #705394); }
+  .app-launch-button:active:not(:disabled) { transform: scale(.96); }
+  .app-launch-button:focus-visible { outline: 2px solid var(--accent, #705394); outline-offset: 2px; }
+  .app-launch-button:disabled { opacity: .5; cursor: wait; }
+  .app-launch-button svg { width: 20px; height: 20px; fill: currentColor; }
   .avatar-status { position: relative; flex: 0 0 auto; }
   .avatar-open-button { display: block; padding: 0; border: 0; border-radius: 50%; background: transparent; cursor: pointer; }
   .avatar-open-button:focus-visible { outline: 2px solid var(--accent, #705394); outline-offset: 4px; }
@@ -3365,6 +3414,8 @@ aria-label={t("dialogs.checkForUpdates")}
     .search-box { width: 100%; }
     .app-card-content { align-items: flex-start; gap: 10px; padding: 13px 11px; }
     .app-open-button { gap: 10px; }
+    .app-launch-button { width: 34px; height: 34px; }
+    .app-launch-button svg { width: 18px; height: 18px; }
     .app-avatar { width: 36px; height: 36px; border-radius: 21px; font-size: 16px; }
     .app-title-row { flex-wrap: wrap; gap: 5px; }
     .app-name { font-size: 12px; }
@@ -3635,6 +3686,7 @@ aria-label={t("dialogs.checkForUpdates")}
     .search-box { height: 54px; }
     .app-card-content { min-height: 96px; gap: 12px; padding: 15px 16px; }
     .app-open-button { gap: 12px; }
+    .app-launch-button { width: 36px; height: 36px; }
     .app-avatar { width: 50px; height: 50px; }
     .app-name { font-size: 18px; }
     .repo-link { font-size: 13px; }
