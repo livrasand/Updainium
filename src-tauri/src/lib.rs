@@ -14,8 +14,6 @@ mod deep_link;
 mod github;
 mod process;
 use sha2::{Digest, Sha256};
-#[cfg(not(target_os = "macos"))]
-use tauri::menu::Submenu;
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
@@ -170,12 +168,6 @@ pub fn run() {
                 }
                 app.set_menu(menu)?;
             }
-            #[cfg(not(target_os = "macos"))]
-            {
-                let app_menu = Submenu::new(app, "Updainium", true)?;
-                app.set_menu(Menu::with_items(app, &[&app_menu])?)?;
-            }
-
             deep_link::install(app);
 
             let startup_urls: Vec<String> = app
