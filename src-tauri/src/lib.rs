@@ -4,6 +4,7 @@ use std::{
     collections::HashMap,
     fs,
     io::{Read, Write},
+    path::Path,
     process::Command,
     sync::atomic::{AtomicBool, Ordering},
     sync::Arc,
@@ -39,6 +40,30 @@ struct DownloadedAsset {
 
 #[derive(serde::Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
+struct CachedInstaller {
+    file_name: String,
+    path: String,
+    size: u64,
+    source_id: Option<String>,
+}
+
+#[derive(serde::Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct InstallerCacheInfo {
+    directory: String,
+    installers: Vec<CachedInstaller>,
+    total_size: u64,
+}
+
+#[derive(serde::Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct InstallerCacheCleanup {
+    removed_count: usize,
+    freed_bytes: u64,
+}
+
+#[derive(serde::Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
 struct DownloadProgress {
     download_id: String,
     phase: &'static str,
@@ -63,6 +88,8 @@ struct DownloadMeta {
     etag: Option<String>,
     last_modified: Option<String>,
     received: u64,
+    #[serde(default)]
+    source_id: Option<String>,
 }
 
 fn emit_download_progress(
@@ -296,7 +323,9 @@ pub fn run() {
             fetch_release_metadata,
             fetch_repository_icon,
             open_cached_installer,
-            open_in_editor
+            open_in_editor,
+            get_installer_cache_info,
+            clear_installer_cache
         ])
         .manage(DownloadsState::default())
         .run(tauri::generate_context!())
@@ -1317,6 +1346,8 @@ async fn download_release_asset(
     file_name: String,
     expected_sha256: Option<String>,
     download_id: String,
+    source_id: Option<String>,
+    previous_path: Option<String>,
 ) -> Result<DownloadedAsset, String> {
     let parsed_url = parse_https_url(&url, "The download must come from an HTTPS source.")?;
     let expected_sha256 = normalize_expected_sha256(expected_sha256)?;
@@ -1348,7 +1379,7 @@ async fn download_release_asset(
             return Err("Cache directory is group- or world-writable".into());
         }
     }
-    let destination = directory.join(safe_name);
+    let destination = directory.join(&safe_name);
     let temporary = destination.with_extension("download");
     let mut file = fs::File::create(&temporary).map_err(|error| error.to_string())?;
     let mut hasher = Sha256::new();
@@ -1390,6 +1421,13 @@ async fn download_release_asset(
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(&destination, fs::Permissions::from_mode(0o755))
             .map_err(|error| error.to_string())?;
+    }
+
+    if let Some(previous_path) = previous_path.as_deref() {
+        cleanup_previous_installer_path(&directory, previous_path, &safe_name);
+    }
+    if let Some(source_id) = source_id.as_deref() {
+        cleanup_previous_installers_for_source(&directory, &safe_name, source_id);
     }
 
     let path = destination
@@ -1461,6 +1499,9 @@ async fn resume_download(app: tauri::AppHandle, download_id: String) -> Result<(
 }
 
 #[tauri::command]
+// Tauri exposes command arguments as a flat object, so this boundary keeps the
+// frontend call sites direct instead of nesting options in a struct.
+#[allow(clippy::too_many_arguments)]
 async fn download_release_asset_resilient(
     app: tauri::AppHandle,
     url: String,
@@ -1468,6 +1509,8 @@ async fn download_release_asset_resilient(
     expected_sha256: Option<String>,
     download_id: String,
     max_retries: Option<u32>,
+    source_id: Option<String>,
+    previous_path: Option<String>,
 ) -> Result<DownloadedAsset, String> {
     let max_retries = max_retries.unwrap_or(5);
     let parsed_url = parse_https_url(&url, "The download must come from an HTTPS source.")?;
@@ -1692,6 +1735,7 @@ async fn download_release_asset_resilient(
             etag: response_etag.clone(),
             last_modified: response_last_modified.clone(),
             received: final_received,
+            source_id: source_id.clone(),
         };
         save_download_meta(&directory, &safe_name, &meta)?;
 
@@ -1721,6 +1765,13 @@ async fn download_release_asset_resilient(
                 .map_err(|error| error.to_string())?;
         }
 
+        if let Some(previous_path) = previous_path.as_deref() {
+            cleanup_previous_installer_path(&directory, previous_path, &safe_name);
+        }
+        if let Some(source_id) = source_id.as_deref() {
+            cleanup_previous_installers_for_source(&directory, &safe_name, source_id);
+        }
+
         let path = destination
             .to_str()
             .map(str::to_owned)
@@ -1734,8 +1785,222 @@ async fn download_release_asset_resilient(
 }
 
 fn cleanup_partial(directory: &std::path::Path, safe_name: &str) {
-    let _ = fs::remove_file(&directory.join(format!("{safe_name}.download")));
-    let _ = fs::remove_file(&meta_path_for(directory, safe_name));
+    let _ = fs::remove_file(directory.join(safe_name).with_extension("download"));
+    let _ = fs::remove_file(meta_path_for(directory, safe_name));
+}
+
+fn is_installer_sidecar(path: &Path) -> bool {
+    matches!(
+        path.extension()
+            .and_then(|extension| extension.to_str())
+            .map(str::to_ascii_lowercase)
+            .as_deref(),
+        Some("meta") | Some("download") | Some("tmp")
+    )
+}
+
+fn is_cached_installer(path: &Path) -> bool {
+    if !path.is_file() {
+        return false;
+    }
+    let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+        return false;
+    };
+    if name.starts_with('.') {
+        return false;
+    }
+    !is_installer_sidecar(path)
+}
+
+fn file_size(path: &Path) -> u64 {
+    fs::metadata(path)
+        .map(|metadata| metadata.len())
+        .unwrap_or(0)
+}
+
+struct RemovedInstaller {
+    installer: bool,
+    bytes: u64,
+}
+
+fn remove_cached_installer(directory: &Path, file_name: &str) -> RemovedInstaller {
+    let installer_path = directory.join(file_name);
+    let installer_size = file_size(&installer_path);
+    let installer = fs::remove_file(&installer_path).is_ok();
+    let mut bytes = if installer { installer_size } else { 0 };
+
+    for sidecar in [
+        directory.join(file_name).with_extension("download"),
+        meta_path_for(directory, file_name),
+    ] {
+        let size = file_size(&sidecar);
+        if fs::remove_file(&sidecar).is_ok() {
+            bytes += size;
+        }
+    }
+
+    RemovedInstaller { installer, bytes }
+}
+
+fn cleanup_previous_installer_path(
+    directory: &Path,
+    previous_path: &str,
+    current_name: &str,
+) -> u64 {
+    let previous = Path::new(previous_path);
+    let Some(file_name) = previous.file_name().and_then(|name| name.to_str()) else {
+        return 0;
+    };
+    if file_name == current_name {
+        return 0;
+    }
+    let Some(parent) = previous.parent() else {
+        return 0;
+    };
+    let parent_is_cache = match (fs::canonicalize(parent), fs::canonicalize(directory)) {
+        (Ok(parent), Ok(directory)) => parent == directory,
+        _ => false,
+    };
+    if !parent_is_cache {
+        return 0;
+    }
+    remove_cached_installer(directory, file_name).bytes
+}
+
+fn cleanup_previous_installers_for_source(
+    directory: &Path,
+    current_name: &str,
+    source_id: &str,
+) -> u64 {
+    if source_id.is_empty() {
+        return 0;
+    }
+    let Ok(entries) = fs::read_dir(directory) else {
+        return 0;
+    };
+    let mut freed_bytes = 0;
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        let Some(file_name) = name.strip_suffix(".meta") else {
+            continue;
+        };
+        if file_name == current_name {
+            continue;
+        }
+        let Some(meta) = fs::read_to_string(entry.path())
+            .ok()
+            .and_then(|content| serde_json::from_str::<DownloadMeta>(&content).ok())
+        else {
+            continue;
+        };
+        if meta.source_id.as_deref() != Some(source_id) {
+            continue;
+        }
+        freed_bytes += remove_cached_installer(directory, file_name).bytes;
+    }
+    freed_bytes
+}
+
+#[tauri::command]
+fn get_installer_cache_info(app: tauri::AppHandle) -> Result<InstallerCacheInfo, String> {
+    let directory = app
+        .path()
+        .app_cache_dir()
+        .map_err(|error| error.to_string())?;
+
+    let mut installers = Vec::new();
+    let mut total_size = 0;
+    if directory.is_dir() {
+        for entry in fs::read_dir(&directory).map_err(|error| error.to_string())? {
+            let entry = entry.map_err(|error| error.to_string())?;
+            let path = entry.path();
+            if !is_cached_installer(&path) {
+                continue;
+            }
+            let Some(file_name) = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .map(str::to_owned)
+            else {
+                continue;
+            };
+            let size = entry.metadata().map(|metadata| metadata.len()).unwrap_or(0);
+            let source_id =
+                load_download_meta(&directory, &file_name).and_then(|meta| meta.source_id);
+            total_size += size;
+            installers.push(CachedInstaller {
+                file_name,
+                path: path.to_string_lossy().to_string(),
+                size,
+                source_id,
+            });
+        }
+    }
+
+    installers.sort_by(|left, right| {
+        right
+            .size
+            .cmp(&left.size)
+            .then_with(|| left.file_name.cmp(&right.file_name))
+    });
+
+    Ok(InstallerCacheInfo {
+        directory: directory.to_string_lossy().to_string(),
+        installers,
+        total_size,
+    })
+}
+
+#[tauri::command]
+fn clear_installer_cache(app: tauri::AppHandle) -> Result<InstallerCacheCleanup, String> {
+    let directory = app
+        .path()
+        .app_cache_dir()
+        .map_err(|error| error.to_string())?;
+    if !directory.is_dir() {
+        return Ok(InstallerCacheCleanup {
+            removed_count: 0,
+            freed_bytes: 0,
+        });
+    }
+
+    let mut installer_names = Vec::new();
+    for entry in fs::read_dir(&directory).map_err(|error| error.to_string())? {
+        let entry = entry.map_err(|error| error.to_string())?;
+        let path = entry.path();
+        if is_cached_installer(&path) {
+            if let Some(file_name) = path.file_name().and_then(|name| name.to_str()) {
+                installer_names.push(file_name.to_owned());
+            }
+        }
+    }
+
+    let mut removed_count = 0;
+    let mut freed_bytes = 0;
+    for file_name in installer_names {
+        let removed = remove_cached_installer(&directory, &file_name);
+        if removed.installer {
+            removed_count += 1;
+        }
+        freed_bytes += removed.bytes;
+    }
+
+    // Remove partial downloads and orphaned metadata left behind by interrupted downloads.
+    for entry in fs::read_dir(&directory).map_err(|error| error.to_string())? {
+        let entry = entry.map_err(|error| error.to_string())?;
+        let path = entry.path();
+        if path.is_file() && is_installer_sidecar(&path) {
+            let size = file_size(&path);
+            if fs::remove_file(&path).is_ok() {
+                freed_bytes += size;
+            }
+        }
+    }
+
+    Ok(InstallerCacheCleanup {
+        removed_count,
+        freed_bytes,
+    })
 }
 
 #[tauri::command]
@@ -1835,5 +2100,92 @@ mod tests {
             reqwest::Url::parse("https://codeberg.org/api/v1/repos/a/b/releases/latest").unwrap();
         assert_eq!(token_for_host(&gitea_url, Some("token")), None);
         assert_eq!(token_for_host(&github_url, None), None);
+    }
+
+    fn temporary_cache_directory(label: &str) -> std::path::PathBuf {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let directory =
+            std::env::temp_dir().join(format!("updainium-{label}-{}-{unique}", std::process::id()));
+        fs::create_dir_all(&directory).unwrap();
+        directory
+    }
+
+    fn write_download_meta(directory: &Path, file_name: &str, source_id: &str) {
+        let meta = DownloadMeta {
+            etag: None,
+            last_modified: None,
+            received: 0,
+            source_id: Some(source_id.to_owned()),
+        };
+        fs::write(
+            meta_path_for(directory, file_name),
+            serde_json::to_string(&meta).unwrap(),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn identifies_installer_files_and_sidecars() {
+        let directory = temporary_cache_directory("cache-filter");
+        fs::write(directory.join("app.msi"), b"installer").unwrap();
+        fs::write(directory.join("app.msi.meta"), b"{}").unwrap();
+        fs::write(directory.join("app.download"), b"partial").unwrap();
+
+        assert!(is_cached_installer(&directory.join("app.msi")));
+        assert!(!is_cached_installer(&directory.join("app.msi.meta")));
+        assert!(!is_cached_installer(&directory.join("app.download")));
+
+        let _ = fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn reads_download_metadata_written_before_source_tracking() {
+        let meta: DownloadMeta =
+            serde_json::from_str(r#"{"etag":"abc","lastModified":null,"received":42}"#).unwrap();
+        assert_eq!(meta.received, 42);
+        assert_eq!(meta.source_id, None);
+    }
+
+    #[test]
+    fn removes_the_previous_installer_of_the_same_source() {
+        let directory = temporary_cache_directory("cache-source");
+        fs::write(directory.join("app-1.msi"), b"old").unwrap();
+        write_download_meta(&directory, "app-1.msi", "source-1");
+        fs::write(directory.join("app-2.msi"), b"new").unwrap();
+        write_download_meta(&directory, "app-2.msi", "source-1");
+        fs::write(directory.join("other.msi"), b"other").unwrap();
+        write_download_meta(&directory, "other.msi", "source-2");
+
+        let freed = cleanup_previous_installers_for_source(&directory, "app-2.msi", "source-1");
+
+        assert!(freed >= 3);
+        assert!(!directory.join("app-1.msi").exists());
+        assert!(!directory.join("app-1.msi.meta").exists());
+        assert!(directory.join("app-2.msi").exists());
+        assert!(directory.join("other.msi").exists());
+
+        let _ = fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn only_removes_previous_installers_inside_the_cache() {
+        let directory = temporary_cache_directory("cache-outside");
+        let outside = directory.parent().unwrap().join(format!(
+            "{}.msi",
+            directory.file_name().unwrap().to_string_lossy()
+        ));
+        fs::write(&outside, b"keep").unwrap();
+
+        let freed =
+            cleanup_previous_installer_path(&directory, outside.to_str().unwrap(), "app.msi");
+
+        assert_eq!(freed, 0);
+        assert!(outside.exists());
+
+        let _ = fs::remove_file(&outside);
+        let _ = fs::remove_dir_all(&directory);
     }
 }

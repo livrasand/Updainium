@@ -142,6 +142,7 @@ export function createDownloadManager(dependencies: DownloadDependencies) {
     setState(source.id, { status: "downloading", received: 0, total: null, retryCount: 0 });
 
     const now = dependencies.now ?? (() => Date.now());
+    const previousDownloadPath = source.downloadPath;
     let working: TrackedSource = {
       ...source,
       error: "",
@@ -209,6 +210,8 @@ export function createDownloadManager(dependencies: DownloadDependencies) {
           expectedSha256: working.sha256 ?? null,
           downloadId: working.id,
           maxRetries: MAX_RETRIES,
+          sourceId: working.id,
+          previousPath: previousDownloadPath ?? null,
         });
 
         dependencies.onProgress?.({

@@ -1460,6 +1460,8 @@ const downloadStatusLabel = $derived(
           fileName: source.assetName,
           expectedSha256: source.sha256 ?? null,
           downloadId: source.id,
+          sourceId: source.id,
+          previousPath: source.downloadPath ?? null,
         });
         sources = sources.map((item) =>
           item.id === source.id

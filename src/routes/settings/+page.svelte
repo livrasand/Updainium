@@ -19,10 +19,62 @@ import { locale, locales, t } from "#lib/i18n";
   let releaseNotesTranslationEnabled = $state(false);
   let releaseNotesTranslationLanguage = $state("en");
   let translationCacheStatus = $state("");
+  type InstallerCacheInfo = {
+    directory: string;
+    installers: { fileName: string; path: string; size: number }[];
+    totalSize: number;
+  };
+  type InstallerCacheCleanup = { removedCount: number; freedBytes: number };
+  let installerCacheDirectory = $state("");
+  let installerCacheSize = $state(0);
+  let installerCacheCount = $state(0);
+  let installerCacheBusy = $state(false);
+  let installerCacheStatus = $state("");
 
   function clearTranslationCache(): void {
     const removed = clearReleaseNotesTranslationCache();
     translationCacheStatus = removed === 1 ? t("settingsPage.translationCacheCleared") : t("settingsPage.translationCacheClearedPlural", { count: removed });
+  }
+
+  function formatBytes(value: number): string {
+    if (value >= 1024 ** 3) return `${(value / 1024 ** 3).toFixed(1)} GB`;
+    if (value >= 1024 ** 2) return `${(value / 1024 ** 2).toFixed(1)} MB`;
+    if (value >= 1024) return `${(value / 1024).toFixed(1)} kB`;
+    return `${value} B`;
+  }
+
+  async function refreshInstallerCache(): Promise<void> {
+    try {
+      const info = await invoke<InstallerCacheInfo>("get_installer_cache_info");
+      installerCacheDirectory = info.directory;
+      installerCacheSize = info.totalSize;
+      installerCacheCount = info.installers.length;
+    } catch {
+      // The cache summary is informational; downloads still work if it cannot be read.
+    }
+  }
+
+  async function clearInstallerCache(): Promise<void> {
+    if (installerCacheBusy) return;
+    installerCacheBusy = true;
+    installerCacheStatus = "";
+    try {
+      const result = await invoke<InstallerCacheCleanup>("clear_installer_cache");
+      if (result.removedCount === 0 && result.freedBytes > 0) {
+        installerCacheStatus = t("settingsPage.installerCacheClearedLeftovers", { size: formatBytes(result.freedBytes) });
+      } else if (result.removedCount === 0) {
+        installerCacheStatus = t("settingsPage.installerCacheNothingToDelete");
+      } else if (result.removedCount === 1) {
+        installerCacheStatus = t("settingsPage.installerCacheClearedOne", { size: formatBytes(result.freedBytes) });
+      } else {
+        installerCacheStatus = t("settingsPage.installerCacheClearedMany", { count: result.removedCount, size: formatBytes(result.freedBytes) });
+      }
+      await refreshInstallerCache();
+    } catch (cause) {
+      installerCacheStatus = t("settingsPage.installerCacheClearFailed", { error: messageOf(cause) });
+    } finally {
+      installerCacheBusy = false;
+    }
   }
   let releaseNotesTranslationConfirmOpen = $state(false);
   let releaseNotesTranslationPending = $state(false);
@@ -426,6 +478,7 @@ import { locale, locales, t } from "#lib/i18n";
 
   onMount(async () => {
     await loadSettings();
+    void refreshInstallerCache();
     backgroundEnabled = getSettings().backgroundEnabled;
     updateCheckInterval = normalizeUpdateCheckInterval(getSetting("plugins.updateChecks.interval"));
     releaseNotesTranslationEnabled = getSetting("plugins.releaseNotes.enabled") === true;
@@ -717,6 +770,30 @@ import { locale, locales, t } from "#lib/i18n";
           {/if}
         </div>
       </section>
+      <section class="settings-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="installer-cache-heading" style="margin-top: 24px;">
+        <h2 id="installer-cache-heading">{t("settingsPage.installerCache")}</h2>
+        <div class="group-body">
+          <p>{t("settingsPage.installerCacheDesc")}</p>
+          <p class="installer-cache-summary">
+            {installerCacheCount === 0
+              ? t("settingsPage.installerCacheEmpty")
+              : installerCacheCount === 1
+                ? t("settingsPage.installerCacheUsageOne", { size: formatBytes(installerCacheSize) })
+                : t("settingsPage.installerCacheUsageMany", { size: formatBytes(installerCacheSize), count: installerCacheCount })}
+          </p>
+          {#if installerCacheDirectory}
+            <p class="installer-cache-path">{installerCacheDirectory}</p>
+          {/if}
+          <div class="actions">
+            <button class="secondary" type="button" disabled={!ready || installerCacheBusy} onclick={() => void clearInstallerCache()}>
+              {installerCacheBusy ? t("settingsPage.installerCacheClearing") : t("settingsPage.clearInstallerCacheBtn")}
+            </button>
+          </div>
+          {#if installerCacheStatus}
+            <p role="status" aria-live="polite" style="font-size: 13px;">{installerCacheStatus}</p>
+          {/if}
+        </div>
+      </section>
       <section class="settings-group backup-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="backup-heading">
         <h2 id="backup-heading">{t("settingsPage.backups")}</h2>
         <div class="group-body">
@@ -916,6 +993,8 @@ import { locale, locales, t } from "#lib/i18n";
   .backup-group { margin-top: 24px; }
   .group-body { padding: 0 26px 24px; }
   .group-body p { color: var(--muted); line-height: 1.55; }
+  .group-body .installer-cache-summary { margin: 12px 0 0; color: var(--text); font-weight: 500; }
+  .group-body .installer-cache-path { margin: 6px 0 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow-wrap: anywhere; }
   .group-body ul { padding-left: 22px; line-height: 1.7; overflow-wrap: anywhere; }
   .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
   button { border: 1px solid transparent; border-radius: 22px; padding: 11px 18px; background: var(--accent); color: var(--page); font: inherit; font-weight: 500; cursor: pointer; }
