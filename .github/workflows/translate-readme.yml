@@ -1,11 +1,6 @@
 name: Translate README
 
 on:
-  push:
-    branches:
-      - master
-    paths:
-      - README.md
   workflow_dispatch:
 
 permissions:
@@ -152,6 +147,71 @@ jobs:
           LANG: ur
           LANG_NAME: اردو
           FLAG: pk
+          SOURCE_LANG: en
+          SHOW_PERCENTAGE: "false"
+
+      - name: Wait before next translation
+        run: sleep 30
+
+      - name: Translate README - Russian
+        continue-on-error: true
+        uses: livrasand/gh-translate-readme@v1.0.0
+        with:
+          LANG: ru
+          LANG_NAME: Русский
+          FLAG: ru
+          SOURCE_LANG: en
+          SHOW_PERCENTAGE: "false"
+
+      - name: Wait before next translation
+        run: sleep 30
+
+      - name: Translate README - German
+        continue-on-error: true
+        uses: livrasand/gh-translate-readme@v1.0.0
+        with:
+          LANG: de
+          LANG_NAME: Deutsch
+          FLAG: de
+          SOURCE_LANG: en
+          SHOW_PERCENTAGE: "false"
+
+      - name: Wait before next translation
+        run: sleep 30
+
+      - name: Translate README - Japanese
+        continue-on-error: true
+        uses: livrasand/gh-translate-readme@v1.0.0
+        with:
+          LANG: ja
+          LANG_NAME: 日本語
+          FLAG: jp
+          SOURCE_LANG: en
+          SHOW_PERCENTAGE: "false"
+
+      - name: Wait before next translation
+        run: sleep 30
+
+      - name: Translate README - Nigerian Pidgin
+        continue-on-error: true
+        uses: livrasand/gh-translate-readme@v1.0.0
+        with:
+          LANG: pcm
+          LANG_NAME: Naijá
+          FLAG: ng
+          SOURCE_LANG: en
+          SHOW_PERCENTAGE: "false"
+
+      - name: Wait before next translation
+        run: sleep 30
+
+      - name: Translate README - Egyptian Arabic
+        continue-on-error: true
+        uses: livrasand/gh-translate-readme@v1.0.0
+        with:
+          LANG: arz
+          LANG_NAME: العربية المصرية
+          FLAG: eg
           SOURCE_LANG: en
           SHOW_PERCENTAGE: "false"
 

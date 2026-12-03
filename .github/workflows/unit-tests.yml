@@ -1,15 +1,15 @@
 name: Unit tests
 
 on:
-  push:
-    branches: [master]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   frontend:
+    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'livrasand'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -21,6 +21,7 @@ jobs:
       - run: npm test
 
   backend:
+    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'livrasand'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

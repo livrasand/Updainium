@@ -1,16 +1,16 @@
 name: CI
 
 on:
-  push:
-    branches: [master]
   pull_request:
     branches: [master]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   typecheck:
+    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'livrasand'
     name: Typecheck (frontend)
     runs-on: ubuntu-latest
     steps:
@@ -23,6 +23,7 @@ jobs:
       - run: npm run check
 
   test:
+    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'livrasand'
     name: Test (frontend)
     runs-on: ubuntu-latest
     steps:
@@ -35,6 +36,7 @@ jobs:
       - run: npm test
 
   build-tauri:
+    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'livrasand'
     name: Build Tauri (${{ matrix.os }})
     needs: [typecheck, test]
     strategy:

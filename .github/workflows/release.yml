@@ -1,9 +1,6 @@
 name: Publish release
 
 on:
-  push:
-    branches:
-      - beta
   workflow_dispatch:
     inputs:
       tag_name:
