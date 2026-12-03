@@ -83,6 +83,45 @@ test("buildTrackedSource rejects invalid regular expression patterns", () => {
   assert.equal(exact.assetPattern, "app(");
 });
 
+test("buildTrackedSource stores launch arguments and environment variables", () => {
+  const source = buildTrackedSource(
+    {
+      url: "https://github.com/owner/repo",
+      launchArguments: " --ozone-platform=wayland ",
+      launchEnvironment: "ELECTRON_OZONE_PLATFORM_HINT=auto\n\nWEBKIT_DISABLE_DMABUF_RENDERER=1\n",
+    },
+    [],
+  );
+  assert.equal(source.launchArguments, "--ozone-platform=wayland");
+  assert.equal(
+    source.launchEnvironment,
+    "ELECTRON_OZONE_PLATFORM_HINT=auto\nWEBKIT_DISABLE_DMABUF_RENDERER=1",
+  );
+  assert.equal(
+    buildTrackedSource({ url: "https://github.com/owner/repo" }, []).launchEnvironment,
+    undefined,
+  );
+});
+
+test("buildTrackedSource rejects malformed environment variables", () => {
+  assert.throws(
+    () =>
+      buildTrackedSource(
+        { url: "https://github.com/owner/repo", launchEnvironment: "MISSING_EQUALS" },
+        [],
+      ),
+    /NAME=value/,
+  );
+  assert.throws(
+    () =>
+      buildTrackedSource(
+        { url: "https://github.com/owner/repo", launchEnvironment: "1INVALID=value" },
+        [],
+      ),
+    /letters, numbers, and underscores/,
+  );
+});
+
 test("validateAddAppInput preserves current source fields when editing the same URL", () => {
   const current = {
     id: "existing",

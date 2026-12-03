@@ -4,6 +4,8 @@ import type { TrackedSource } from "./catalog.ts";
 export type SourceInput = {
   url: string;
   appIdentifier?: string;
+  launchArguments?: string;
+  launchEnvironment?: string;
   extension?: string;
   architecture?: Architecture;
   assetPattern?: string;
@@ -21,6 +23,31 @@ export function normalizeExtension(input: string | undefined | null): string | u
 
 export function isValidExtension(extension: string): boolean {
   return extensionPattern.test(extension);
+}
+
+export function normalizeLaunchArguments(input: string | undefined | null): string | undefined {
+  const trimmed = (input ?? "").trim();
+  return trimmed ? trimmed : undefined;
+}
+
+export function normalizeLaunchEnvironment(input: string | undefined | null): string | undefined {
+  const lines = (input ?? "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  for (const line of lines) {
+    const separator = line.indexOf("=");
+    if (separator <= 0) {
+      throw new Error("Each environment variable must use NAME=value.");
+    }
+    const name = line.slice(0, separator).trim();
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
+      throw new Error(
+        "Environment variable names may contain only letters, numbers, and underscores, and cannot start with a number.",
+      );
+    }
+  }
+  return lines.length ? lines.join("\n") : undefined;
 }
 
 export function normalizeArchitecture(input: string | undefined | null): Architecture {
@@ -68,6 +95,8 @@ export function validateAddAppInput(
   extension?: string;
   architecture: Architecture;
   appIdentifier?: string;
+  launchArguments?: string;
+  launchEnvironment?: string;
   assetPattern?: string;
   assetPatternMode?: AssetPatternMode;
 } {
@@ -90,11 +119,15 @@ export function validateAddAppInput(
     throw new Error("This repository is already in your catalog.");
   }
   const appIdentifier = input.appIdentifier?.trim() || undefined;
+  const launchArguments = normalizeLaunchArguments(input.launchArguments);
+  const launchEnvironment = normalizeLaunchEnvironment(input.launchEnvironment);
   return {
     url,
     extension,
     architecture: normalizeArchitecture(input.architecture),
     appIdentifier,
+    launchArguments,
+    launchEnvironment,
     assetPattern,
     assetPatternMode,
   };
@@ -132,6 +165,8 @@ export function buildTrackedSource(
     repo,
     url: normalizedUrl,
     appIdentifier: validated.appIdentifier,
+    launchArguments: validated.launchArguments,
+    launchEnvironment: validated.launchEnvironment,
     assetExtension: validated.extension,
     assetArchitecture: validated.architecture,
     assetPattern: validated.assetPattern,
