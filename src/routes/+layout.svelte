@@ -405,6 +405,10 @@
 {/if}
 
 <style>
+  :global(:root) { color-scheme: light; }
+  @media (prefers-color-scheme: dark) {
+    :global(:root) { color-scheme: dark; }
+  }
   .app-tooltip {
     position: fixed;
     z-index: 2147483000;

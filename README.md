@@ -52,6 +52,9 @@
 
 Install and update desktop apps directly from their official releases.
 
+[![Downloads](https://img.shields.io/github/downloads/livrasand/Updainium/total)](https://github.com/livrasand/Updainium/releases) [![GitHub Sponsors](https://img.shields.io/github/sponsors/livrasand?style=flat&logo=githubsponsors&labelColor=white&color=white)](https://github.com/sponsors/livrasand) 
+[![Docs](https://img.shields.io/badge/The%20Wiki-📖-brightgreen.svg)](https://github.com/livrasand/Updainium/wiki)
+
 ## What is Updainium?
 
 **Updainium is a free, open-source desktop application updater for Windows, macOS, and Linux.** It watches the release pages of the apps you track, tells you when a new version is available, picks the installer that matches your OS and architecture, verifies the published SHA-256 checksum when the source provides one, and opens the installer — only after you approve it.
