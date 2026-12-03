@@ -115,6 +115,32 @@ test("downloadAndOpenFlow requires an asset URL", async () => {
   assert.match(result.error ?? "", /no downloadable release asset/);
 });
 
+test("downloadAndOpenFlow asks the backend to remove the previous installer", async () => {
+  let downloadArgs = null;
+
+  const result = await downloadAndOpenFlow(
+    { ...source, downloadPath: "/cache/app-1.2.2.msi" },
+    {
+      invoke: async (command, args) => {
+        if (command === "download_release_asset_resilient") {
+          downloadArgs = args;
+          return {
+            path: "/cache/app-1.2.3.msi",
+            sha256: source.sha256,
+            verified: true,
+          };
+        }
+        throw new Error(`unexpected command ${command}`);
+      },
+      openPath: async () => {},
+    },
+  );
+
+  assert.equal(result.ok, true);
+  assert.equal(downloadArgs.sourceId, source.id);
+  assert.equal(downloadArgs.previousPath, "/cache/app-1.2.2.msi");
+});
+
 test("DownloadManager pauses and resumes downloads", async () => {
   const manager = createDownloadManager({
     invoke: async (command) => {
