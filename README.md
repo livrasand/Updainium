@@ -137,9 +137,9 @@ Bug reports, documentation, translations, tests and plugin ideas are welcome.
 - Browse [good first issues](https://github.com/livrasand/Updainium/issues)
 - Start a discussion in [Discussions](https://github.com/livrasand/Updainium/discussions)
 
-> **Development branches:** I use the `beta` branch for active development (canary with each commit, `beta` every few days or weeks). The `main` branch is for the stable release only, published after the `beta` stabilizes for a few weeks or months.
-
 You can use GitHub Codespaces for online development:
+
+[![][codespaces-shield]][codespaces-link]
 
 ## Frequently Asked Questions
 

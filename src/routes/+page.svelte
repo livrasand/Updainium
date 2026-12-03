@@ -21,6 +21,7 @@ import { translateReleaseNotes } from "#lib/releaseNotes";
   import { getSettings, getSetting, loadSettings, setSetting, updateSettings } from "#lib/settings.svelte";
   import { showSnackbar } from "#lib/snackbar.svelte";
   import { createDownloadManager } from "#lib/downloadFlow";
+  import { normalizeLaunchArguments, normalizeLaunchEnvironment } from "#lib/sourceValidation";
 import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
   import { availableUpdateSignature, isUpdateCheckDue, normalizeUpdateCheckInterval } from "#lib/updateSchedule";
   import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
@@ -75,6 +76,8 @@ import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
   let editingSourceId = $state<string | null>(null);
   let sourceUrl = $state("");
   let sourceAppIdentifier = $state("");
+  let sourceLaunchArguments = $state("");
+  let sourceLaunchEnvironment = $state("");
   let sourceExtension = $state("");
   let sourceArchitecture = $state<Architecture>("auto");
   let sourceAssetPattern = $state("");
@@ -795,6 +798,8 @@ const downloadStatusLabel = $derived(
         appName: appNameFor(source),
         appIdentifier: source.appIdentifier,
         launchPath: session.launchPath ?? null,
+        launchArguments: source.launchArguments ?? null,
+        launchEnvironment: source.launchEnvironment ?? null,
       });
       deleteResumeSession(source.id);
       if (launched) showSnackbar(t("snackbar.appReopened", { appName: appNameFor(source) }), 6000);
@@ -815,6 +820,8 @@ const downloadStatusLabel = $derived(
         appName: appNameFor(source),
         appIdentifier: source.appIdentifier ?? null,
         launchPath: null,
+        launchArguments: source.launchArguments ?? null,
+        launchEnvironment: source.launchEnvironment ?? null,
       });
       if (launched) {
         showSnackbar(t("snackbar.appLaunched", { appName: appNameFor(source) }), 4000);
@@ -946,6 +953,8 @@ const downloadStatusLabel = $derived(
     editingSourceId = source.id;
     sourceUrl = source.url;
     sourceAppIdentifier = source.appIdentifier ?? "";
+    sourceLaunchArguments = source.launchArguments ?? "";
+    sourceLaunchEnvironment = source.launchEnvironment ?? "";
     sourceExtension = source.assetExtension ?? "";
     sourceArchitecture = source.assetArchitecture ?? "auto";
     sourceAssetPattern = source.assetPattern ?? "";
@@ -1031,6 +1040,13 @@ const downloadStatusLabel = $derived(
       if (assetPattern && !isValidAssetPattern(assetPattern, sourceAssetPatternMode)) {
         throw new Error(t("errors.invalidAssetPattern"));
       }
+      const launchArguments = normalizeLaunchArguments(sourceLaunchArguments);
+      let launchEnvironment: string | undefined;
+      try {
+        launchEnvironment = normalizeLaunchEnvironment(sourceLaunchEnvironment);
+      } catch {
+        throw new Error(t("errors.invalidLaunchEnvironment"));
+      }
       if (
         sources.some(
           (source) =>
@@ -1044,6 +1060,8 @@ const downloadStatusLabel = $derived(
         repo: repo.repo,
         url: repo.url,
         appIdentifier: appIdentifier || undefined,
+        launchArguments,
+        launchEnvironment,
         assetExtension: extension || undefined,
         assetArchitecture: sourceArchitecture,
         assetPattern: assetPattern || undefined,
@@ -1072,6 +1090,8 @@ const downloadStatusLabel = $derived(
       editingSourceId = null;
       sourceUrl = "";
       sourceAppIdentifier = "";
+      sourceLaunchArguments = "";
+      sourceLaunchEnvironment = "";
       sourceExtension = "";
       sourceArchitecture = "auto";
       sourceAssetPattern = "";
@@ -2142,9 +2162,11 @@ const downloadStatusLabel = $derived(
             <button class="back-button" type="button" aria-label={t("dialogs.backToApps")} data-tooltip={t("dialogs.backToApps")} onclick={() => { showAddSection = false; editingSourceId = null; }}>
               <svg xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px" fill="currentColor" aria-hidden="true"><path d="M640-80 240-480l400-400 71 71-329 329 329 329-71 71Z"/></svg>
             </button>
-            <h1 id="add-title">{editingSourceId ? t("addApp.headingEdit") : t("addApp.headingAdd")}</h1>
+            <div>
+              <h1 id="add-title">{editingSourceId ? t("addApp.headingEdit") : t("addApp.headingAdd")}</h1>
+              <p class="add-intro">{editingSourceId ? t("addApp.introEdit") : t("addApp.introAdd")}</p>
+            </div>
           </div>
-          <p class="add-intro">{editingSourceId ? t("addApp.introEdit") : t("addApp.introAdd")}</p>
           <form class="add-form" onsubmit={saveSource}>
             <label class="add-field">
               <span class="visually-hidden">{t("addApp.sourceUrl")}</span>
@@ -2181,6 +2203,15 @@ const downloadStatusLabel = $derived(
               </Button>
             </div>
             <p class="app-file-hint">{t("addApp.dragHint")}</p>
+            <label class="add-field add-field-multiline">
+              <span class="visually-hidden">{t("addApp.launchArguments")}</span>
+              <input bind:value={sourceLaunchArguments} placeholder={t("addApp.launchArguments")} type="text" autocomplete="off" />
+            </label>
+            <label class="add-field add-field-multiline">
+              <span class="visually-hidden">{t("addApp.launchEnvironment")}</span>
+              <textarea bind:value={sourceLaunchEnvironment} placeholder={t("addApp.launchEnvironment")} rows="3"></textarea>
+            </label>
+            <p class="app-file-hint">{t("addApp.launchEnvironmentHint")}</p>
             <label class="add-field">
               <span class="visually-hidden">{t("addApp.extension")}</span>
               <input bind:value={sourceExtension} placeholder={t("addApp.extension")} type="text" />
@@ -2319,7 +2350,7 @@ const downloadStatusLabel = $derived(
             <div class="detail-release">
               <div class="detail-section-label">{t("detail.latestRelease")}</div>
               <h2>{selectedSource.version || t("cards.releaseNotChecked")}</h2>
-              <div class="detail-asset">{selectedSource.assetName || t("cards.lookingForAsset", { extension: selectedSource.assetExtension })}</div>
+              <div class="detail-asset">{selectedSource.assetName || (selectedSource.assetExtension ? t("cards.lookingForAsset", { extension: selectedSource.assetExtension }) : t("cards.lookingForAssetGeneric"))}</div>
               <div class="release-published">{t("cards.releaseDateLabel", { date: releaseDateLabel(selectedSource.releaseDate) })}</div>
             </div>
             {#if isInstalled(selectedSource)}
@@ -2732,12 +2763,12 @@ aria-label={t("dialogs.checkForUpdates")}
                         class="avatar-error-badge error"
                         type="button"
                         onclick={(event) => event.stopPropagation()}
-                        aria-label={t("errors.showUpdateErrorFor", { name: appNameFor(source) })}
+                        aria-label={t("errors.showUpdateErrorFor", { name: appNameFor(source), error: sourceError })}
                         aria-describedby={`source-error-${source.id}`}
                         aria-haspopup="dialog"
                       ></button>
-                      <span class="avatar-error-tooltip" id={`source-error-${source.id}`} role="dialog" aria-label={t("errors.updateCheckError")}>
-                        <strong>{t("errors.updateCheckError")}</strong>
+                      <span class="avatar-error-tooltip" id={`source-error-${source.id}`} role="dialog" aria-label={t("errors.updateCheckError", { error: sourceError })}>
+                        <strong>{t("errors.updateCheckError", { error: sourceError })}</strong>
                         <span class="avatar-error-message">{sourceError}</span>
                         <button class="avatar-error-copy" type="button" onclick={(event) => { event.stopPropagation(); copySourceError(sourceError); }}>{t("actions.copy")}</button>
                       </span>
@@ -3264,13 +3295,13 @@ aria-label={t("dialogs.checkForUpdates")}
   .empty-state > p { max-width: 410px; margin: 9px 0 19px; color: #8c8a97; font-size: 12px; line-height: 1.65; }
   .empty-filter { padding: 43px 16px; border: 1px solid #eeedf3; border-radius: 8px; background: #fff; color: #8c8a97; text-align: center; font-size: 12px; }
   .add-section { width: min(760px, 100%); margin: 0 auto; animation: section-enter .2s ease-out both; }
-  .add-heading { display: flex; align-items: center; gap: 15px; }
+  .add-heading { display: flex; align-items: center; gap: 15px; margin-bottom: 26px; }
   .add-heading h1 { font-size: 32px; font-weight: 450; letter-spacing: -.6px; }
   .back-button { display: grid; width: 38px; height: 38px; flex: 0 0 auto; place-items: center; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--text, #24212a); cursor: pointer; transition: background .16s ease, transform .16s ease; }
   .back-button:hover { background: var(--surface-muted, #eee7f0); }
   .back-button:active { transform: translateX(-2px); }
   .back-button svg { width: 23px; height: 23px; fill: currentColor; stroke: none; }
-  .add-intro { margin: 10px 0 26px 53px; color: var(--muted, #56515d); font-size: 14px; }
+  .add-intro { margin: 9px 0 0; color: var(--muted, #56515d); font-size: 14px; }
   .add-form { display: grid; gap: 14px; }
   .identifier-field-row { display: flex; align-items: center; gap: 12px; }
   .identifier-field-row .add-field { min-width: 0; flex: 1; }
@@ -3292,6 +3323,9 @@ aria-label={t("dialogs.checkForUpdates")}
   .add-field:focus-within { border-color: color-mix(in srgb, var(--accent, #705394) 34%, transparent); background: var(--surface-raised, #fffaff); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent, #705394) 9%, transparent); }
   .add-field input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text, #24212a); font-size: 17px; }
   .add-field input::placeholder { color: var(--muted, #56515d); opacity: .82; }
+  .add-field textarea { width: 100%; min-width: 0; min-height: 72px; padding: 10px 0; border: 0; outline: 0; resize: vertical; background: transparent; color: var(--text, #24212a); font: inherit; font-size: 15px; line-height: 1.45; }
+  .add-field textarea::placeholder { color: var(--muted, #56515d); opacity: .82; }
+  .add-field-multiline { align-items: center; padding-top: 14px; padding-bottom: 14px; }
   .add-field select { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text, #24212a); font-size: 17px; }
   .field-symbol { display: grid; width: 30px; height: 30px; flex: 0 0 auto; place-items: center; color: var(--muted, #56515d); opacity: .8; }
   .field-symbol svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
@@ -3634,6 +3668,7 @@ aria-label={t("dialogs.checkForUpdates")}
   .add-heading h1 { color: var(--text); }
   .add-field { border-radius: 32px; }
   .add-field input { font-size: 18px; }
+  .add-field textarea { font-size: 16px; }
   .detail-card, .detail-actions { background: var(--surface); }
   .detail-card { border-radius: 25px; }
   .detail-section-label, .detail-name span { color: var(--muted); }
@@ -3694,12 +3729,13 @@ aria-label={t("dialogs.checkForUpdates")}
     .release-version { font-size: 13px; }
     .release-date { font-size: 12px; }
     :global(.primary-button.add-button) { right: 20px; bottom: 20px; min-height: 58px; padding: 0 22px; }
-    .add-heading { gap: 9px; }
+    .add-heading { gap: 9px; margin-bottom: 23px; }
     .add-heading h1 { font-size: 29px; }
-    .add-intro { margin: 9px 0 23px 47px; font-size: 13px; }
+    .add-intro { margin: 7px 0 0; font-size: 13px; }
     .add-form { gap: 12px; }
     .add-field { min-height: 76px; padding: 0 17px 0 22px; border-radius: 28px; }
     .add-field input { font-size: 16px; }
+    .add-field textarea { font-size: 14px; }
     .pattern-preview-panel { padding: 15px 16px; border-radius: 20px; }
     .pattern-preview-head { align-items: stretch; flex-direction: column; gap: 12px; }
     :global(.primary-button.pattern-preview-button) { width: 100%; }

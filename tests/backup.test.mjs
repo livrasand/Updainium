@@ -21,6 +21,8 @@ test("shared gist imports accept IDs and GitHub URLs but reject other hosts and 
 
 test("exports portable app preferences and omits credentials and local caches", () => {
   const source = { ...fixture().sources[0], appIdentifier: "org.app", assetExtension: ".dmg",
+    launchArguments: "--ozone-platform=wayland",
+    launchEnvironment: "ELECTRON_OZONE_PLATFORM_HINT=auto",
     assetPattern: "^app_.*\\.dmg$", assetPatternMode: "regex",
     downloadPath: "/Users/alice/cache/app.dmg", version: "v1", assetUrl: "https://host/file",
     token: "DO-NOT-EXPORT", downloadedSha256: "cached-hash" };
@@ -32,6 +34,8 @@ test("exports portable app preferences and omits credentials and local caches", 
   const text = JSON.stringify(backup);
   assert.equal(backup.settings.startOnLogin, true);
   assert.equal(backup.sources[0].appIdentifier, "org.app");
+  assert.equal(backup.sources[0].launchArguments, "--ozone-platform=wayland");
+  assert.equal(backup.sources[0].launchEnvironment, "ELECTRON_OZONE_PLATFORM_HINT=auto");
   assert.equal(backup.sources[0].assetExtension, ".dmg");
   assert.equal(backup.sources[0].assetPattern, "^app_.*\\.dmg$");
   assert.equal(backup.sources[0].assetPatternMode, "regex");
@@ -51,6 +55,7 @@ test("rejects unsupported, malformed, duplicate, and oversized backups", () => {
     { ...fixture(), sources: [{ ...fixture().sources[0], url: "https://token@github.com/owner/app" }] },
     { ...fixture(), sources: [{ ...fixture().sources[0], assetArchitecture: "bad" }] },
     { ...fixture(), sources: [{ ...fixture().sources[0], appIdentifier: 42 }] },
+    { ...fixture(), sources: [{ ...fixture().sources[0], launchEnvironment: 42 }] },
     { ...fixture(), sources: [...fixture().sources, ...fixture().sources] },
     { ...fixture(), sources: Array.from({ length: maxBackupSources + 1 }, (_, i) => ({
       id: `app-${i}`, repo: `owner/app-${i}`, url: `https://github.com/owner/app-${i}`,

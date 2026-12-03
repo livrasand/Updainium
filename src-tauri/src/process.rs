@@ -33,6 +33,98 @@ pub fn validate_launch_path(launch_path: &str) -> Result<String, String> {
     Ok(path.to_owned())
 }
 
+pub fn parse_launch_arguments(arguments: &str) -> Result<Vec<String>, String> {
+    let mut parsed = Vec::new();
+    let mut current = String::new();
+    let mut quote: Option<char> = None;
+    let mut started = false;
+    let mut characters = arguments.chars();
+    while let Some(character) = characters.next() {
+        if character == '\0' {
+            return Err("Launch arguments contain an unsupported character.".into());
+        }
+        match quote {
+            Some(delimiter) => {
+                if character == delimiter {
+                    quote = None;
+                } else if character == '\\' && delimiter == '"' {
+                    let escaped = characters.next().ok_or_else(|| {
+                        "Launch arguments end with an incomplete escape.".to_owned()
+                    })?;
+                    current.push(escaped);
+                    started = true;
+                } else {
+                    current.push(character);
+                    started = true;
+                }
+            }
+            None => match character {
+                '\'' | '"' => {
+                    quote = Some(character);
+                    started = true;
+                }
+                '\\' => {
+                    let escaped = characters.next().ok_or_else(|| {
+                        "Launch arguments end with an incomplete escape.".to_owned()
+                    })?;
+                    if escaped != '\n' {
+                        current.push(escaped);
+                        started = true;
+                    }
+                }
+                character if character.is_whitespace() => {
+                    if started {
+                        parsed.push(std::mem::take(&mut current));
+                        started = false;
+                    }
+                }
+                _ => {
+                    current.push(character);
+                    started = true;
+                }
+            },
+        }
+    }
+    if quote.is_some() {
+        return Err("Launch arguments contain an unclosed quote.".into());
+    }
+    if started {
+        parsed.push(current);
+    }
+    Ok(parsed)
+}
+
+pub fn parse_launch_environment(environment: &str) -> Result<Vec<(String, String)>, String> {
+    let mut variables = Vec::new();
+    for line in environment.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let (name, value) = line
+            .split_once('=')
+            .ok_or_else(|| "Each environment variable must use NAME=value.".to_owned())?;
+        let name = name.trim();
+        let mut characters = name.chars();
+        let valid_name = matches!(
+            characters.next(),
+            Some(first) if first.is_ascii_alphabetic() || first == '_'
+        ) && characters
+            .all(|character| character.is_ascii_alphanumeric() || character == '_');
+        if !valid_name {
+            return Err(
+                "Environment variable names may contain only letters, numbers, and underscores, and cannot start with a number."
+                    .into(),
+            );
+        }
+        if value.contains('\0') {
+            return Err("Environment variables contain an unsupported character.".into());
+        }
+        variables.push((name.to_owned(), value.to_owned()));
+    }
+    Ok(variables)
+}
+
 fn is_self_identity(
     own_identifier: &str,
     own_name: &str,
@@ -137,6 +229,8 @@ pub async fn open_installed_app(
     app_name: String,
     app_identifier: Option<String>,
     launch_path: Option<String>,
+    launch_arguments: Option<String>,
+    launch_environment: Option<String>,
 ) -> Result<bool, String> {
     let own_identifier = app.config().identifier.clone();
     let own_name = app.package_info().name.clone();
@@ -148,6 +242,16 @@ pub async fn open_installed_app(
         if let Some(path) = launch_path.as_deref() {
             validate_launch_path(path)?;
         }
+        let arguments = launch_arguments
+            .as_deref()
+            .map(parse_launch_arguments)
+            .transpose()?
+            .unwrap_or_default();
+        let environment = launch_environment
+            .as_deref()
+            .map(parse_launch_environment)
+            .transpose()?
+            .unwrap_or_default();
         if is_self_identity(
             &own_identifier,
             &own_name,
@@ -160,7 +264,13 @@ pub async fn open_installed_app(
         if state.running {
             return Ok(false);
         }
-        reopen_app(&name, app_identifier.as_deref(), launch_path.as_deref())
+        reopen_app(
+            &name,
+            app_identifier.as_deref(),
+            launch_path.as_deref(),
+            &arguments,
+            &environment,
+        )
     })
     .await
     .map_err(|error| error.to_string())?
@@ -205,18 +315,20 @@ fn reopen_app(
     app_name: &str,
     app_identifier: Option<&str>,
     launch_path: Option<&str>,
+    arguments: &[String],
+    environment: &[(String, String)],
 ) -> Result<bool, String> {
     #[cfg(target_os = "macos")]
     {
-        return open_macos(app_identifier, launch_path);
+        return open_macos(app_identifier, launch_path, arguments, environment);
     }
     #[cfg(target_os = "windows")]
     {
-        return open_windows(app_identifier, launch_path);
+        return open_windows(app_identifier, launch_path, arguments, environment);
     }
     #[cfg(target_os = "linux")]
     {
-        return open_linux(app_name, launch_path);
+        return open_linux(app_name, launch_path, arguments, environment);
     }
     #[allow(unreachable_code)]
     Err("Relaunching apps is not supported on this operating system.".into())
@@ -299,6 +411,46 @@ mod tests {
         assert!(validate_launch_path("bad\tid").is_err());
         assert!(validate_launch_path("").is_err());
         assert!(validate_launch_path("a\0b").is_err());
+    }
+
+    #[test]
+    fn launch_arguments_split_on_whitespace_and_quotes() {
+        assert_eq!(
+            parse_launch_arguments("--ozone-platform=wayland --flag").unwrap(),
+            vec!["--ozone-platform=wayland", "--flag"]
+        );
+        assert_eq!(
+            parse_launch_arguments(r#"--title "Hello world" --path '/tmp/a b'"#).unwrap(),
+            vec!["--title", "Hello world", "--path", "/tmp/a b"]
+        );
+        assert_eq!(
+            parse_launch_arguments(r#"--name "say \"hi\"""#).unwrap(),
+            vec!["--name", "say \"hi\""]
+        );
+        assert_eq!(parse_launch_arguments("   ").unwrap(), Vec::<String>::new());
+        assert!(parse_launch_arguments("\"unclosed").is_err());
+        assert!(parse_launch_arguments("bad\0arg").is_err());
+    }
+
+    #[test]
+    fn launch_environment_parses_name_value_pairs() {
+        assert_eq!(
+            parse_launch_environment(
+                "ELECTRON_OZONE_PLATFORM_HINT=auto\n\nWEBKIT_DISABLE_DMABUF_RENDERER=1\n"
+            )
+            .unwrap(),
+            vec![
+                ("ELECTRON_OZONE_PLATFORM_HINT".to_owned(), "auto".to_owned()),
+                ("WEBKIT_DISABLE_DMABUF_RENDERER".to_owned(), "1".to_owned()),
+            ]
+        );
+        assert_eq!(
+            parse_launch_environment("VALUE=a=b").unwrap(),
+            vec![("VALUE".to_owned(), "a=b".to_owned())]
+        );
+        assert!(parse_launch_environment("MISSING_EQUALS").is_err());
+        assert!(parse_launch_environment("1INVALID=value").is_err());
+        assert!(parse_launch_environment("BAD-NAME=value").is_err());
     }
 
     #[test]
@@ -584,6 +736,8 @@ mod platform {
     pub(super) fn open(
         app_identifier: Option<&str>,
         launch_path: Option<&str>,
+        arguments: &[String],
+        environment: &[(String, String)],
     ) -> Result<bool, String> {
         let bundle = launch_path
             .filter(|path| Path::new(path).join("Contents").is_dir())
@@ -598,10 +752,17 @@ mod platform {
             .ok_or_else(|| {
                 "The app bundle could not be found, so it could not be opened.".to_owned()
             })?;
-        let output = Command::new("open")
-            .arg(&bundle)
-            .output()
-            .map_err(|error| error.to_string())?;
+        let mut command = Command::new("open");
+        command.arg(&bundle);
+        if !arguments.is_empty() {
+            command.arg("--args").args(arguments);
+        }
+        command.envs(
+            environment
+                .iter()
+                .map(|(name, value)| (name.as_str(), value.as_str())),
+        );
+        let output = command.output().map_err(|error| error.to_string())?;
         if output.status.success() {
             Ok(true)
         } else {
@@ -780,6 +941,8 @@ mod platform {
     pub(super) fn open(
         app_identifier: Option<&str>,
         launch_path: Option<&str>,
+        arguments: &[String],
+        environment: &[(String, String)],
     ) -> Result<bool, String> {
         let executable = launch_path
             .filter(|path| Path::new(path).is_file())
@@ -788,8 +951,16 @@ mod platform {
             .ok_or_else(|| {
                 "The app executable could not be found, so it could not be opened.".to_owned()
             })?;
-        let status = Command::new("cmd")
+        let mut command = Command::new("cmd");
+        command
             .args(["/C", "start", "", &executable])
+            .args(arguments);
+        command.envs(
+            environment
+                .iter()
+                .map(|(name, value)| (name.as_str(), value.as_str())),
+        );
+        let status = command
             .creation_flags(CREATE_NO_WINDOW)
             .status()
             .map_err(|error| error.to_string())?;
@@ -925,21 +1096,36 @@ mod platform {
         (!path.is_empty()).then_some(path)
     }
 
-    fn spawn_detached(path: &str) -> Result<bool, String> {
-        let mut child = Command::new(path)
+    fn spawn_detached(
+        path: &str,
+        arguments: &[String],
+        environment: &[(String, String)],
+    ) -> Result<bool, String> {
+        let mut command = Command::new(path);
+        command
+            .args(arguments)
+            .envs(
+                environment
+                    .iter()
+                    .map(|(name, value)| (name.as_str(), value.as_str())),
+            )
             .process_group(0)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|error| error.to_string())?;
+            .stderr(Stdio::null());
+        let mut child = command.spawn().map_err(|error| error.to_string())?;
         std::thread::spawn(move || {
             let _ = child.wait();
         });
         Ok(true)
     }
 
-    pub(super) fn open(process_name: &str, launch_path: Option<&str>) -> Result<bool, String> {
+    pub(super) fn open(
+        process_name: &str,
+        launch_path: Option<&str>,
+        arguments: &[String],
+        environment: &[(String, String)],
+    ) -> Result<bool, String> {
         let path = launch_path
             .filter(|path| Path::new(path).exists())
             .map(str::to_owned)
@@ -947,7 +1133,7 @@ mod platform {
             .ok_or_else(|| {
                 "The app executable could not be found, so it could not be opened. If this is an AppImage, make sure it is on PATH.".to_owned()
             })?;
-        spawn_detached(&path)
+        spawn_detached(&path, arguments, environment)
     }
 }
 

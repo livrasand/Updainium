@@ -26,6 +26,8 @@ test("a saved source with wrong field types is rejected", () => {
   assert.equal(isValidTrackedSource({ ...validSource, releaseNotes: 42 }), false);
   assert.equal(isValidTrackedSource({ ...validSource, assetArchitecture: "riscv" }), false);
   assert.equal(isValidTrackedSource({ ...validSource, hashVerified: "yes" }), false);
+  assert.equal(isValidTrackedSource({ ...validSource, launchArguments: 42 }), false);
+  assert.equal(isValidTrackedSource({ ...validSource, launchEnvironment: [] }), false);
   assert.equal(isValidTrackedSource([validSource]), false);
   assert.equal(isValidTrackedSource(null), false);
 });
