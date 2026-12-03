@@ -596,7 +596,7 @@ mod platform {
                 })
             })
             .ok_or_else(|| {
-                "The updated app bundle could not be found, so it was not relaunched.".to_owned()
+                "The app bundle could not be found, so it could not be opened.".to_owned()
             })?;
         let output = Command::new("open")
             .arg(&bundle)
@@ -606,7 +606,7 @@ mod platform {
             Ok(true)
         } else {
             Err(format!(
-                "The relaunch exited with status {}.",
+                "Opening the app failed with status {}.",
                 output.status.code().unwrap_or(-1)
             ))
         }
@@ -786,8 +786,7 @@ mod platform {
             .map(str::to_owned)
             .or_else(|| registry_launch_path(app_identifier))
             .ok_or_else(|| {
-                "The updated app executable could not be found, so it was not relaunched."
-                    .to_owned()
+                "The app executable could not be found, so it could not be opened.".to_owned()
             })?;
         let status = Command::new("cmd")
             .args(["/C", "start", "", &executable])
@@ -797,7 +796,7 @@ mod platform {
         if status.success() {
             Ok(true)
         } else {
-            Err(format!("The relaunch exited with status {status}."))
+            Err(format!("Opening the app failed with status {status}."))
         }
     }
 }
@@ -946,7 +945,7 @@ mod platform {
             .map(str::to_owned)
             .or_else(|| which_launch_path(process_name))
             .ok_or_else(|| {
-                "The updated app could not be found, so it was not relaunched.".to_owned()
+                "The app executable could not be found, so it could not be opened. If this is an AppImage, make sure it is on PATH.".to_owned()
             })?;
         spawn_detached(&path)
     }
