@@ -5,21 +5,21 @@
 
 <div align="center">
 
-<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium-1.6.2_x64-setup.exe">
+<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium-1.6.3_x64-setup.exe">
   <img src="./static/os/windows.png"> Windows (x64)
-</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium-1.6.2_x64_en-US.msi">
+</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium-1.6.3_x64_en-US.msi">
   <img src="./static/os/windows.png"> Windows (MSI)
 </a>
 <br>
-<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.2_amd64.AppImage">
+<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.3_amd64.AppImage">
   <img src="./static/os/linux.png"> Linux (AppImage)
-</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.2_amd64.deb">
+</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.3_amd64.deb">
   <img src="./static/os/linux.png"> Linux (DEB)
-</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium-1.6.2-1.x86_64.rpm">
+</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium-1.6.3-1.x86_64.rpm">
   <img src="./static/os/linux.png"> Linux (RPM)
 </a>
 <br>
-<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.2_aarch64.dmg">
+<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.3_aarch64.dmg">
   <picture><source srcset="./static/os/apple.png" media="(prefers-color-scheme: dark)" /> <img src="./static/os/apple.svg" width="14" /></picture> macOS (Apple Silicon)
 </a>
 

@@ -14,6 +14,7 @@
 import { translateReleaseNotes } from "#lib/releaseNotes";
   import { isIgnored, getUpdateChannel } from "#lib/updateChannels";
   import { pickRelease, selectReleaseAsset } from "#lib/releaseCheck";
+  import { watchForInstalledVersion } from "#lib/installedDetection";
   import { isIntelOnly as isIntelOnlySource, isDiscontinued as isDiscontinuedSource, hasCheckFailure, isFavorite as isFavoriteSource, isRecent as isRecentSource } from "#lib/applicationFilters";
   import { registerCommand } from "#lib/commands";
   import { loadUserPlugins, resolveProvider } from "#lib/registry";
@@ -1552,6 +1553,7 @@ const downloadStatusLabel = $derived(
       );
       await persistSources();
       await checkInstalled(source);
+      void watchForInstallCompletion(source);
     } catch (error) {
       const message = messageOf(error);
       if (message !== t("download.cancelled")) {
@@ -1562,6 +1564,23 @@ const downloadStatusLabel = $derived(
       downloadPaused = false;
       downloadProgress = null;
     }
+  }
+
+  async function watchForInstallCompletion(source: TrackedSource): Promise<void> {
+    if (installedVersions[source.id]?.trim()) return;
+    const result = await watchForInstalledVersion(source, {
+      invoke,
+      attempts: 240,
+      intervalMs: 2500,
+      isCancelled: () => !sources.some((item) => item.id === source.id),
+    });
+    if (!result.detected || !result.installedVersion) return;
+    installedVersions[source.id] = result.installedVersion;
+    if (result.identifier && result.identifier !== source.appIdentifier) {
+      sources = sources.map((item) => (item.id === source.id ? { ...item, appIdentifier: result.identifier } : item));
+    }
+    rememberInstalledVersion(source.id, result.installedVersion, "detected");
+    await persistSources();
   }
 
   async function pauseDownload(source: TrackedSource): Promise<void> {

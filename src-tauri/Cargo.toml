@@ -1,6 +1,6 @@
 [package]
 name = "updainium"
-version = "1.6.2"
+version = "1.6.3"
 description = "Get desktop app updates straight from the source"
 authors = ["livrasand"]
 edition = "2021"

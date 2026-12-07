@@ -67,9 +67,139 @@ export function installedVersionStatus(
   return "manual";
 }
 
+const INSTALL_WATCH_ATTEMPTS = 24;
+const INSTALL_WATCH_INTERVAL_MS = 2500;
+
+const ASSET_EXTENSION_PATTERN =
+  /\.(deb|rpm|appimage|dmg|pkg|msi|exe|zip|7z|tgz|tar\.gz|tar\.xz|tar\.zst|zst|snap|flatpakref)$/i;
+
+const UNHELPFUL_ASSET_TOKENS =
+  /^(v?\d+|\d+(?:\.\d+)+|\d*x\d+|x86|x64|x86_64|amd64|arm|arm64|aarch64|i386|i686|linux|windows|macos|darwin|osx|deb|rpm|appimage|dmg|pkg|msi|exe|setup|installer|install|universal|full|portable|stable|release)$/i;
+
+export function appNameCandidates(source: TrackedSource): string[] {
+  const candidates: string[] = [];
+  const add = (value: string | undefined): void => {
+    const name = (value ?? "").trim();
+    if (name.length < 2) return;
+    if (candidates.some((candidate) => candidate.toLowerCase() === name.toLowerCase())) return;
+    candidates.push(name);
+  };
+
+  add(source.repo.split("/").at(-1));
+
+  const stem = (source.assetName ?? "").replace(ASSET_EXTENSION_PATTERN, "");
+  add(stem);
+  for (const token of stem.split(/[^a-z0-9]+/i)) {
+    if (token.length < 2 || UNHELPFUL_ASSET_TOKENS.test(token)) continue;
+    add(token);
+  }
+  return candidates;
+}
+
 export type InstalledDetectionDependencies = {
   invoke: <T = unknown>(command: string, args?: Record<string, unknown>) => Promise<T>;
 };
+
+export type InstallWatchDependencies = InstalledDetectionDependencies & {
+  appNames?: string[];
+  attempts?: number;
+  intervalMs?: number;
+  sleep?: (ms: number) => Promise<void>;
+  isCancelled?: () => boolean;
+};
+
+export type InstallWatchResult = {
+  source: TrackedSource;
+  detected: boolean;
+  installedVersion: string | null;
+  identifier?: string;
+  attempts: number;
+  cancelled: boolean;
+  error?: string;
+};
+
+export async function watchForInstalledVersion(
+  source: TrackedSource,
+  dependencies: InstallWatchDependencies,
+): Promise<InstallWatchResult> {
+  const attempts = Math.max(1, dependencies.attempts ?? INSTALL_WATCH_ATTEMPTS);
+  const intervalMs = Math.max(0, dependencies.intervalMs ?? INSTALL_WATCH_INTERVAL_MS);
+  const sleep =
+    dependencies.sleep ??
+    ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const appNames = dependencies.appNames ?? appNameCandidates(source);
+  const isCancelled = dependencies.isCancelled ?? (() => false);
+
+  let working: TrackedSource = { ...source };
+  let lastError: string | undefined;
+  let completedAttempts = 0;
+
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    if (isCancelled()) {
+      return {
+        source: working,
+        detected: false,
+        installedVersion: null,
+        identifier: working.appIdentifier,
+        attempts: completedAttempts,
+        cancelled: true,
+        error: lastError,
+      };
+    }
+
+    completedAttempts = attempt;
+
+    if (!working.appIdentifier) {
+      for (const appName of appNames) {
+        try {
+          const identifier = await dependencies.invoke<string | null>(
+            "identify_installed_app_identifier",
+            { appName },
+          );
+          if (identifier?.trim()) {
+            working = { ...working, appIdentifier: identifier.trim() };
+            break;
+          }
+        } catch (error) {
+          lastError = error instanceof Error ? error.message : String(error);
+        }
+      }
+    }
+
+    if (working.appIdentifier) {
+      try {
+        const version = await dependencies.invoke<string | null>("get_installed_app_version", {
+          identifier: working.appIdentifier,
+        });
+        const normalized = (version ?? "").trim();
+        if (normalized) {
+          return {
+            source: applyDetectedVersion(working, normalized),
+            detected: true,
+            installedVersion: normalized,
+            identifier: working.appIdentifier,
+            attempts: attempt,
+            cancelled: false,
+          };
+        }
+      } catch (error) {
+        lastError = error instanceof Error ? error.message : String(error);
+      }
+    }
+
+    if (attempt < attempts) await sleep(intervalMs);
+  }
+
+  return {
+    source: working,
+    detected: false,
+    installedVersion: null,
+    identifier: working.appIdentifier,
+    attempts: completedAttempts,
+    cancelled: false,
+    error: lastError,
+  };
+}
 
 export type InstalledDetectionResult = {
   source: TrackedSource;
