@@ -13,3 +13,6 @@ vite.config.ts.timestamp-*
 
 # Local wiki clone
 /Updainium.wiki
+
+# Local flatpak fork clone
+/updainium-flatpak
