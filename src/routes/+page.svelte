@@ -3044,11 +3044,11 @@ aria-label={t("dialogs.checkForUpdates")}
   :global(.mdc-dialog--closing) { display: flex; }
   :global(.mdc-dialog__scrim) {
     background: rgba(0, 0, 0, 0.32);
-    backdrop-filter: blur(2px);
     opacity: 0;
     z-index: -1;
     transition: opacity 150ms linear;
   }
+  :global(.mdc-dialog--opening .mdc-dialog__scrim),
   :global(.mdc-dialog--open .mdc-dialog__scrim) { opacity: 1; }
   :global(.mdc-dialog__container) {
     display: flex;
@@ -3060,6 +3060,7 @@ aria-label={t("dialogs.checkForUpdates")}
     z-index: 200;
     transition: opacity 75ms linear, transform 150ms 0ms cubic-bezier(0, 0, 0.2, 1);
   }
+  :global(.mdc-dialog--opening .mdc-dialog__container),
   :global(.mdc-dialog--open .mdc-dialog__container) { opacity: 1; pointer-events: auto; }
   :global(.mdc-dialog__surface) {
     position: relative;
@@ -3073,13 +3074,14 @@ aria-label={t("dialogs.checkForUpdates")}
     border-radius: 12px;
     background: var(--surface-raised, #fffaff);
     overflow-y: auto;
-    pointer-events: auto;
+    pointer-events: none;
     outline: 0;
     transform: scale(0.96);
     box-shadow: 0 24px 38px 3px rgba(0, 0, 0, 0.14), 0 11px 15px -7px rgba(0, 0, 0, 0.2), 0 9px 46px 8px rgba(0, 0, 0, 0.12);
     transition: transform 150ms 0ms cubic-bezier(0, 0, 0.2, 1);
   }
-  :global(.mdc-dialog--open .mdc-dialog__surface) { transform: none; }
+  :global(.mdc-dialog--opening .mdc-dialog__surface),
+  :global(.mdc-dialog--open .mdc-dialog__surface) { transform: none; pointer-events: auto; }
   @media (max-width: 592px) {
     :global(.mdc-dialog__surface) { max-width: calc(100vw - 32px); }
   }

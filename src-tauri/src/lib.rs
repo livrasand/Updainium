@@ -11,6 +11,7 @@ use std::{
     time::Duration,
 };
 mod backup;
+mod cache_permissions;
 mod deep_link;
 mod github;
 mod process;
@@ -1339,6 +1340,17 @@ fn normalize_expected_sha256(expected_sha256: Option<String>) -> Result<Option<S
         .transpose()
 }
 
+fn cache_directory(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+    let directory = app
+        .path()
+        .app_cache_dir()
+        .map_err(|error| error.to_string())?;
+    fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
+    #[cfg(unix)]
+    cache_permissions::tighten_private_directory(&directory)?;
+    Ok(directory)
+}
+
 #[tauri::command]
 async fn download_release_asset(
     app: tauri::AppHandle,
@@ -1364,21 +1376,7 @@ async fn download_release_asset(
         .error_for_status()
         .map_err(|error| error.to_string())?;
 
-    let directory = app
-        .path()
-        .app_cache_dir()
-        .map_err(|error| error.to_string())?;
-    fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let perms = fs::metadata(&directory)
-            .map_err(|error| error.to_string())?
-            .permissions();
-        if perms.mode() & 0o022 != 0 {
-            return Err("Cache directory is group- or world-writable".into());
-        }
-    }
+    let directory = cache_directory(&app)?;
     let destination = directory.join(&safe_name);
     let temporary = destination.with_extension("download");
     let mut file = fs::File::create(&temporary).map_err(|error| error.to_string())?;
@@ -1529,22 +1527,7 @@ async fn download_release_asset_resilient(
         new_control
     };
 
-    let directory = app
-        .path()
-        .app_cache_dir()
-        .map_err(|error| error.to_string())?;
-    fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
-
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let perms = fs::metadata(&directory)
-            .map_err(|error| error.to_string())?
-            .permissions();
-        if perms.mode() & 0o022 != 0 {
-            return Err("Cache directory is group- or world-writable".into());
-        }
-    }
+    let directory = cache_directory(&app)?;
 
     let destination = directory.join(&safe_name);
     let temporary = destination.with_extension("download");
