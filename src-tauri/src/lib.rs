@@ -346,16 +346,68 @@ fn open_cached_installer(app: tauri::AppHandle, path: String) -> Result<(), Stri
         return Err("The installer is not in the download cache.".into());
     }
     #[cfg(target_os = "linux")]
-    if std::env::var_os("APPIMAGE").is_some() && std::env::var_os("APPDIR").is_some() {
-        return open_with_host_environment(&path);
+    {
+        if has_appimage_extension(&installer) || is_executable(&installer) {
+            ensure_executable(&installer)?;
+            return launch_executable(&installer);
+        }
+        if running_as_appimage() {
+            return open_with_host_environment(&path);
+        }
     }
     tauri_plugin_opener::open_path(path, None::<&str>).map_err(|error| error.to_string())
 }
 
+#[cfg_attr(not(unix), allow(dead_code))]
+fn has_appimage_extension(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("appimage"))
+}
+
+#[cfg(unix)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn is_executable(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    fs::metadata(path)
+        .map(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
+        .unwrap_or(false)
+}
+
+#[cfg(unix)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn ensure_executable(path: &Path) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    if is_executable(path) {
+        return Ok(());
+    }
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).map_err(|error| error.to_string())
+}
+
+#[cfg(target_os = "linux")]
+fn running_as_appimage() -> bool {
+    std::env::var_os("APPIMAGE").is_some() && std::env::var_os("APPDIR").is_some()
+}
+
+#[cfg(target_os = "linux")]
+fn launch_executable(path: &Path) -> Result<(), String> {
+    let mut command = Command::new(path);
+    command
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    if let Some(parent) = path.parent() {
+        command.current_dir(parent);
+    }
+    strip_appdir_environment(&mut command);
+    let mut child = command.spawn().map_err(|error| error.to_string())?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
 #[cfg(target_os = "linux")]
 fn open_with_host_environment(path: &str) -> Result<(), String> {
-    let appdir = std::env::var("APPDIR").unwrap_or_default();
-    let appdir_prefix = format!("{appdir}/");
     let mut last_error = "No program was available to open the installer.".to_owned();
     for program in ["xdg-open", "gio", "kde-open"] {
         let mut command = Command::new(program);
@@ -367,27 +419,7 @@ fn open_with_host_environment(path: &str) -> Result<(), String> {
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null());
-        if !appdir.is_empty() {
-            for (key, value) in std::env::vars_os() {
-                let value = value.to_string_lossy();
-                if !value.contains(appdir.as_str()) {
-                    continue;
-                }
-                let kept: Vec<&str> = value
-                    .split(':')
-                    .filter(|entry| {
-                        !entry.is_empty()
-                            && *entry != appdir.as_str()
-                            && !entry.starts_with(appdir_prefix.as_str())
-                    })
-                    .collect();
-                if kept.is_empty() {
-                    command.env_remove(&key);
-                } else {
-                    command.env(&key, kept.join(":"));
-                }
-            }
-        }
+        strip_appdir_environment(&mut command);
         match command.spawn() {
             Ok(mut child) => {
                 std::thread::spawn(move || {
@@ -399,6 +431,36 @@ fn open_with_host_environment(path: &str) -> Result<(), String> {
         }
     }
     Err(last_error)
+}
+
+#[cfg(target_os = "linux")]
+fn strip_appdir_environment(command: &mut Command) {
+    let appdir = std::env::var("APPDIR").unwrap_or_default();
+    if !appdir.is_empty() {
+        let appdir_prefix = format!("{appdir}/");
+        for (key, value) in std::env::vars_os() {
+            let value = value.to_string_lossy();
+            if !value.contains(appdir.as_str()) {
+                continue;
+            }
+            let kept: Vec<&str> = value
+                .split(':')
+                .filter(|entry| {
+                    !entry.is_empty()
+                        && *entry != appdir.as_str()
+                        && !entry.starts_with(appdir_prefix.as_str())
+                })
+                .collect();
+            if kept.is_empty() {
+                command.env_remove(&key);
+            } else {
+                command.env(&key, kept.join(":"));
+            }
+        }
+    }
+    for key in ["APPIMAGE", "APPDIR", "ARGV0"] {
+        command.env_remove(key);
+    }
 }
 
 #[tauri::command]
@@ -1412,13 +1474,8 @@ async fn download_release_asset(
     fs::rename(&temporary, &destination).map_err(|error| error.to_string())?;
 
     #[cfg(unix)]
-    if destination
-        .extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("appimage"))
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&destination, fs::Permissions::from_mode(0o755))
-            .map_err(|error| error.to_string())?;
+    if has_appimage_extension(&destination) {
+        ensure_executable(&destination)?;
     }
 
     if let Some(previous_path) = previous_path.as_deref() {
@@ -1739,13 +1796,8 @@ async fn download_release_asset_resilient(
         fs::rename(&temporary, &destination).map_err(|error| error.to_string())?;
 
         #[cfg(unix)]
-        if destination
-            .extension()
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("appimage"))
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&destination, fs::Permissions::from_mode(0o755))
-                .map_err(|error| error.to_string())?;
+        if has_appimage_extension(&destination) {
+            ensure_executable(&destination)?;
         }
 
         if let Some(previous_path) = previous_path.as_deref() {
@@ -2108,6 +2160,42 @@ mod tests {
             serde_json::to_string(&meta).unwrap(),
         )
         .unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn detects_executable_installers_only() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let directory = temporary_cache_directory("executable");
+        let executable = directory.join("app.AppImage");
+        let document = directory.join("app.deb");
+        fs::write(&executable, b"appimage").unwrap();
+        fs::write(&document, b"deb").unwrap();
+        fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::set_permissions(&document, fs::Permissions::from_mode(0o644)).unwrap();
+
+        assert!(is_executable(&executable));
+        assert!(!is_executable(&document));
+        assert!(!is_executable(&directory));
+        assert!(!is_executable(&directory.join("missing.AppImage")));
+
+        let legacy = directory.join("legacy.AppImage");
+        fs::write(&legacy, b"old").unwrap();
+        fs::set_permissions(&legacy, fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(!is_executable(&legacy));
+        ensure_executable(&legacy).unwrap();
+        assert!(is_executable(&legacy));
+
+        let _ = fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn recognizes_the_appimage_extension_case_insensitively() {
+        assert!(has_appimage_extension(Path::new("app.AppImage")));
+        assert!(has_appimage_extension(Path::new("app.appimage")));
+        assert!(!has_appimage_extension(Path::new("app.deb")));
+        assert!(!has_appimage_extension(Path::new("appimage")));
     }
 
     #[test]
