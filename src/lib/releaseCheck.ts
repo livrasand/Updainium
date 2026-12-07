@@ -89,34 +89,43 @@ export function selectReleaseAsset(
   return platform ? assetForPlatform(assets, platform) : undefined;
 }
 
+const isDraftRelease = (item: Record<string, unknown>) => item.draft === true;
+const isPrereleaseRelease = (item: Record<string, unknown>) => item.prerelease === true;
+
+function newestRelease(
+  candidates: Record<string, unknown>[],
+): Record<string, unknown> | undefined {
+  return candidates.sort((a, b) => publishedAt(b) - publishedAt(a))[0];
+}
+
 export function pickRelease(
   payload: unknown,
   channel: "stable" | "pre-release",
 ): unknown {
   const list = Array.isArray(payload) ? payload : [payload];
   if (list.length === 0) return payload;
-  if (list.length === 1) return list[0];
 
   const candidates = list.filter(isRecord);
   if (candidates.length === 0) return list[0];
 
-  const isDraft = (item: Record<string, unknown>) => item.draft === true;
-  const isPre = (item: Record<string, unknown>) => item.prerelease === true;
-
-  let best: Record<string, unknown> | undefined;
-  for (const item of candidates) {
-    if (isDraft(item)) continue;
-    if (channel === "stable" && isPre(item)) continue;
-    if (channel === "pre-release" && !isPre(item)) continue;
-    if (!best || publishedAt(item) > publishedAt(best)) best = item;
+  if (channel === "stable") {
+    const stable = candidates.filter(
+      (item) => !isDraftRelease(item) && !isPrereleaseRelease(item),
+    );
+    if (stable.length === 0) {
+      throw new Error(t("errors.noStableRelease"));
+    }
+    return list.length === 1 ? list[0] : newestRelease(stable);
   }
 
+  const prereleases = candidates.filter(
+    (item) => !isDraftRelease(item) && isPrereleaseRelease(item),
+  );
+  const best = newestRelease(prereleases);
   if (best) return best;
 
-  const fallback = candidates
-    .filter((item) => !isDraft(item))
-    .sort((a, b) => publishedAt(b) - publishedAt(a))[0];
-  return fallback ?? candidates[0];
+  const fallback = candidates.filter((item) => !isDraftRelease(item));
+  return newestRelease(fallback) ?? candidates[0];
 }
 
 export async function fetchReleaseNotesForVersion(
