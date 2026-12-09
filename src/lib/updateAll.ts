@@ -136,6 +136,7 @@ export function isEligibleForUpdateAll(
   installedVersions?: Record<string, string | null | undefined>,
 ): boolean {
   if (!source || !source.assetUrl) return false;
+  if (source.disabled === true) return false;
   if (!isVerifiedSource(source)) return false;
   if (isIgnored(source)) return false;
   if (source.skippedVersion && isSkippedVersion(source, source.version)) return false;

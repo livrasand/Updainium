@@ -34,6 +34,7 @@ export type TrackedSource = {
   skippedVersion?: string;
   ignoredUntil?: string;
   ignoreIndefinitely?: boolean;
+  disabled?: boolean;
   favorite?: boolean;
   favorited?: boolean;
   favourite?: boolean;
@@ -168,6 +169,7 @@ export function isValidTrackedSource(value: unknown): value is TrackedSource {
     (source.skippedVersion === undefined || typeof source.skippedVersion === "string") &&
     (source.ignoredUntil === undefined || typeof source.ignoredUntil === "string") &&
     (source.ignoreIndefinitely === undefined || typeof source.ignoreIndefinitely === "boolean") &&
+    (source.disabled === undefined || typeof source.disabled === "boolean") &&
     (source.favorite === undefined || typeof source.favorite === "boolean") &&
     (source.favorited === undefined || typeof source.favorited === "boolean") &&
     (source.favourite === undefined || typeof source.favourite === "boolean") &&
