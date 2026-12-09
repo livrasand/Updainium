@@ -845,26 +845,31 @@ const downloadStatusLabel = $derived(
     return `${value} B`;
   }
 
+  async function detectAppIdentifier(source: TrackedSource): Promise<string | undefined> {
+    if (source.appIdentifier) return source.appIdentifier;
+    try {
+      const appName = resolveProvider(source.url).reference.repositoryPath.split("/").at(-1) ?? "";
+      const identifier = await invoke<string | null>("identify_installed_app_identifier", {
+        appName,
+      });
+      if (!identifier) return undefined;
+      sources = sources.map((item) =>
+        item.id === source.id ? { ...item, appIdentifier: identifier } : item,
+      );
+      await persistSources();
+      return identifier;
+    } catch {
+      return undefined;
+    }
+  }
+
   async function checkSource(id: string): Promise<void> {
     const source = sources.find((item) => item.id === id);
     if (!source || source.disabled === true || !platform || checking.includes(id)) return;
     checking = [...checking, id];
     try {
       const { provider, reference } = resolveProvider(source.url);
-      if (!source.appIdentifier) {
-        try {
-          const appName = reference.repositoryPath.split("/").at(-1) ?? "";
-          const identifier = await invoke<string | null>("identify_installed_app_identifier", {
-            appName,
-          });
-          if (identifier) {
-            sources = sources.map((item) =>
-              item.id === id ? { ...item, appIdentifier: identifier } : item,
-            );
-          }
-        } catch {
-        }
-      }
+      await detectAppIdentifier(source);
       const repositoryApiUrl = provider.repoApiUrl(reference);
       let iconUrl = source.iconUrl;
       if (!iconUrl) {
@@ -1256,14 +1261,15 @@ const downloadStatusLabel = $derived(
 
   async function checkInstalled(source: TrackedSource): Promise<void> {
     installedCheckErrors = installedCheckErrors.filter((id) => id !== source.id);
-    if (!source.appIdentifier) {
+    const appIdentifier = await detectAppIdentifier(source);
+    if (!appIdentifier) {
       installedVersions[source.id] = undefined;
       return;
     }
     installedVersions[source.id] = undefined;
     try {
       const installedVersion = await invoke<string | null>("get_installed_app_version", {
-        identifier: source.appIdentifier,
+        identifier: appIdentifier,
       });
       installedVersions[source.id] = installedVersion;
       if (installedVersion?.trim()) rememberInstalledVersion(source.id, installedVersion, "detected");
@@ -2397,7 +2403,6 @@ const downloadStatusLabel = $derived(
               <div class="detail-asset">{selectedSource.assetName || (selectedSource.assetExtension ? t("cards.lookingForAsset", { extension: selectedSource.assetExtension }) : t("cards.lookingForAssetGeneric"))}</div>
               <div class="release-published">{t("cards.releaseDateLabel", { date: releaseDateLabel(selectedSource.releaseDate) })}</div>
             </div>
-            {#if isInstalled(selectedSource)}
             <div class="installed-version">
               <span class="detail-section-label">{t("detail.installedVersion")}</span>
               {#if selectedSource.installedVersionSource === "manual" && selectedSource.lastKnownInstalledVersion}
@@ -2435,7 +2440,6 @@ const downloadStatusLabel = $derived(
                 </div>
                 <div class="installed-version-hint">{t("detail.setOlderVersionHint")}</div>
               </div>
-            {/if}
             {/if}
             {#if selectedSource.downloadPath}
               <button class="reopen-link" type="button" onclick={() => reopenDownloaded(selectedSource)}>{t("actions.reopenDownloaded")}</button>
