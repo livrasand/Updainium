@@ -144,6 +144,14 @@ You can use GitHub Codespaces for online development:
 
 [![][codespaces-shield]][codespaces-link]
 
+## Community
+
+Join the official Matrix room for real-time community support, feedback, ideas, and development talk:
+
+- **Matrix:** [#updainium:matrix.org](https://matrix.to/#/#updainium:matrix.org)
+
+Use [Discussions](https://github.com/livrasand/Updainium/discussions) for structured conversations such as feature requests and long-term project decisions.
+
 ## Frequently Asked Questions
 
 <details>
