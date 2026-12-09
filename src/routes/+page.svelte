@@ -91,6 +91,7 @@ import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
   let editIgnoredUntil = $state("");
   let editIgnoreDays = $state("");
   let editIgnoreIndefinitely = $state(false);
+  let editDisabled = $state(false);
   let adding = $state(false);
   let identifyingAppIdentifier = $state(false);
   let appFileDragOver = $state(false);
@@ -461,9 +462,10 @@ const downloadStatusLabel = $derived(
     }
     ready = true;
     if (platform) {
+      const activeSources = sources.filter((source) => source.disabled !== true);
       await Promise.all([
-        ...sources.map((source) => checkSource(source.id)),
-        ...sources.map((source) => checkInstalled(source)),
+        ...activeSources.map((source) => checkSource(source.id)),
+        ...activeSources.map((source) => checkInstalled(source)),
       ]);
     }
   });
@@ -845,7 +847,7 @@ const downloadStatusLabel = $derived(
 
   async function checkSource(id: string): Promise<void> {
     const source = sources.find((item) => item.id === id);
-    if (!source || !platform || checking.includes(id)) return;
+    if (!source || source.disabled === true || !platform || checking.includes(id)) return;
     checking = [...checking, id];
     try {
       const { provider, reference } = resolveProvider(source.url);
@@ -972,6 +974,7 @@ const downloadStatusLabel = $derived(
       editIgnoreDays = "";
     }
     editIgnoreIndefinitely = source.ignoreIndefinitely ?? false;
+    editDisabled = source.disabled ?? false;
     showAddSection = true;
   }
 
@@ -1071,6 +1074,7 @@ const downloadStatusLabel = $derived(
         skippedVersion: editSkippedVersion.trim() || undefined,
         ignoredUntil: editIgnoreIndefinitely ? undefined : Number(editIgnoreDays) > 0 ? new Date(Date.now() + Number(editIgnoreDays) * 24 * 60 * 60 * 1000).toISOString() : undefined,
         ignoreIndefinitely: editIgnoreIndefinitely || undefined,
+        disabled: editingSourceId && editDisabled ? true : undefined,
         version: "",
         assetName: "",
         assetUrl: "",
@@ -1152,11 +1156,12 @@ const downloadStatusLabel = $derived(
   }
 
   async function refreshAll(): Promise<void> {
+    const activeSources = sources.filter((source) => source.disabled !== true);
     await Promise.all([
-      ...sources.map((source) => checkSource(source.id)),
-      ...sources.map((source) => checkInstalled(source)),
+      ...activeSources.map((source) => checkSource(source.id)),
+      ...activeSources.map((source) => checkInstalled(source)),
     ]);
-    const updatesAvailable = sources.some((source) => hasUpdate(source));
+    const updatesAvailable = activeSources.some((source) => hasUpdate(source));
     setTrayUpdateStatus(getEligibleUpdates(sources, installedVersions).length);
     showSnackbar(updatesAvailable ? t("snackbar.updatesAvailable") : t("snackbar.allUpToDate"));
   }
@@ -1184,7 +1189,7 @@ const downloadStatusLabel = $derived(
     if (scheduledCheckRunning || checking.length > 0 || anyOperationInFlight() || !sources.length) return;
     scheduledCheckRunning = true;
     try {
-      const targets = sources.filter((source) => !isIgnored(source));
+      const targets = sources.filter((source) => source.disabled !== true && !isIgnored(source));
       await Promise.all(targets.map((source) => refreshSource(source)));
       const updates = getEligibleUpdates(sources, installedVersions);
       const signature = availableUpdateSignature(updates);
@@ -1362,6 +1367,15 @@ const downloadStatusLabel = $derived(
     showSnackbar(t("snackbar.notificationsRestored", { appName: appNameFor(source) }));
   }
 
+  function setSourceDisabled(source: TrackedSource, disabled: boolean): void {
+    sources = sources.map((item) =>
+      item.id === source.id ? { ...item, disabled: disabled || undefined } : item,
+    );
+    void persistSources();
+    setTrayUpdateStatus(getEligibleUpdates(sources, installedVersions).length);
+    if (!disabled) void Promise.all([checkSource(source.id), checkInstalled(source)]);
+  }
+
   function installedVersionIsCurrent(source: TrackedSource): boolean {
     const installed = installedVersionForComparison(source);
     if (!installed || !source.version) return false;
@@ -1511,6 +1525,7 @@ const downloadStatusLabel = $derived(
   }
 
   function hasUpdate(source: TrackedSource): boolean {
+    if (source.disabled === true) return false;
     const installedVersion = installedVersionForComparison(source);
     if (!installedVersion || !source.version) return false;
     const installedParts = installedVersion.match(/\d+/g)?.map(Number);
@@ -1644,6 +1659,7 @@ const downloadStatusLabel = $derived(
   }
 
   function sourceStatusLabel(source: TrackedSource): string {
+    if (source.disabled === true) return t("sourceStatus.disabled");
     if (checking.includes(source.id)) return t("sourceStatus.checking");
     if (source.error) return t("sourceStatus.errorChecking", { error: source.error });
     if (source.version && isInstalled(source) && !hasUpdate(source)) return t("sourceStatus.upToDate");
@@ -1846,6 +1862,9 @@ const downloadStatusLabel = $derived(
         const source = sources.find((s) => s.id === id);
         if (!source) {
           return { sourceId: id, ok: false, skipped: true, skipReason: t("batch.skipReason.notFound") };
+        }
+        if (source.disabled === true) {
+          return { sourceId: id, ok: false, skipped: true, skipReason: t("batch.skipReason.disabled") };
         }
         try {
           await checkSource(id);
@@ -2340,6 +2359,10 @@ const downloadStatusLabel = $derived(
                 <input type="checkbox" bind:checked={editIgnoreIndefinitely} />
                 <span>{t("addApp.ignoreIndefinitely")}</span>
               </label>
+              <label class="filter-toggle" style="margin-top:-16px;margin-left:30px;display:flex;align-items:center;gap:6px;">
+                <input type="checkbox" bind:checked={editDisabled} />
+                <span>{t("addApp.disabled")}</span>
+              </label>
             {/if}
             <div class="add-actions">
               <button class="back-link" type="button" onclick={() => { showAddSection = false; editingSourceId = null; }}>{t("actions.cancel")}</button>
@@ -2586,6 +2609,13 @@ const downloadStatusLabel = $derived(
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="24px" width="24px" fill="currentColor" class="detail-icon-filled" aria-hidden="true"><path d="M5,21q-0.83,0-1.41-0.59T3,19V5Q3,4.17 3.59,3.59T5,3h7V5H5V19H19V12h2v7q0,0.82-0.59,1.41T19,21H5Zm4.7-5.3L8.3,14.3L17.6,5H14V3h7v7H19V6.4L9.7,15.7Z"/></svg>
               </button>
             {/if}
+            <button class="detail-icon-button" type="button" aria-label={selectedSource.disabled === true ? t("detail.enableApp") : t("detail.disableApp")} data-tooltip={selectedSource.disabled === true ? t("detail.enableApp") : t("detail.disableApp")} onclick={() => setSourceDisabled(selectedSource, selectedSource.disabled !== true)}>
+              {#if selectedSource.disabled === true}
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="24px" width="24px" fill="currentColor" class="detail-icon-filled" aria-hidden="true"><path d="M8,19V5l11,7L8,19Zm2-7Zm0,3.35L15.25,12L10,8.65v6.7Z"/></svg>
+              {:else}
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="24px" width="24px" fill="currentColor" class="detail-icon-filled" aria-hidden="true"><path d="M8.1,21.21q-1.82-0.79-3.17-2.14Q3.58,17.73 2.79,15.9T2,12Q2,9.92 2.79,8.1Q3.58,6.27 4.93,4.93Q6.28,3.57 8.1,2.79Q9.93,2 12,2t3.9,0.79t3.17,2.14q1.35,1.35 2.14,3.17Q22,9.92 22,12t-0.79,3.9t-2.14,3.17q-1.35,1.35-3.17,2.14T12,22q-2.07,0-3.9-0.79ZM12,20q1.35,0 2.6-0.44t2.3-1.26L5.7,7.1Q4.88,8.15 4.44,9.4T4,12q0,3.35 2.33,5.68T12,20Zm6.3-3.1q0.82-1.05 1.26-2.3T20,12q0-3.35-2.32-5.68T12,4Q10.65,4 9.4,4.44T7.1,5.7L18.3,16.9ZM12,12Z"/></svg>
+              {/if}
+            </button>
             <button class="detail-icon-button" type="button" aria-label={t("dialogs.removeAppAria", { name: selectedSource.repo })} data-tooltip={t("dialogs.removeApp")} onclick={async () => { if (await removeSource(selectedSource)) selectedSourceId = null; }}>
               <svg xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px" fill="currentColor" class="detail-icon-filled" aria-hidden="true"><path d="M280-120q-33 0-56.5-23.5T200-200v-520h-40v-80h200v-40h240v40h200v80h-40v520q0 33-23.5 56.5T680-120H280Zm400-600H280v520h400v-520ZM360-280h80v-360h-80v360Zm160 0h80v-360h-80v360ZM280-720v520-520Z"/></svg>
             </button>
@@ -2767,7 +2797,7 @@ aria-label={t("dialogs.checkForUpdates")}
           {#each visibleSources as source (source.id)}
             {@const sourceError = source.error}
             {@const isSelectedSource = selectionMode && isSelected(source.id)}
-            <Card variant="outlined" role="button" tabindex={0} aria-label={selectionMode ? t("library.toggleSelectionFor", { name: source.repo.split("/").at(-1) }) : t("library.openDetailsFor", { name: source.repo.split("/").at(-1) })} class={`app-card${isSelectedSource ? " app-card--selected" : ""}${isPinned(source.id) ? " app-card--pinned" : ""}`} onclick={() => selectionMode ? toggleSelection(source.id) : (selectedSourceId = source.id)} onkeydown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); if (selectionMode) toggleSelection(source.id); else selectedSourceId = source.id; } }}>
+            <Card variant="outlined" role="button" tabindex={0} aria-label={selectionMode ? t("library.toggleSelectionFor", { name: source.repo.split("/").at(-1) }) : t("library.openDetailsFor", { name: source.repo.split("/").at(-1) })} class={`app-card${isSelectedSource ? " app-card--selected" : ""}${isPinned(source.id) ? " app-card--pinned" : ""}${source.disabled === true ? " app-card--disabled" : ""}`} onclick={() => selectionMode ? toggleSelection(source.id) : (selectedSourceId = source.id)} onkeydown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); if (selectionMode) toggleSelection(source.id); else selectedSourceId = source.id; } }}>
               <article class="app-card-content">
                 <div class="avatar-status">
                   <span class="avatar-open-button" aria-hidden="true">
@@ -2778,7 +2808,7 @@ aria-label={t("dialogs.checkForUpdates")}
                       {/if}
                     </span>
                   </span>
-                  {#if sourceError}
+                  {#if sourceError && source.disabled !== true}
                     <span class="avatar-error-tooltip-anchor">
                       <button
                         class="avatar-error-badge error"
@@ -2795,7 +2825,7 @@ aria-label={t("dialogs.checkForUpdates")}
                       </span>
                     </span>
                   {:else}
-                    <span class="avatar-error-badge" class:checking={checking.includes(source.id)} class:uptodate={!checking.includes(source.id) && source.version && isInstalled(source)} title={sourceStatusLabel(source)} aria-hidden="true"></span>
+                    <span class="avatar-error-badge" class:checking={source.disabled !== true && checking.includes(source.id)} class:uptodate={source.disabled !== true && !checking.includes(source.id) && source.version && isInstalled(source)} title={sourceStatusLabel(source)} aria-hidden="true"></span>
                   {/if}
                 </div>
                 <div class="app-open-button" aria-hidden="true">
@@ -2803,8 +2833,12 @@ aria-label={t("dialogs.checkForUpdates")}
                     <span class="app-title-row">
                       <span class="app-name">{source.repo.split("/").at(-1)}</span>
                       {#if hasUpdate(source)}<span class="update-badge">{t("library.updateAvailable")}</span>{/if}
-                      {#if source.ignoreIndefinitely || source.ignoredUntil}<span class="update-badge" style="background:#9e9e9e;">{t("library.ignored")}</span>{/if}
-                      {#if source.skippedVersion}<span class="update-badge" style="background:#ff9800;">{t("library.skippedVersion", { version: source.skippedVersion })}</span>{/if}
+                      {#if source.disabled === true}
+                        <span class="update-badge" style="background:#9e9e9e;">{t("library.disabled")}</span>
+                      {:else}
+                        {#if source.ignoreIndefinitely || source.ignoredUntil}<span class="update-badge" style="background:#9e9e9e;">{t("library.ignored")}</span>{/if}
+                        {#if source.skippedVersion}<span class="update-badge" style="background:#ff9800;">{t("library.skippedVersion", { version: source.skippedVersion })}</span>{/if}
+                      {/if}
                       {#if appCategories[source.id]?.length}
                         <span class="category-badges">
                           {#each appCategories[source.id] as cat}
@@ -3263,6 +3297,7 @@ aria-label={t("dialogs.checkForUpdates")}
   .app-list { display: grid; gap: 10px; }
   :global(.app-card) { display: flex; min-height: 116px; flex-direction: column; border: 1px solid #eeedf3; border-radius: 9px; background: #fff; transition: border-color .15s, box-shadow .15s; cursor: pointer; }
   :global(.app-card.app-card--pinned) { background: color-mix(in srgb, var(--accent, #705394) 12%, var(--surface, #f7f0f8)); border-color: color-mix(in srgb, var(--accent, #705394) 35%, var(--border, #e9e0ec)); }
+  :global(.app-card.app-card--disabled) { opacity: .6; }
   :global(.app-card:hover) { border-color: #e0dcf5; box-shadow: 0 4px 15px rgb(38 28 87 / 4%); }
   .app-card-content { display: flex; min-height: inherit; align-items: center; gap: 15px; padding: 17px 16px; }
   .app-open-button { display: flex; min-width: 0; flex: 1; align-items: center; gap: 15px; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; }

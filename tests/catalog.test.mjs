@@ -28,8 +28,14 @@ test("a saved source with wrong field types is rejected", () => {
   assert.equal(isValidTrackedSource({ ...validSource, hashVerified: "yes" }), false);
   assert.equal(isValidTrackedSource({ ...validSource, launchArguments: 42 }), false);
   assert.equal(isValidTrackedSource({ ...validSource, launchEnvironment: [] }), false);
+  assert.equal(isValidTrackedSource({ ...validSource, disabled: "yes" }), false);
   assert.equal(isValidTrackedSource([validSource]), false);
   assert.equal(isValidTrackedSource(null), false);
+});
+
+test("a saved source can be disabled", () => {
+  assert.equal(isValidTrackedSource({ ...validSource, disabled: true }), true);
+  assert.equal(isValidTrackedSource({ ...validSource, disabled: false }), true);
 });
 
 test("a release without a description saved as null still validates (issue #58)", () => {

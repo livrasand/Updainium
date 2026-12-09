@@ -50,6 +50,7 @@ export function shouldConsiderRelease(
   now: Date = new Date(),
 ): boolean {
   if (!source || !releaseVersion) return false;
+  if (source.disabled === true) return false;
   if (isIgnored(source, now)) return false;
   const channel = getUpdateChannel(source);
   if (channel === "stable" && isPrereleaseVersion(releaseVersion)) return false;
@@ -125,6 +126,7 @@ export function isUpdateEligible(
   installedVersions?: Record<string, string | null | undefined>,
   now: Date = new Date(),
 ): boolean {
+  if (source.disabled === true) return false;
   if (isIgnored(source, now)) return false;
   if (isSkippedVersion(source, latestVersion)) return false;
   const channel = getUpdateChannel(source);
@@ -153,5 +155,5 @@ export function getIgnoredApps(sources: TrackedSource[], now?: Date): TrackedSou
 }
 
 export function getActiveApps(sources: TrackedSource[], now?: Date): TrackedSource[] {
-  return (sources ?? []).filter((source) => !isIgnored(source, now ?? new Date()));
+  return (sources ?? []).filter((source) => source.disabled !== true && !isIgnored(source, now ?? new Date()));
 }

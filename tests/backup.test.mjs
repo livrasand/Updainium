@@ -23,7 +23,7 @@ test("exports portable app preferences and omits credentials and local caches", 
   const source = { ...fixture().sources[0], appIdentifier: "org.app", assetExtension: ".dmg",
     launchArguments: "--ozone-platform=wayland",
     launchEnvironment: "ELECTRON_OZONE_PLATFORM_HINT=auto",
-    assetPattern: "^app_.*\\.dmg$", assetPatternMode: "regex",
+    assetPattern: "^app_.*\\.dmg$", assetPatternMode: "regex", disabled: true,
     downloadPath: "/Users/alice/cache/app.dmg", version: "v1", assetUrl: "https://host/file",
     token: "DO-NOT-EXPORT", downloadedSha256: "cached-hash" };
   const values = { "updainium.sources.v1": JSON.stringify([source]), "updainium.background.v1": "true", "github-token": "DO-NOT-EXPORT" };
@@ -39,6 +39,7 @@ test("exports portable app preferences and omits credentials and local caches", 
   assert.equal(backup.sources[0].assetExtension, ".dmg");
   assert.equal(backup.sources[0].assetPattern, "^app_.*\\.dmg$");
   assert.equal(backup.sources[0].assetPatternMode, "regex");
+  assert.equal(backup.sources[0].disabled, true);
   for (const forbidden of ["DO-NOT-EXPORT", "downloadPath", "cached-hash", "assetUrl", '"version":"v1"']) {
     assert.ok(!text.includes(forbidden));
   }
@@ -56,6 +57,7 @@ test("rejects unsupported, malformed, duplicate, and oversized backups", () => {
     { ...fixture(), sources: [{ ...fixture().sources[0], assetArchitecture: "bad" }] },
     { ...fixture(), sources: [{ ...fixture().sources[0], appIdentifier: 42 }] },
     { ...fixture(), sources: [{ ...fixture().sources[0], launchEnvironment: 42 }] },
+    { ...fixture(), sources: [{ ...fixture().sources[0], disabled: "yes" }] },
     { ...fixture(), sources: [...fixture().sources, ...fixture().sources] },
     { ...fixture(), sources: Array.from({ length: maxBackupSources + 1 }, (_, i) => ({
       id: `app-${i}`, repo: `owner/app-${i}`, url: `https://github.com/owner/app-${i}`,

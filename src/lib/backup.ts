@@ -30,6 +30,7 @@ export type BackupSource = {
   assetArchitecture?: "auto" | "x86_64" | "aarch64" | "x86" | "arm";
   assetPattern?: string;
   assetPatternMode?: "exact" | "regex";
+  disabled?: boolean;
 };
 export type BackupSettings = {
   backgroundEnabled: boolean;
@@ -107,6 +108,10 @@ export function parseBackup(text: string): Backup {
         throw new Error(t("backup.invalidField", { field: "assetPatternMode" }));
       }
       result.assetPatternMode = source.assetPatternMode as BackupSource["assetPatternMode"];
+    }
+    if (source.disabled !== undefined) {
+      if (typeof source.disabled !== "boolean") throw new Error(t("backup.invalidField", { field: "disabled" }));
+      result.disabled = source.disabled;
     }
     return result;
   });
