@@ -737,6 +737,28 @@
     "workerCrashed": "Translation worker crashed",
     "notLoaded": "Translator not loaded"
   },
+  "packagekit": {
+    "title": "Native packages",
+    "subtitle": "Install, update, and remove DEB/RPM packages through PackageKit",
+    "available": "PackageKit is available on this system.",
+    "notAvailable": "PackageKit is not available on this system.",
+    "notSupported": "This operation is not supported by the system package manager backend.",
+    "resolve": "Resolve package",
+    "installedVersion": "Installed version",
+    "installFiles": "Install package file",
+    "removePackages": "Remove packages",
+    "updatePackages": "Update packages",
+    "installing": "Installing packages…",
+    "removing": "Removing packages…",
+    "updating": "Updating packages…",
+    "completed": "Package operation completed.",
+    "failed": "Package operation failed.",
+    "cancelled": "Package operation cancelled.",
+    "timedOut": "Package operation timed out.",
+    "notAvailableAction": "PackageKit is not available. Use your system package manager instead.",
+    "openFileFallback": "Open the downloaded package file with your system package manager.",
+    "useSystemPackageManager": "Use the system package manager for this operation."
+  },
   "_locale": {
     "code": "en",
     "nativeName": "English",
