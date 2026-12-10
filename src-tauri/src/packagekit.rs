@@ -132,7 +132,7 @@ async fn create_transaction(connection: &Connection) -> Result<(Connection, Owne
     let path: OwnedObjectPath = daemon.call("CreateTransaction", &()).await
         .map_err(|error| format!("Could not create PackageKit transaction: {error}"))?;
     let owned = connection.clone();
-    let transaction = Proxy::new(&owned, PK_DBUS_NAME, &path, PK_TX_INTERFACE).await
+    let transaction = Proxy::new(&owned, PK_DBUS_NAME, &path.clone(), PK_TX_INTERFACE).await
         .map_err(|error| format!("Could not create PackageKit transaction proxy: {error}"))?;
     Ok((owned, path, transaction))
 }

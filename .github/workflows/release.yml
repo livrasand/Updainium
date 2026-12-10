@@ -55,31 +55,32 @@ jobs:
             target: aarch64-unknown-linux-gnu
             rustTargets: aarch64-unknown-linux-gnu
             bundles: deb,rpm
+          # --- Paused: Windows/macOS targets (Linux-only for now) ---
           # Windows x64
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            rustTargets: x86_64-pc-windows-msvc
-            bundles: msi,nsis
+          # - os: windows-latest
+          #   target: x86_64-pc-windows-msvc
+          #   rustTargets: x86_64-pc-windows-msvc
+          #   bundles: msi,nsis
           # Windows ARM64
-          - os: windows-latest
-            target: aarch64-pc-windows-msvc
-            rustTargets: aarch64-pc-windows-msvc
-            bundles: msi
+          # - os: windows-latest
+          #   target: aarch64-pc-windows-msvc
+          #   rustTargets: aarch64-pc-windows-msvc
+          #   bundles: msi
           # macOS Apple Silicon
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            rustTargets: aarch64-apple-darwin
-            bundles: dmg
+          # - os: macos-latest
+          #   target: aarch64-apple-darwin
+          #   rustTargets: aarch64-apple-darwin
+          #   bundles: dmg
           # macOS Intel x64
-          - os: macos-latest
-            target: x86_64-apple-darwin
-            rustTargets: x86_64-apple-darwin
-            bundles: dmg
+          # - os: macos-latest
+          #   target: x86_64-apple-darwin
+          #   rustTargets: x86_64-apple-darwin
+          #   bundles: dmg
           # macOS Universal (ARM64 + x64)
-          - os: macos-latest
-            target: universal-apple-darwin
-            rustTargets: aarch64-apple-darwin,x86_64-apple-darwin
-            bundles: dmg
+          # - os: macos-latest
+          #   target: universal-apple-darwin
+          #   rustTargets: aarch64-apple-darwin,x86_64-apple-darwin
+          #   bundles: dmg
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -171,15 +172,16 @@ jobs:
           # Let the macOS bundler lay out the DMG window (background and icon
           # positions) instead of skipping it because of the CI environment.
           TAURI_BUNDLER_DMG_IGNORE_CI: "true"
-      - name: Build portable Windows zip
-        if: runner.os == 'Windows'
-        run: |
-          npm run tauri -- build --no-bundle --target ${{ matrix.target }} --config '{ "app": { "appDirectoriesOverride": "./app-data" } }'
-          $version = (Get-Content src-tauri/tauri.conf.json | ConvertFrom-Json).version
-          $out = "src-tauri/target/${{ matrix.target }}/release/bundle/portable"
-          New-Item -ItemType Directory -Force -Path $out | Out-Null
-          $arch = if ("${{ matrix.target }}".StartsWith("aarch64")) { "arm64" } else { "x64" }
-          Compress-Archive -Path "src-tauri/target/${{ matrix.target }}/release/updainium.exe" -DestinationPath "$out/Updainium_${version}_${arch}_portable.zip" -Force
+      # --- Paused: Windows portable zip (Linux-only for now) ---
+      # - name: Build portable Windows zip
+      #   if: runner.os == 'Windows'
+      #   run: |
+      #     npm run tauri -- build --no-bundle --target ${{ matrix.target }} --config '{ "app": { "appDirectoriesOverride": "./app-data" } }'
+      #     $version = (Get-Content src-tauri/tauri.conf.json | ConvertFrom-Json).version
+      #     $out = "src-tauri/target/${{ matrix.target }}/release/bundle/portable"
+      #     New-Item -ItemType Directory -Force -Path $out | Out-Null
+      #     $arch = if ("${{ matrix.target }}".StartsWith("aarch64")) { "arm64" } else { "x64" }
+      #     Compress-Archive -Path "src-tauri/target/${{ matrix.target }}/release/updainium.exe" -DestinationPath "$out/Updainium_${version}_${arch}_portable.zip" -Force
       - name: Verify Linux glibc baseline
         if: runner.os == 'Linux'
         run: |
@@ -190,18 +192,19 @@ jobs:
             echo "The Linux binary requires $highest, which is newer than the supported GLIBC_2.35 baseline."
             exit 1
           fi
-      - name: Verify macOS ad-hoc signature
-        if: runner.os == 'macOS'
-        run: |
-          dmg_path="$(find src-tauri/target/${{ matrix.target }}/release/bundle/dmg -maxdepth 1 -name '*.dmg' -print -quit)"
-          test -n "$dmg_path"
-          mount_path="$RUNNER_TEMP/updainium-dmg"
-          mkdir -p "$mount_path"
-          hdiutil attach "$dmg_path" -nobrowse -readonly -mountpoint "$mount_path"
-          trap 'hdiutil detach "$mount_path" -quiet' EXIT
-          app_path="$(find "$mount_path" -maxdepth 1 -name '*.app' -print -quit)"
-          test -n "$app_path"
-          codesign --verify --deep --strict --verbose=2 "$app_path"
+      # --- Paused: macOS signature verification (Linux-only for now) ---
+      # - name: Verify macOS ad-hoc signature
+      #   if: runner.os == 'macOS'
+      #   run: |
+      #     dmg_path="$(find src-tauri/target/${{ matrix.target }}/release/bundle/dmg -maxdepth 1 -name '*.dmg' -print -quit)"
+      #     test -n "$dmg_path"
+      #     mount_path="$RUNNER_TEMP/updainium-dmg"
+      #     mkdir -p "$mount_path"
+      #     hdiutil attach "$dmg_path" -nobrowse -readonly -mountpoint "$mount_path"
+      #     trap 'hdiutil detach "$mount_path" -quiet' EXIT
+      #     app_path="$(find "$mount_path" -maxdepth 1 -name '*.app' -print -quit)"
+      #     test -n "$app_path"
+      #     codesign --verify --deep --strict --verbose=2 "$app_path"
       - uses: actions/upload-artifact@v4
         with:
           name: bundles-${{ matrix.target }}
