@@ -315,6 +315,8 @@ pub fn run() {
             identify_app_identifier_from_path,
             get_installed_app_version,
             uninstall_app,
+            install_appimage,
+            remove_installed_appimage,
             download_release_asset,
             download_release_asset_resilient,
             cancel_download,
@@ -342,8 +344,23 @@ fn open_cached_installer(app: tauri::AppHandle, path: String) -> Result<(), Stri
     )
     .map_err(|error| error.to_string())?;
     let installer = fs::canonicalize(&path).map_err(|error| error.to_string())?;
-    if !installer.starts_with(&cache) {
-        return Err("The installer is not in the download cache.".into());
+    #[cfg(target_os = "linux")]
+    let allowed_directories = {
+        let mut directories = vec![cache];
+        if let Ok(directory) = app_images_directory(&app) {
+            if let Ok(directory) = fs::canonicalize(directory) {
+                directories.push(directory);
+            }
+        }
+        directories
+    };
+    #[cfg(not(target_os = "linux"))]
+    let allowed_directories = vec![cache];
+    if !allowed_directories
+        .iter()
+        .any(|directory| installer.starts_with(directory))
+    {
+        return Err("The installer is not managed by Updainium.".into());
     }
     #[cfg(target_os = "linux")]
     {
@@ -356,6 +373,113 @@ fn open_cached_installer(app: tauri::AppHandle, path: String) -> Result<(), Stri
         }
     }
     tauri_plugin_opener::open_path(path, None::<&str>).map_err(|error| error.to_string())
+}
+
+#[cfg(target_os = "linux")]
+fn app_images_directory(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+    let directory = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| error.to_string())?
+        .join("apps");
+    fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
+    cache_permissions::tighten_private_directory(&directory)?;
+    Ok(directory)
+}
+
+#[cfg(target_os = "linux")]
+fn install_appimage_file(
+    app: &tauri::AppHandle,
+    path: &str,
+    source_id: &str,
+) -> Result<String, String> {
+    let cache = fs::canonicalize(
+        app.path()
+            .app_cache_dir()
+            .map_err(|error| error.to_string())?,
+    )
+    .map_err(|error| error.to_string())?;
+    let source = fs::canonicalize(path).map_err(|error| error.to_string())?;
+    if !source.starts_with(&cache) {
+        return Err("The AppImage is not in the download cache.".into());
+    }
+    if !has_appimage_extension(&source) {
+        return Err("The downloaded file is not an AppImage.".into());
+    }
+    let file_name = source
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| "The AppImage file name is not valid.".to_owned())?;
+    let directory = app_images_directory(app)?.join(sanitize_download_file_name(source_id)?);
+    fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
+    let destination = directory.join(file_name);
+
+    let temporary = directory.join(format!("{file_name}.installing"));
+    let _ = fs::remove_file(&temporary);
+    fs::copy(&source, &temporary).map_err(|error| error.to_string())?;
+    ensure_executable(&temporary)?;
+    let _ = fs::remove_file(&destination);
+    fs::rename(&temporary, &destination).map_err(|error| error.to_string())?;
+    let _ = fs::remove_file(&source);
+
+    if let Ok(entries) = fs::read_dir(&directory) {
+        for entry in entries.flatten() {
+            if entry.path() != destination {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
+    }
+
+    destination
+        .to_str()
+        .map(str::to_owned)
+        .ok_or_else(|| "The installed AppImage path is not valid.".to_owned())
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
+#[tauri::command]
+fn install_appimage(
+    app: tauri::AppHandle,
+    path: String,
+    source_id: String,
+) -> Result<String, String> {
+    #[cfg(target_os = "linux")]
+    {
+        return install_appimage_file(&app, &path, &source_id);
+    }
+    #[allow(unreachable_code)]
+    Err("AppImage installation is only supported on Linux.".into())
+}
+
+#[cfg(target_os = "linux")]
+fn remove_installed_appimage_file(app: &tauri::AppHandle, path: &str) -> Result<(), String> {
+    let root = fs::canonicalize(app_images_directory(app)?).map_err(|error| error.to_string())?;
+    let target = std::path::PathBuf::from(path);
+    let parent = fs::canonicalize(
+        target
+            .parent()
+            .ok_or_else(|| "The installed AppImage path is not valid.".to_owned())?,
+    )
+    .map_err(|error| error.to_string())?;
+    if !parent.starts_with(&root) {
+        return Err("The AppImage is not managed by Updainium.".into());
+    }
+    if target.exists() {
+        fs::remove_file(&target).map_err(|error| error.to_string())?;
+    }
+    let _ = fs::remove_dir(&parent);
+    Ok(())
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
+#[tauri::command]
+fn remove_installed_appimage(app: tauri::AppHandle, path: String) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        return remove_installed_appimage_file(&app, &path);
+    }
+    #[allow(unreachable_code)]
+    Err("AppImage removal is only supported on Linux.".into())
 }
 
 #[cfg_attr(not(unix), allow(dead_code))]

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isValidTrackedSource, normalizeSavedSource } from "../src/lib/catalog.ts";
+import { isAppImageAsset, isValidTrackedSource, normalizeSavedSource } from "../src/lib/catalog.ts";
 
 const validSource = {
   id: "0b9e6c2e-1f6d-4a2e-9c3a-5f1d2b3c4d5e",
@@ -29,8 +29,16 @@ test("a saved source with wrong field types is rejected", () => {
   assert.equal(isValidTrackedSource({ ...validSource, launchArguments: 42 }), false);
   assert.equal(isValidTrackedSource({ ...validSource, launchEnvironment: [] }), false);
   assert.equal(isValidTrackedSource({ ...validSource, disabled: "yes" }), false);
+  assert.equal(isValidTrackedSource({ ...validSource, installedPath: 42 }), false);
   assert.equal(isValidTrackedSource([validSource]), false);
   assert.equal(isValidTrackedSource(null), false);
+});
+
+test("AppImage assets are recognized by file extension", () => {
+  assert.equal(isAppImageAsset({ assetName: "app-1.2.3-x86_64.AppImage" }), true);
+  assert.equal(isAppImageAsset({ assetName: "app.appimage" }), true);
+  assert.equal(isAppImageAsset({ assetName: "app.deb" }), false);
+  assert.equal(isAppImageAsset(null), false);
 });
 
 test("a saved source can be disabled", () => {

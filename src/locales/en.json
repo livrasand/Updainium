@@ -217,6 +217,7 @@
     "noAssetForExtension": "No release asset matched the requested file type.",
     "noAssetMatchedAutomatically": "No release asset matched this system automatically.",
     "noKnownFormats": "No known formats",
+    "noStableRelease": "This project has no stable release yet.",
     "noUniqueAppMatched": "No unique app matched.",
     "nothingToTranslate": "Nothing to translate.",
     "platformHint": "{platformHint}",

@@ -40,7 +40,7 @@ test("exports portable app preferences and omits credentials and local caches", 
   assert.equal(backup.sources[0].assetPattern, "^app_.*\\.dmg$");
   assert.equal(backup.sources[0].assetPatternMode, "regex");
   assert.equal(backup.sources[0].disabled, true);
-  for (const forbidden of ["DO-NOT-EXPORT", "downloadPath", "cached-hash", "assetUrl", '"version":"v1"']) {
+  for (const forbidden of ["DO-NOT-EXPORT", "downloadPath", "installedPath", "cached-hash", "assetUrl", '"version":"v1"']) {
     assert.ok(!text.includes(forbidden));
   }
   assert.deepEqual(parseBackup(text), backup);

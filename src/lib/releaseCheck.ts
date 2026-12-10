@@ -115,7 +115,7 @@ export function pickRelease(
     if (stable.length === 0) {
       throw new Error(t("errors.noStableRelease"));
     }
-    return list.length === 1 ? list[0] : newestRelease(stable);
+    return newestRelease(stable) ?? list[0];
   }
 
   const prereleases = candidates.filter(

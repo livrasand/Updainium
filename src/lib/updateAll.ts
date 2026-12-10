@@ -120,7 +120,7 @@ export function resolveInstalledForSource(
   installedVersions?: Record<string, string | null | undefined>,
 ): string | null {
   const detected = installedVersions ? installedVersions[source.id] : undefined;
-  return resolveInstalledVersion(source, detected ?? null);
+  return resolveInstalledVersion(source, detected);
 }
 
 export function hasUpdateForSource(

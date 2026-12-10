@@ -30,6 +30,9 @@ test("downloadAndOpenFlow downloads and opens the installer", async () => {
     openPath: async (path) => {
       opened.push(path);
     },
+    installAppImage: async () => {
+      throw new Error("non-AppImage assets must not be installed");
+    },
     onProgress: (event) => progress.push(event.phase),
   });
 
@@ -39,6 +42,36 @@ test("downloadAndOpenFlow downloads and opens the installer", async () => {
   assert.deepEqual(opened, ["/tmp/app.msi"]);
   assert.deepEqual(progress, ["downloading", "opening"]);
   assert.equal(calls.length, 1);
+});
+
+test("downloadAndOpenFlow installs AppImages before opening them", async () => {
+  const opened = [];
+  const appImageSource = {
+    ...source,
+    assetName: "app-1.2.3-x86_64.AppImage",
+    assetUrl: "https://host/app.AppImage",
+  };
+
+  const result = await downloadAndOpenFlow(appImageSource, {
+    invoke: async (command) => {
+      if (command === "download_release_asset_resilient") {
+        return { path: "/cache/app.AppImage", sha256: source.sha256, verified: true };
+      }
+      throw new Error(`unexpected command ${command}`);
+    },
+    openPath: async (path) => {
+      opened.push(path);
+    },
+    installAppImage: async (installing, downloaded) => {
+      assert.equal(installing.id, source.id);
+      assert.equal(downloaded.path, "/cache/app.AppImage");
+      return "/data/apps/source-1/app.AppImage";
+    },
+  });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.source.downloadPath, "/data/apps/source-1/app.AppImage");
+  assert.deepEqual(opened, ["/data/apps/source-1/app.AppImage"]);
 });
 
 test("downloadAndOpenFlow prepares and quits a running app before downloading", async () => {

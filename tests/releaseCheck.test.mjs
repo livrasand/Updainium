@@ -96,6 +96,13 @@ test("pickRelease passes a single payload through unchanged", () => {
   assert.equal(pickRelease(single, "pre-release"), single);
 });
 
+test("pickRelease stable channel rejects a lone prerelease payload", () => {
+  const single = { tag_name: "v2.0.0-beta.1", prerelease: true };
+  assert.throws(() => pickRelease(single, "stable"));
+  assert.throws(() => pickRelease([single], "stable"));
+  assert.equal(pickRelease(single, "pre-release"), single);
+});
+
 test("pickRelease stable channel skips prereleases and picks latest", () => {
   const payload = [
     { tag_name: "v2.0.0-rc.1", prerelease: true, published_at: "2026-11-20T00:00:00.000Z" },
