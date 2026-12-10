@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Name=Updainium
+Comment=Get desktop app updates straight from the source
+Exec=updainium
+Icon=com.livrasand.updainium
+Terminal=false
+Categories=Utility;
+StartupWMClass=updainium
+MimeType=x-scheme-handler/updainium
+Actions=CheckForUpdates;
+
+[X-Action-Desktops]
+CheckForUpdates=X-GNOME-Commands.CheckUpdates
+
+[X-GNOME-Commands.CheckUpdates]
+Name=Check for updates
+```
