@@ -123,6 +123,7 @@ import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
         total: progress.total ?? null,
       };
     },
+    skipSelfCheck: true,
     saveResumeSession: (source, session) => saveResumeSession(source, session as ResumeSession),
     deleteResumeSession,
   });

@@ -36,6 +36,7 @@ export type DownloadDependencies = {
     verified: boolean;
   }) => Promise<string>;
   now?: () => number;
+  skipSelfCheck?: boolean;
 };
 
 export type DownloadResult = {
@@ -92,7 +93,7 @@ export function createDownloadManager(dependencies: DownloadDependencies) {
     return () => listeners.delete(listener);
   }
 
-  async function prepareUpdateSession(source: TrackedSource): Promise<{ ok: true; session: { wasRunning: boolean; targetVersion: string; launchPath?: string; savedAt: number } | null } | { ok: false; message: string }> {
+  async function prepareUpdateSession(source: TrackedSource, skipSelfCheck: boolean = false): Promise<{ ok: true; session: { wasRunning: boolean; targetVersion: string; launchPath?: string; savedAt: number } | null } | { ok: false; message: string }> {
     const appName = appNameFor(source);
     const baseSession = {
       wasRunning: false,
@@ -109,7 +110,7 @@ export function createDownloadManager(dependencies: DownloadDependencies) {
         appName,
         appIdentifier: source.appIdentifier,
       });
-      if (state.isSelf) {
+      if (state.isSelf && !skipSelfCheck) {
         return {
           ok: false,
           message: t("download.selfUpdateManual"),
@@ -161,7 +162,7 @@ export function createDownloadManager(dependencies: DownloadDependencies) {
 
     if (working.appIdentifier) {
       try {
-        const prepared = await prepareUpdateSession(working);
+        const prepared = await prepareUpdateSession(working, dependencies.skipSelfCheck ?? false);
         if (!prepared.ok) {
           setState(source.id, { status: "error", error: prepared.message });
           return { source: { ...working, error: prepared.message }, ok: false, error: prepared.message };
