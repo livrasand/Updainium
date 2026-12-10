@@ -14,6 +14,7 @@ mod backup;
 mod cache_permissions;
 mod deep_link;
 mod github;
+mod packagekit;
 mod process;
 use sha2::{Digest, Sha256};
 use tauri::{
@@ -328,7 +329,14 @@ pub fn run() {
             open_cached_installer,
             open_in_editor,
             get_installer_cache_info,
-            clear_installer_cache
+            clear_installer_cache,
+            packagekit::packagekit_available,
+            packagekit::packagekit_roles,
+            packagekit::packagekit_resolve,
+            packagekit::packagekit_installed_version,
+            packagekit::packagekit_install_files,
+            packagekit::packagekit_remove_packages,
+            packagekit::packagekit_update_packages
         ])
         .manage(DownloadsState::default())
         .run(tauri::generate_context!())
