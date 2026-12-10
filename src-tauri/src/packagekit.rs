@@ -142,9 +142,12 @@ async fn wait_for_transaction(
 #[cfg(target_os = "linux")]
 async fn create_transaction(connection: &Connection) -> Result<(OwnedObjectPath, Proxy<'_>), String> {
     let daemon = daemon_proxy(connection).await?;
-    let path: OwnedObjectPath = daemon.call("CreateTransaction", &()).await
+    let path: OwnedObjectPath = daemon
+        .call("CreateTransaction", &())
+        .await
         .map_err(|error| format!("Could not create PackageKit transaction: {error}"))?;
-    let transaction = Proxy::new(connection, PK_DBUS_NAME, &path.clone(), PK_TX_INTERFACE).await
+    let transaction = Proxy::new(connection, PK_DBUS_NAME, path.clone(), PK_TX_INTERFACE)
+        .await
         .map_err(|error| format!("Could not create PackageKit transaction proxy: {error}"))?;
     Ok((path, transaction))
 }
