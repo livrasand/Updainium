@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop">
+  <id>com.livrasand.updainium</id>
+  <name>Updainium</name>
+  <summary>Get desktop app updates straight from the source</summary>
+  <description>Updainium is a desktop application update manager that tracks releases from GitHub, GitLab, and Gitea.</description>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <url type="homepage">https://github.com/livrasand/Updainium</url>
+  <update_contact>livrasand@example.com</update_contact>
+  <images>
+    <image>com.livrasand.updainium.png</image>
+  </images>
+  <flags>
+    <desktop>true</desktop>
+  </flags>
+  <categories>
+    <category>Utility</category>
+  </categories>
+</component>
