@@ -10,7 +10,7 @@
   import DOMPurify from "dompurify";
   import "github-markdown-css";
   import { assetMatchesArchitecture, assetMatchesPattern, formats, isValidAssetPattern, type AssetPatternMode, type Platform } from "#lib/assets";
-  import { type TrackedSource } from "#lib/catalog";
+  import { isAppImageAsset, type TrackedSource } from "#lib/catalog";
 import { translateReleaseNotes } from "#lib/releaseNotes";
   import { isIgnored, getUpdateChannel } from "#lib/updateChannels";
   import { pickRelease, selectReleaseAsset } from "#lib/releaseCheck";
@@ -104,9 +104,17 @@ import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
   let downloadProgress = $state<DownloadProgressEvent | null>(null);
   let downloadPaused = $state(false);
   const openInstaller = (path: string) => invoke<void>("open_cached_installer", { path });
+  const installAppImage = async (
+    source: TrackedSource,
+    downloaded: { path: string; sha256: string; verified: boolean },
+  ): Promise<string> => {
+    if (platform?.os !== "linux" || !isAppImageAsset(source)) return downloaded.path;
+    return invoke<string>("install_appimage", { path: downloaded.path, sourceId: source.id });
+  };
   const downloadManager = createDownloadManager({
     invoke,
     openPath: openInstaller,
+    installAppImage,
     onProgress: (progress) => {
       downloadProgress = {
         downloadId: progress.downloadId,
@@ -654,7 +662,7 @@ const downloadStatusLabel = $derived(
         title: t("tray.openDownloadedInstaller", { repo: source.repo }),
         category: t("tray.categorySource"),
         keywords: ["open", "installer"],
-        when: () => Boolean(source.downloadPath),
+        when: () => Boolean(source.installedPath ?? source.downloadPath),
         run: () => reopenDownloaded(source),
       }),
       registerCommand({
@@ -696,6 +704,15 @@ const downloadStatusLabel = $derived(
 
   function appNameFor(source: TrackedSource): string {
     return source.repo.split("/").at(-1) ?? source.repo;
+  }
+
+  function installedLaunchPath(source: TrackedSource): string | null {
+    if (!isAppImageAsset(source)) return null;
+    return source.installedPath ?? null;
+  }
+
+  function isAppImageInstalled(source: TrackedSource): boolean {
+    return Boolean(installedLaunchPath(source)) && isInstalled(source);
   }
 
   function parseResumeSessions(saved: string | null): Record<string, ResumeSession | undefined> {
@@ -800,7 +817,7 @@ const downloadStatusLabel = $derived(
       const launched = await invoke<boolean>("open_installed_app", {
         appName: appNameFor(source),
         appIdentifier: source.appIdentifier,
-        launchPath: session.launchPath ?? null,
+        launchPath: installedLaunchPath(source) ?? session.launchPath ?? null,
         launchArguments: source.launchArguments ?? null,
         launchEnvironment: source.launchEnvironment ?? null,
       });
@@ -822,7 +839,7 @@ const downloadStatusLabel = $derived(
       const launched = await invoke<boolean>("open_installed_app", {
         appName: appNameFor(source),
         appIdentifier: source.appIdentifier ?? null,
-        launchPath: null,
+        launchPath: installedLaunchPath(source),
         launchArguments: source.launchArguments ?? null,
         launchEnvironment: source.launchEnvironment ?? null,
       });
@@ -1087,6 +1104,7 @@ const downloadStatusLabel = $derived(
         error: "",
         lastKnownInstalledVersion: currentSource?.url === repo.url ? currentSource.lastKnownInstalledVersion : undefined,
         installedVersionSource: currentSource?.url === repo.url ? currentSource.installedVersionSource : undefined,
+        installedPath: currentSource?.url === repo.url ? currentSource.installedPath : undefined,
       };
       if (editingSourceId) {
         const previousSource = sources.find((item) => item.id === editingSourceId);
@@ -1221,6 +1239,7 @@ const downloadStatusLabel = $derived(
       const manager = createUpdateAllManager({
         invoke,
         openPath: openInstaller,
+        installAppImage,
         installedVersions,
         saveResumeSession: (source, session) => saveResumeSession(source, session as ResumeSession),
         deleteResumeSession,
@@ -1236,6 +1255,24 @@ const downloadStatusLabel = $derived(
         },
       });
       const result = await manager.run(sources);
+      for (const item of result.results) {
+        if (!item.ok || !isAppImageAsset(item.source) || !item.source.downloadPath) continue;
+        const installedPath = item.source.downloadPath;
+        const installedVersion = item.source.version?.trim();
+        sources = sources.map((source) =>
+          source.id === item.source.id
+            ? {
+                ...source,
+                downloadPath: installedPath,
+                installedPath,
+                lastKnownInstalledVersion: installedVersion || source.lastKnownInstalledVersion,
+                installedVersionSource: installedVersion ? "detected" : source.installedVersionSource,
+              }
+            : source,
+        );
+        if (installedVersion) installedVersions[item.source.id] = installedVersion;
+      }
+      await persistSources();
       showSnackbar(result.summary, 8000, result.failed > 0 ? "error" : "info");
     } catch (error) {
       showSnackbar(t("errors.couldNotUpdateAllApps", { error: messageOf(error) }), 6000, "error");
@@ -1439,7 +1476,8 @@ const downloadStatusLabel = $derived(
   }
 
   function canUninstall(source: TrackedSource): boolean {
-    if (!source.appIdentifier || checking.includes(source.id) || anyOperationInFlight()) return false;
+    if (checking.includes(source.id) || anyOperationInFlight()) return false;
+    if (!source.appIdentifier) return isAppImageInstalled(source);
     if (installedCheckErrors.includes(source.id)) return isInstalled(source);
     if (installedVersions[source.id] === undefined) {
       return Boolean(source.lastKnownInstalledVersion);
@@ -1460,8 +1498,9 @@ const downloadStatusLabel = $derived(
     verifying = source.id;
     sources = sources.map((item) => (item.id === source.id ? { ...item, error: "" } : item));
     try {
-      if (source.downloadPath) {
-        const actual = await invoke<string>("hash_file", { path: source.downloadPath });
+      const localPath = source.installedPath ?? source.downloadPath;
+      if (localPath) {
+        const actual = await invoke<string>("hash_file", { path: localPath });
         const verified = Boolean(source.sha256) && actual.toLowerCase() === source.sha256?.toLowerCase();
         sources = sources.map((item) =>
           item.id === source.id
@@ -1506,17 +1545,34 @@ const downloadStatusLabel = $derived(
   }
 
   async function uninstallApp(source: TrackedSource): Promise<void> {
-    if (!canUninstall(source) || !source.appIdentifier) return;
+    const appImageInstalled = isAppImageInstalled(source);
+    if (!canUninstall(source) || (!source.appIdentifier && !appImageInstalled)) return;
     const appName = source.repo.split("/").at(-1) ?? source.repo;
     if (!(await requestConfirm(t("dialogs.uninstallConfirm", { appName }), { title: t("dialogs.uninstallApp"), actionLabel: t("actions.uninstall") }))) return;
     uninstalling = source.id;
     sources = sources.map((item) => (item.id === source.id ? { ...item, error: "" } : item));
     try {
-      await invoke("uninstall_app", { identifier: source.appIdentifier });
+      if (appImageInstalled) {
+        const path = installedLaunchPath(source);
+        if (path) await invoke("remove_installed_appimage", { path });
+      } else {
+        await invoke("uninstall_app", { identifier: source.appIdentifier });
+      }
       deleteResumeSession(source.id);
       sources = sources.map((item) =>
         item.id === source.id
-          ? { ...item, lastKnownInstalledVersion: undefined, installedVersionSource: undefined }
+          ? appImageInstalled
+            ? {
+                ...item,
+                lastKnownInstalledVersion: undefined,
+                installedVersionSource: undefined,
+                installedPath: undefined,
+                downloadPath: undefined,
+                downloadedSha256: undefined,
+                hashVerified: undefined,
+                verificationStatus: undefined,
+              }
+            : { ...item, lastKnownInstalledVersion: undefined, installedVersionSource: undefined }
           : item,
       );
       await persistSources();
@@ -1561,11 +1617,13 @@ const downloadStatusLabel = $derived(
         setSourceError(source.id, result.error ?? t("errors.downloadFailed"));
         return;
       }
+      const installedPath = isAppImageAsset(source) ? result.source.downloadPath : undefined;
       sources = sources.map((item) =>
         item.id === source.id
           ? {
               ...item,
               downloadPath: result.source.downloadPath,
+              installedPath: installedPath ?? item.installedPath,
               downloadedSha256: result.source.downloadedSha256,
               hashVerified: result.source.hashVerified,
               verificationStatus: result.source.verificationStatus,
@@ -1573,8 +1631,24 @@ const downloadStatusLabel = $derived(
           : item,
       );
       await persistSources();
-      await checkInstalled(source);
-      void watchForInstallCompletion(source);
+      if (installedPath) {
+        const installedVersion = source.version?.trim();
+        sources = sources.map((item) =>
+          item.id === source.id
+            ? {
+                ...item,
+                installedPath,
+                lastKnownInstalledVersion: installedVersion || item.lastKnownInstalledVersion,
+                installedVersionSource: installedVersion ? "detected" : item.installedVersionSource,
+              }
+            : item,
+        );
+        if (installedVersion) installedVersions[source.id] = installedVersion;
+        await persistSources();
+      } else {
+        await checkInstalled(source);
+        void watchForInstallCompletion(source);
+      }
     } catch (error) {
       const message = messageOf(error);
       if (message !== t("download.cancelled")) {
@@ -1627,9 +1701,10 @@ const downloadStatusLabel = $derived(
   }
 
   async function reopenDownloaded(source: TrackedSource): Promise<void> {
-    if (!source.downloadPath) return;
+    const path = source.installedPath ?? source.downloadPath;
+    if (!path) return;
     try {
-      await openInstaller(source.downloadPath);
+      await openInstaller(path);
       sources = sources.map((item) => (item.id === source.id ? { ...item, error: "" } : item));
       await persistSources();
     } catch (error) {
@@ -2441,7 +2516,7 @@ const downloadStatusLabel = $derived(
                 <div class="installed-version-hint">{t("detail.setOlderVersionHint")}</div>
               </div>
             {/if}
-            {#if selectedSource.downloadPath}
+            {#if (selectedSource.installedPath ?? selectedSource.downloadPath)}
               <button class="reopen-link" type="button" onclick={() => reopenDownloaded(selectedSource)}>{t("actions.reopenDownloaded")}</button>
             {/if}
           </section>
@@ -2592,6 +2667,11 @@ const downloadStatusLabel = $derived(
                     {t("actions.cancel")}
                   </Button>
                 </div>
+              {:else if isInstalled(selectedSource) && !hasUpdate(selectedSource)}
+                <Button class="detail-download" variant="text" type="button" onclick={() => void launchInstalledApp(selectedSource)} disabled={launchingApp === selectedSource.id || operationInFlight(selectedSource)}>
+                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="24px" width="24px" fill="currentColor" aria-hidden="true"><path d="M5,21q-0.83,0-1.41-0.59T3,19V5Q3,4.17 3.59,3.59T5,3h7V5H5V19H19V12h2v7q0,0.82-0.59,1.41T19,21H5Zm4.7-5.3L8.3,14.3L17.6,5H14V3h7v7H19V6.4L9.7,15.7Z"/></svg>
+                  {t("actions.open")}
+                </Button>
               {:else}
                 <Button class="detail-download" variant="text" type="button" onclick={() => downloadAndOpen(selectedSource)} disabled={downloading !== null || uninstalling !== null}>
                   <svg xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px" fill="currentColor" aria-hidden="true"><path d="M480-320 280-520l56-58 104 104v-326h80v326l104-104 56 58-200 200ZM240-160q-33 0-56.5-23.5T160-240v-120h80v120h480v-120h80v120q0 33-23.5 56.5T720-160H240Z"/></svg>

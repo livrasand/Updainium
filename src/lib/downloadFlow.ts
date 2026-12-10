@@ -1,4 +1,4 @@
-import type { TrackedSource } from "./catalog.ts";
+import { isAppImageAsset, type TrackedSource } from "./catalog.ts";
 import { t } from "./i18n.ts";
 
 export type DownloadProgress = {
@@ -30,6 +30,11 @@ export type DownloadDependencies = {
     savedAt: number;
   }) => void;
   deleteResumeSession?: (sourceId: string) => void;
+  installAppImage?: (source: TrackedSource, downloaded: {
+    path: string;
+    sha256: string;
+    verified: boolean;
+  }) => Promise<string>;
   now?: () => number;
 };
 
@@ -233,10 +238,17 @@ export function createDownloadManager(dependencies: DownloadDependencies) {
               : "unavailable",
         };
 
+        if (dependencies.installAppImage && isAppImageAsset(working)) {
+          working = {
+            ...working,
+            downloadPath: await dependencies.installAppImage(working, downloaded),
+          };
+        }
+
         const completedState = getState(source.id);
         setState(source.id, { status: "completed", received: completedState.total ?? 0, total: completedState.total });
 
-        await dependencies.openPath(downloaded.path);
+        await dependencies.openPath(working.downloadPath ?? downloaded.path);
         return { source: working, ok: true };
       } catch (error) {
         lastError = error;

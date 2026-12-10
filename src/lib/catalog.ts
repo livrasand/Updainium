@@ -22,6 +22,7 @@ export type TrackedSource = {
   error: string;
   iconUrl?: string;
   downloadPath?: string;
+  installedPath?: string;
   sha256?: string;
   downloadedSha256?: string;
   hashVerified?: boolean;
@@ -98,6 +99,12 @@ export function removeSourceFromCatalog(
   return sources.filter((source) => source.id !== id);
 }
 
+export function isAppImageAsset(
+  source: Pick<TrackedSource, "assetName"> | null | undefined,
+): boolean {
+  return /\.appimage$/i.test(source?.assetName ?? "");
+}
+
 export const removeSource = removeSourceFromCatalog;
 export const removeTrackedSource = removeSourceFromCatalog;
 export const removeApp = removeSourceFromCatalog;
@@ -163,6 +170,7 @@ export function isValidTrackedSource(value: unknown): value is TrackedSource {
       ["valid", "invalid", "unavailable"].includes(String(source.signatureStatus))) &&
     (source.signatureIdentity === undefined || typeof source.signatureIdentity === "string") &&
     (source.iconUrl === undefined || typeof source.iconUrl === "string") &&
+    (source.installedPath === undefined || typeof source.installedPath === "string") &&
     (source.updateChannel === undefined ||
       source.updateChannel === "stable" ||
       source.updateChannel === "pre-release") &&
