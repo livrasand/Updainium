@@ -171,6 +171,13 @@ pub async fn get_running_app_state(
     app_name: String,
     app_identifier: Option<String>,
 ) -> Result<RunningAppState, String> {
+    if crate::host::is_flatpak() {
+        return Ok(RunningAppState {
+            running: false,
+            launch_path: None,
+            is_self: false,
+        });
+    }
     let own_identifier = app.config().identifier.clone();
     let own_name = app.package_info().name.clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -202,6 +209,9 @@ pub async fn quit_running_app(
     app_name: String,
     app_identifier: Option<String>,
 ) -> Result<bool, String> {
+    if crate::host::is_flatpak() {
+        return Ok(true);
+    }
     let own_identifier = app.config().identifier.clone();
     let own_name = app.package_info().name.clone();
     tauri::async_runtime::spawn_blocking(move || {

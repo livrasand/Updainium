@@ -1,7 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import { beforeNavigate, goto } from "$app/navigation";
-  import { enable, disable, isEnabled } from "@tauri-apps/plugin-autostart";
   import { invoke } from "@tauri-apps/api/core";
   import { openUrl, openPath } from "@tauri-apps/plugin-opener";
   import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
@@ -16,6 +15,8 @@ import { locale, locales, t } from "#lib/i18n";
 
   let backgroundEnabled = $state(false);
   let startOnLogin = $state(false);
+  type HostCapabilities = { flatpak: boolean; tray: boolean; autostart: boolean; packages: boolean };
+  let hostCapabilities = $state<HostCapabilities | null>(null);
   let updateCheckInterval = $state<UpdateCheckInterval>("disabled");
   let releaseNotesTranslationEnabled = $state(false);
   let releaseNotesTranslationLanguage = $state("en");
@@ -88,6 +89,10 @@ import { locale, locales, t } from "#lib/i18n";
   }
 
   async function checkPackageKitAvailability(): Promise<void> {
+    if (hostCapabilities?.packages === false) {
+      packagekit.available = false;
+      return;
+    }
     try {
       packagekit.available = await invoke<boolean>("packagekit_available");
       if (packagekit.available) {
@@ -180,6 +185,10 @@ import { locale, locales, t } from "#lib/i18n";
     packagekit.status = "idle";
     packagekit.message = t("packagekit.openFileFallback");
     try {
+      if (hostCapabilities?.flatpak) {
+        await invoke("open_host_file", { path: filePath });
+        return;
+      }
       await openPath(filePath);
     } catch (cause) {
       showSnackbar(t("packagekit.useSystemPackageManager"), 6000, "error");
@@ -413,7 +422,7 @@ import { locale, locales, t } from "#lib/i18n";
       backgroundEnabled: getSettings().backgroundEnabled,
       mainBackups: getSettings().mainBackups,
       plugins: getSettings().plugins,
-    }, await isEnabled()), null, 2);
+    }, await invoke<boolean>("host_autostart_status")), null, 2);
   }
 
   async function exportJson(): Promise<void> {
@@ -437,20 +446,26 @@ import { locale, locales, t } from "#lib/i18n";
     if (!pendingBackup) return;
     const backup = pendingBackup;
     const oldSettings = JSON.parse(JSON.stringify(getSettings())) as Settings;
-    const previousAutostart = await isEnabled();
+    const previousAutostart = await invoke<boolean>("host_autostart_status");
     const previousBackground = getSettings().backgroundEnabled;
+    const autostartAvailable = hostCapabilities?.autostart !== false;
+    const trayAvailable = hostCapabilities?.tray !== false;
     const current = importMode === "merge" ? getSettings().sources : [];
     const nextSources = restoreSources(backup, current, importMode);
     try {
       if (applyPreferences) {
-        if (backup.settings.startOnLogin) await enable(); else await disable();
-        await invoke("set_background_mode", { enabled: backup.settings.backgroundEnabled });
+        if (autostartAvailable) {
+          if (backup.settings.startOnLogin) await invoke("host_set_autostart", { enabled: true }); else await invoke("host_set_autostart", { enabled: false });
+        }
+        if (trayAvailable) {
+          await invoke("set_background_mode", { enabled: backup.settings.backgroundEnabled });
+        }
       }
       await updateSettings((current) => ({
         ...current,
         sources: nextSources,
-        backgroundEnabled: applyPreferences ? backup.settings.backgroundEnabled : current.backgroundEnabled,
-        startOnLogin: applyPreferences ? backup.settings.startOnLogin : current.startOnLogin,
+        backgroundEnabled: applyPreferences && trayAvailable ? backup.settings.backgroundEnabled : current.backgroundEnabled,
+        startOnLogin: applyPreferences && autostartAvailable ? backup.settings.startOnLogin : current.startOnLogin,
         mainBackups: backup.settings.mainBackups ? { ...current.mainBackups, ...backup.settings.mainBackups } : current.mainBackups,
         plugins: backup.settings.plugins ? { ...current.plugins, ...backup.settings.plugins } : current.plugins,
       }));
@@ -459,8 +474,8 @@ import { locale, locales, t } from "#lib/i18n";
       try { await updateSettings(() => oldSettings); } catch (rollback) { rollbackErrors.push(messageOf(rollback)); }
       if (applyPreferences) {
         for (const restore of [
-          () => previousAutostart ? enable() : disable(),
-          () => invoke("set_background_mode", { enabled: previousBackground }),
+          ...(autostartAvailable ? [() => previousAutostart ? invoke("host_set_autostart", { enabled: true }) : invoke("host_set_autostart", { enabled: false })] : []),
+          ...(trayAvailable ? [() => invoke("set_background_mode", { enabled: previousBackground })] : []),
         ]) {
           try { await restore(); } catch (rollback) { rollbackErrors.push(messageOf(rollback)); }
         }
@@ -468,8 +483,8 @@ import { locale, locales, t } from "#lib/i18n";
       throw new Error(t("settingsPage.importFailed", { cause: messageOf(cause), rollbackErrors: rollbackErrors.length ? ` Some settings could not be restored: ${rollbackErrors.join("; ")}` : " Your previous settings were restored." }));
     }
     if (applyPreferences) {
-      backgroundEnabled = backup.settings.backgroundEnabled;
-      startOnLogin = backup.settings.startOnLogin;
+      if (trayAvailable) backgroundEnabled = backup.settings.backgroundEnabled;
+      if (autostartAvailable) startOnLogin = backup.settings.startOnLogin;
     }
     pendingBackup = null;
     showSnackbar(t("settingsPage.importComplete", { count: nextSources.length }));
@@ -617,13 +632,14 @@ import { locale, locales, t } from "#lib/i18n";
   onMount(async () => {
     await loadSettings();
     void refreshInstallerCache();
+    hostCapabilities = await invoke<HostCapabilities>("get_host_capabilities").catch(() => null);
     void checkPackageKitAvailability();
     backgroundEnabled = getSettings().backgroundEnabled;
     updateCheckInterval = normalizeUpdateCheckInterval(getSetting("plugins.updateChecks.interval"));
     releaseNotesTranslationEnabled = getSetting("plugins.releaseNotes.enabled") === true;
     releaseNotesTranslationLanguage = (getSetting("plugins.releaseNotes.language") as string) || "en";
     try {
-      startOnLogin = await isEnabled();
+      startOnLogin = await invoke<boolean>("host_autostart_status");
     } catch (cause) {
       showSnackbar(messageOf(cause), 6000, "error");
     } finally {
@@ -643,8 +659,7 @@ import { locale, locales, t } from "#lib/i18n";
 
   async function setStartOnLogin(enabled: boolean): Promise<void> {
     try {
-      if (enabled) await enable();
-      else await disable();
+      await invoke("host_set_autostart", { enabled });
       startOnLogin = enabled;
     } catch (cause) {
       showSnackbar(messageOf(cause), 6000, "error");
@@ -755,7 +770,7 @@ import { locale, locales, t } from "#lib/i18n";
             <input
               type="checkbox"
               checked={backgroundEnabled}
-              disabled={!ready || busy}
+              disabled={!ready || busy || hostCapabilities?.tray === false}
               onchange={(event) => run(() => setBackgroundEnabled(event.currentTarget.checked))}
             />
             <span class="switch-track"></span>
@@ -770,7 +785,7 @@ import { locale, locales, t } from "#lib/i18n";
             <input
               type="checkbox"
               checked={startOnLogin}
-              disabled={!ready || busy}
+              disabled={!ready || busy || hostCapabilities?.autostart === false}
               onchange={(event) => run(() => setStartOnLogin(event.currentTarget.checked))}
             />
             <span class="switch-track"></span>
@@ -941,7 +956,15 @@ import { locale, locales, t } from "#lib/i18n";
             <p role="status" aria-live="polite">{t("settingsPage.working")}</p>
           {:else if !packagekit.available}
             <p role="status" aria-live="polite">{t("packagekit.notAvailable")}</p>
-            <p class="warning">{t("packagekit.notAvailableAction")}</p>
+            {#if hostCapabilities?.flatpak}
+              <div class="actions" style="margin-top: 12px;">
+                <button type="button" disabled={packagekit.busy} onclick={selectAndInstallPackageFiles}>
+                  {t("packagekit.installFiles")}
+                </button>
+              </div>
+            {:else}
+              <p class="warning">{t("packagekit.notAvailableAction")}</p>
+            {/if}
           {:else if packagekit.roles}
             <p role="status" aria-live="polite">{t("packagekit.available")}</p>
             <ul style="margin: 12px 0 0; padding-left: 22px; color: var(--muted); font-size: 13px;">

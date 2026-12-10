@@ -14,6 +14,7 @@ mod backup;
 mod cache_permissions;
 mod deep_link;
 mod github;
+mod host;
 mod packagekit;
 mod process;
 use sha2::{Digest, Sha256};
@@ -221,71 +222,81 @@ pub fn run() {
                 show_main_window(&open_url_handle);
             });
 
-            let status = MenuItem::with_id(
-                app,
-                "update-status",
-                "No update checks yet",
-                false,
-                None::<&str>,
-            )?;
-            let show_updates = MenuItem::with_id(
-                app,
-                "show-updates",
-                "Show available updates",
-                true,
-                None::<&str>,
-            )?;
-            let check_now = MenuItem::with_id(
-                app,
-                "check-now",
-                "Check for updates now",
-                true,
-                None::<&str>,
-            )?;
-            let open = MenuItem::with_id(app, "open", "Open Updainium", true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let separator = PredefinedMenuItem::separator(app)?;
-            let menu = Menu::with_items(
-                app,
-                &[&status, &show_updates, &check_now, &separator, &open, &quit],
-            )?;
-            app.manage(TrayStatusItem(status));
-            let icon = app
-                .default_window_icon()
-                .cloned()
-                .expect("default window icon is configured");
+            let tray =
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> tauri::Result<()> {
+                    let status = MenuItem::with_id(
+                        app,
+                        "update-status",
+                        "No update checks yet",
+                        false,
+                        None::<&str>,
+                    )?;
+                    let show_updates = MenuItem::with_id(
+                        app,
+                        "show-updates",
+                        "Show available updates",
+                        true,
+                        None::<&str>,
+                    )?;
+                    let check_now = MenuItem::with_id(
+                        app,
+                        "check-now",
+                        "Check for updates now",
+                        true,
+                        None::<&str>,
+                    )?;
+                    let open =
+                        MenuItem::with_id(app, "open", "Open Updainium", true, None::<&str>)?;
+                    let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+                    let separator = PredefinedMenuItem::separator(app)?;
+                    let menu = Menu::with_items(
+                        app,
+                        &[&status, &show_updates, &check_now, &separator, &open, &quit],
+                    )?;
+                    app.manage(TrayStatusItem(status));
+                    let icon = app
+                        .default_window_icon()
+                        .cloned()
+                        .expect("default window icon is configured");
 
-            TrayIconBuilder::with_id("main")
-                .icon(icon)
-                .menu(&menu)
-                .show_menu_on_left_click(false)
-                .on_menu_event(|app, event| match event.id().as_ref() {
-                    "open" => show_main_window(app),
-                    "show-updates" => {
-                        show_main_window(app);
-                        let _ = app.emit("tray-show-updates", ());
-                    }
-                    "check-now" => {
-                        show_main_window(app);
-                        let _ = app.emit("tray-check-updates", ());
-                    }
-                    "quit" => app.exit(0),
-                    _ => {}
-                })
-                .on_tray_icon_event(|tray, event| {
-                    if let TrayIconEvent::Click {
-                        button: MouseButton::Left,
-                        button_state: MouseButtonState::Up,
-                        ..
-                    } = event
-                    {
-                        show_main_window(tray.app_handle());
-                    }
-                })
-                .build(app)?;
-            app.tray_by_id("main")
-                .expect("tray icon was just created")
-                .set_visible(false)?;
+                    TrayIconBuilder::with_id("main")
+                        .icon(icon)
+                        .menu(&menu)
+                        .show_menu_on_left_click(false)
+                        .on_menu_event(|app, event| match event.id().as_ref() {
+                            "open" => show_main_window(app),
+                            "show-updates" => {
+                                show_main_window(app);
+                                let _ = app.emit("tray-show-updates", ());
+                            }
+                            "check-now" => {
+                                show_main_window(app);
+                                let _ = app.emit("tray-check-updates", ());
+                            }
+                            "quit" => app.exit(0),
+                            _ => {}
+                        })
+                        .on_tray_icon_event(|tray, event| {
+                            if let TrayIconEvent::Click {
+                                button: MouseButton::Left,
+                                button_state: MouseButtonState::Up,
+                                ..
+                            } = event
+                            {
+                                show_main_window(tray.app_handle());
+                            }
+                        })
+                        .build(app)?;
+                    app.tray_by_id("main")
+                        .expect("tray icon was just created")
+                        .set_visible(false)?;
+                    Ok(())
+                }));
+            match tray {
+                Ok(Ok(())) => {}
+                Ok(Err(error)) => eprintln!("The system tray is unavailable: {error}"),
+                Err(_) => eprintln!("The system tray is unavailable."),
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -307,6 +318,10 @@ pub fn run() {
             github::github_api_token_clear,
             github::github_api_token_validate,
             get_platform,
+            host::get_host_capabilities,
+            host::host_autostart_status,
+            host::host_set_autostart,
+            host::open_host_file,
             set_background_mode,
             set_tray_update_status,
             process::get_running_app_state,
@@ -344,7 +359,7 @@ pub fn run() {
 }
 
 #[tauri::command]
-fn open_cached_installer(app: tauri::AppHandle, path: String) -> Result<(), String> {
+async fn open_cached_installer(app: tauri::AppHandle, path: String) -> Result<(), String> {
     let cache = fs::canonicalize(
         app.path()
             .app_cache_dir()
@@ -372,6 +387,12 @@ fn open_cached_installer(app: tauri::AppHandle, path: String) -> Result<(), Stri
     }
     #[cfg(target_os = "linux")]
     {
+        if host::is_flatpak() {
+            if has_appimage_extension(&installer) {
+                ensure_executable(&installer)?;
+            }
+            return host::open_file(&installer).await;
+        }
         if has_appimage_extension(&installer) || is_executable(&installer) {
             ensure_executable(&installer)?;
             return launch_executable(&installer);
@@ -453,6 +474,9 @@ fn install_appimage(
 ) -> Result<String, String> {
     #[cfg(target_os = "linux")]
     {
+        if host::is_flatpak() {
+            return Ok(path);
+        }
         return install_appimage_file(&app, &path, &source_id);
     }
     #[allow(unreachable_code)]
@@ -461,7 +485,16 @@ fn install_appimage(
 
 #[cfg(target_os = "linux")]
 fn remove_installed_appimage_file(app: &tauri::AppHandle, path: &str) -> Result<(), String> {
-    let root = fs::canonicalize(app_images_directory(app)?).map_err(|error| error.to_string())?;
+    let root = if host::is_flatpak() {
+        fs::canonicalize(
+            app.path()
+                .app_cache_dir()
+                .map_err(|error| error.to_string())?,
+        )
+        .map_err(|error| error.to_string())?
+    } else {
+        fs::canonicalize(app_images_directory(app)?).map_err(|error| error.to_string())?
+    };
     let target = std::path::PathBuf::from(path);
     let parent = fs::canonicalize(
         target
@@ -596,7 +629,11 @@ fn strip_appdir_environment(command: &mut Command) {
 }
 
 #[tauri::command]
-fn open_in_editor(path: String) -> Result<(), String> {
+async fn open_in_editor(path: String) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    if host::is_flatpak() {
+        return host::open_file(Path::new(&path)).await;
+    }
     #[cfg(target_os = "macos")]
     {
         let status = Command::new("open")
@@ -660,9 +697,13 @@ struct TrayStatusItem(MenuItem<tauri::Wry>);
 
 #[tauri::command]
 fn set_tray_update_status(
+    app: tauri::AppHandle,
     status: tauri::State<'_, TrayStatusItem>,
     count: usize,
 ) -> Result<(), String> {
+    if app.tray_by_id("main").is_none() {
+        return Ok(());
+    }
     let text = match count {
         0 => "Everything is up to date".to_string(),
         1 => "1 update available".to_string(),
