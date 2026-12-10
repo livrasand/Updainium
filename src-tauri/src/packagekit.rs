@@ -1,11 +1,11 @@
 #[cfg(target_os = "linux")]
-use std::time::Duration;
-
-#[cfg(target_os = "linux")]
 use futures_util::StreamExt;
 #[cfg(target_os = "linux")]
+use std::collections::HashMap;
+#[cfg(target_os = "linux")]
+use std::time::Duration;
+#[cfg(target_os = "linux")]
 use zbus::{Connection, Proxy};
-
 #[cfg(target_os = "linux")]
 use zbus::zvariant::{OwnedObjectPath, OwnedValue};
 
@@ -127,24 +127,14 @@ async fn wait_for_transaction(
 }
 
 #[cfg(target_os = "linux")]
-async fn run_transaction<F, Fut>(
-    connection: &Connection,
-    call_method: F,
-) -> Result<PackageKitTransactionOutcome, String>
-where
-    F: FnOnce(Proxy<'_>) -> Fut,
-    Fut: std::future::Future<Output = Result<u32, String>>,
-{
+async fn create_transaction(connection: &Connection) -> Result<(Connection, OwnedObjectPath, Proxy<'_>), String> {
     let daemon = daemon_proxy(connection).await?;
     let path: OwnedObjectPath = daemon.call("CreateTransaction", &()).await
         .map_err(|error| format!("Could not create PackageKit transaction: {error}"))?;
-
-    let transaction = Proxy::new(connection, PK_DBUS_NAME, &path, PK_TX_INTERFACE).await
+    let owned = connection.clone();
+    let transaction = Proxy::new(&owned, PK_DBUS_NAME, &path, PK_TX_INTERFACE).await
         .map_err(|error| format!("Could not create PackageKit transaction proxy: {error}"))?;
-
-    let transaction_id = call_method(transaction).await?;
-
-    wait_for_transaction(connection, &path, transaction_id).await
+    Ok((owned, path, transaction))
 }
 
 #[cfg(target_os = "linux")]
@@ -177,52 +167,51 @@ pub async fn packagekit_roles() -> Result<PackageKitRoles, String> {
 #[tauri::command]
 pub async fn packagekit_resolve(identifier: String) -> Result<PackageKitTransactionOutcome, String> {
     let connection = system_connection().await?;
-    run_transaction(&connection, |transaction| async move {
-        let options: std::collections::HashMap<String, zbus::zvariant::Value> = std::collections::HashMap::new();
-        transaction.call("Resolve", &(&[identifier], &options)).await
-            .map_err(|error| format!("Could not call PackageKit Resolve: {error}"))
-    }).await
+    let (owned, path, transaction) = create_transaction(&connection).await?;
+    let _transaction_id: u32 = transaction.call("Resolve", &(&[identifier], &HashMap::<String, zbus::zvariant::Value>::new())).await
+        .map_err(|error| format!("Could not call PackageKit Resolve: {error}"))?;
+    wait_for_transaction(&owned, &path, _transaction_id).await
 }
 
 #[cfg(target_os = "linux")]
 #[tauri::command]
 pub async fn packagekit_installed_version(identifier: String) -> Result<PackageKitTransactionOutcome, String> {
     let connection = system_connection().await?;
-    run_transaction(&connection, |transaction| async move {
-        transaction.call("GetPackages", &(&[identifier])).await
-            .map_err(|error| format!("Could not call PackageKit GetPackages: {error}"))
-    }).await
+    let (owned, path, transaction) = create_transaction(&connection).await?;
+    let _transaction_id: u32 = transaction.call("GetPackages", &(&[identifier])).await
+        .map_err(|error| format!("Could not call PackageKit GetPackages: {error}"))?;
+    wait_for_transaction(&owned, &path, _transaction_id).await
 }
 
 #[cfg(target_os = "linux")]
 #[tauri::command]
 pub async fn packagekit_install_files(files: Vec<String>) -> Result<PackageKitTransactionOutcome, String> {
     let connection = system_connection().await?;
-    run_transaction(&connection, |transaction| async move {
-        let options: std::collections::HashMap<String, zbus::zvariant::Value> = std::collections::HashMap::new();
-        transaction.call("InstallFiles", &(&options, &files, &false)).await
-            .map_err(|error| format!("Could not call PackageKit InstallFiles: {error}"))
-    }).await
+    let (owned, path, transaction) = create_transaction(&connection).await?;
+    let options: HashMap<String, zbus::zvariant::Value> = HashMap::new();
+    let _transaction_id: u32 = transaction.call("InstallFiles", &(&options, &files, &false)).await
+        .map_err(|error| format!("Could not call PackageKit InstallFiles: {error}"))?;
+    wait_for_transaction(&owned, &path, _transaction_id).await
 }
 
 #[cfg(target_os = "linux")]
 #[tauri::command]
 pub async fn packagekit_remove_packages(packages: Vec<String>) -> Result<PackageKitTransactionOutcome, String> {
     let connection = system_connection().await?;
-    run_transaction(&connection, |transaction| async move {
-        transaction.call("RemovePackages", &(&packages, &false, &false)).await
-            .map_err(|error| format!("Could not call PackageKit RemovePackages: {error}"))
-    }).await
+    let (owned, path, transaction) = create_transaction(&connection).await?;
+    let _transaction_id: u32 = transaction.call("RemovePackages", &(&packages, &false, &false)).await
+        .map_err(|error| format!("Could not call PackageKit RemovePackages: {error}"))?;
+    wait_for_transaction(&owned, &path, _transaction_id).await
 }
 
 #[cfg(target_os = "linux")]
 #[tauri::command]
 pub async fn packagekit_update_packages(packages: Vec<String>) -> Result<PackageKitTransactionOutcome, String> {
     let connection = system_connection().await?;
-    run_transaction(&connection, |transaction| async move {
-        transaction.call("UpdatePackages", &(&packages, &false)).await
-            .map_err(|error| format!("Could not call PackageKit UpdatePackages: {error}"))
-    }).await
+    let (owned, path, transaction) = create_transaction(&connection).await?;
+    let _transaction_id: u32 = transaction.call("UpdatePackages", &(&packages, &false)).await
+        .map_err(|error| format!("Could not call PackageKit UpdatePackages: {error}"))?;
+    wait_for_transaction(&owned, &path, _transaction_id).await
 }
 
 #[cfg(not(target_os = "linux"))]
