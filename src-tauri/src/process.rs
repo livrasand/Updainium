@@ -276,10 +276,10 @@ pub async fn open_installed_app(
     .map_err(|error| error.to_string())?
 }
 
-fn running_state(app_name: &str, app_identifier: Option<&str>) -> Result<RunningAppState, String> {
+fn running_state(app_name: &str, _app_identifier: Option<&str>) -> Result<RunningAppState, String> {
     #[cfg(target_os = "macos")]
     {
-        return running_macos(app_name, app_identifier);
+        return running_macos(app_name, _app_identifier);
     }
     #[cfg(target_os = "windows")]
     {
@@ -293,10 +293,10 @@ fn running_state(app_name: &str, app_identifier: Option<&str>) -> Result<Running
     Err("App state detection is not supported on this operating system.".into())
 }
 
-fn quit_app(app_name: &str, app_identifier: Option<&str>) -> Result<bool, String> {
+fn quit_app(app_name: &str, _app_identifier: Option<&str>) -> Result<bool, String> {
     #[cfg(target_os = "macos")]
     {
-        return quit_macos(app_name, app_identifier);
+        return quit_macos(app_name, _app_identifier);
     }
     #[cfg(target_os = "windows")]
     {
