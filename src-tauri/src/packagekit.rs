@@ -153,8 +153,16 @@ async fn create_transaction(connection: &Connection) -> Result<(OwnedObjectPath,
 }
 
 #[cfg(target_os = "linux")]
+fn flatpak_unsupported() -> String {
+    "PackageKit is not available inside Flatpak.".to_owned()
+}
+
+#[cfg(target_os = "linux")]
 #[tauri::command]
 pub async fn packagekit_available() -> Result<bool, String> {
+    if crate::host::is_flatpak() {
+        return Ok(false);
+    }
     match system_connection().await {
         Ok(connection) => match daemon_proxy(&connection).await {
             Ok(proxy) => {
@@ -171,6 +179,9 @@ pub async fn packagekit_available() -> Result<bool, String> {
 #[cfg(target_os = "linux")]
 #[tauri::command]
 pub async fn packagekit_roles() -> Result<PackageKitRoles, String> {
+    if crate::host::is_flatpak() {
+        return Err(flatpak_unsupported());
+    }
     let connection = system_connection().await?;
     let proxy = daemon_proxy(&connection).await?;
     let roles: u64 = proxy.get_property("Roles").await
@@ -181,6 +192,9 @@ pub async fn packagekit_roles() -> Result<PackageKitRoles, String> {
 #[cfg(target_os = "linux")]
 #[tauri::command]
 pub async fn packagekit_resolve(identifier: String) -> Result<PackageKitTransactionOutcome, String> {
+    if crate::host::is_flatpak() {
+        return Err(flatpak_unsupported());
+    }
     let connection = system_connection().await?;
     let (path, transaction) = create_transaction(&connection).await?;
     let _transaction_id: u32 = transaction.call("Resolve", &(&[identifier], &HashMap::<String, zbus::zvariant::Value>::new())).await
@@ -191,6 +205,9 @@ pub async fn packagekit_resolve(identifier: String) -> Result<PackageKitTransact
 #[cfg(target_os = "linux")]
 #[tauri::command]
 pub async fn packagekit_installed_version(identifier: String) -> Result<PackageKitTransactionOutcome, String> {
+    if crate::host::is_flatpak() {
+        return Err(flatpak_unsupported());
+    }
     let connection = system_connection().await?;
     let (path, transaction) = create_transaction(&connection).await?;
     let _transaction_id: u32 = transaction.call("GetPackages", &(&[identifier])).await
@@ -201,6 +218,9 @@ pub async fn packagekit_installed_version(identifier: String) -> Result<PackageK
 #[cfg(target_os = "linux")]
 #[tauri::command]
 pub async fn packagekit_install_files(files: Vec<String>) -> Result<PackageKitTransactionOutcome, String> {
+    if crate::host::is_flatpak() {
+        return Err(flatpak_unsupported());
+    }
     let connection = system_connection().await?;
     let (path, transaction) = create_transaction(&connection).await?;
     let options: HashMap<String, zbus::zvariant::Value> = HashMap::new();
@@ -212,6 +232,9 @@ pub async fn packagekit_install_files(files: Vec<String>) -> Result<PackageKitTr
 #[cfg(target_os = "linux")]
 #[tauri::command]
 pub async fn packagekit_remove_packages(packages: Vec<String>) -> Result<PackageKitTransactionOutcome, String> {
+    if crate::host::is_flatpak() {
+        return Err(flatpak_unsupported());
+    }
     let connection = system_connection().await?;
     let (path, transaction) = create_transaction(&connection).await?;
     let _transaction_id: u32 = transaction.call("RemovePackages", &(&packages, &false, &false)).await
@@ -222,6 +245,9 @@ pub async fn packagekit_remove_packages(packages: Vec<String>) -> Result<Package
 #[cfg(target_os = "linux")]
 #[tauri::command]
 pub async fn packagekit_update_packages(packages: Vec<String>) -> Result<PackageKitTransactionOutcome, String> {
+    if crate::host::is_flatpak() {
+        return Err(flatpak_unsupported());
+    }
     let connection = system_connection().await?;
     let (path, transaction) = create_transaction(&connection).await?;
     let _transaction_id: u32 = transaction.call("UpdatePackages", &(&packages, &false)).await

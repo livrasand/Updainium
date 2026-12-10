@@ -52,22 +52,27 @@
     const window = getCurrentWindow();
     let unlisten: (() => void) | undefined;
     let disposed = false;
+    let trayAvailable = true;
 
-    void loadSettings().then(() =>
-      invoke("set_background_mode", {
-        enabled: getSettings().backgroundEnabled,
-      }).catch((error: unknown) => {
-        showSnackbar(
-          t("errors.couldNotApplyBackgroundSettings", { error: error instanceof Error ? error.message : String(error) }),
-          6000,
-          "error",
-        );
-      }),
-    );
+    void loadSettings()
+      .then(() => invoke<{ tray: boolean }>("get_host_capabilities").catch(() => null))
+      .then((capabilities) => {
+        if (capabilities) trayAvailable = capabilities.tray;
+        if (!trayAvailable) return;
+        return invoke("set_background_mode", {
+          enabled: getSettings().backgroundEnabled,
+        }).catch((error: unknown) => {
+          showSnackbar(
+            t("errors.couldNotApplyBackgroundSettings", { error: error instanceof Error ? error.message : String(error) }),
+            6000,
+            "error",
+          );
+        });
+      });
 
     void window
       .onCloseRequested((event) => {
-        if (getSettings().backgroundEnabled) {
+        if (getSettings().backgroundEnabled && trayAvailable) {
           event.preventDefault();
           void setDockVisibility(false);
           void window.hide();

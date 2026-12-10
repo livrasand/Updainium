@@ -47,6 +47,12 @@ import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
     launchPath?: string | null;
     isSelf: boolean;
   };
+  type HostCapabilities = {
+    flatpak: boolean;
+    tray: boolean;
+    autostart: boolean;
+    packages: boolean;
+  };
   type ResumeSession = {
     wasRunning: boolean;
     targetVersion: string;
@@ -70,6 +76,7 @@ import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
 
   let sources = $state<TrackedSource[]>([]);
   let platform = $state<Platform | null>(null);
+  let hostCapabilities = $state<HostCapabilities | null>(null);
   let ready = $state(false);
   let filter = $state("");
   let showAddSection = $state(false);
@@ -109,6 +116,7 @@ import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
     downloaded: { path: string; sha256: string; verified: boolean },
   ): Promise<string> => {
     if (platform?.os !== "linux" || !isAppImageAsset(source)) return downloaded.path;
+    if (hostCapabilities?.flatpak) return downloaded.path;
     return invoke<string>("install_appimage", { path: downloaded.path, sourceId: source.id });
   };
   const downloadManager = createDownloadManager({
@@ -469,6 +477,7 @@ const downloadStatusLabel = $derived(
     } catch (error) {
       showSnackbar(t("errors.couldNotDetectSystem", { error: messageOf(error) }), 6000, "error");
     }
+    hostCapabilities = await invoke<HostCapabilities>("get_host_capabilities").catch(() => null);
     ready = true;
     if (platform) {
       const activeSources = sources.filter((source) => source.disabled !== true);
