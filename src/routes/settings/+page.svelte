@@ -3,7 +3,8 @@
   import { beforeNavigate, goto } from "$app/navigation";
   import { enable, disable, isEnabled } from "@tauri-apps/plugin-autostart";
   import { invoke } from "@tauri-apps/api/core";
-  import { openUrl } from "@tauri-apps/plugin-opener";
+  import { openUrl, openPath } from "@tauri-apps/plugin-opener";
+  import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
   import { createBackup, parseBackup, parseGistId, restoreSources, type Backup } from "#lib/backup";
   import { registerCommand } from "#lib/commands";
   import { cacheGists, clearCachedGists, readCachedGists, chooseMainBackup, type Gist, type GistRevision } from "#lib/gists";
@@ -31,6 +32,38 @@ import { locale, locales, t } from "#lib/i18n";
   let installerCacheBusy = $state(false);
   let installerCacheStatus = $state("");
 
+  type PackageKitRoles = {
+    get_packages: boolean;
+    resolve: boolean;
+    get_details: boolean;
+    get_updates: boolean;
+    search_name: boolean;
+    install_files: boolean;
+    install_packages: boolean;
+    remove_packages: boolean;
+    update_packages: boolean;
+  };
+  type PackageKitOutcome = {
+    success: boolean;
+    status: string;
+  };
+  type PackageKitState = {
+    available: boolean | null;
+    roles: PackageKitRoles | null;
+    busy: boolean;
+    operation: string | null;
+    status: "idle" | "in-progress" | "success" | "failed" | "cancelled" | "timed-out" | "unsupported";
+    message: string;
+  };
+  let packagekit = $state<PackageKitState>({
+    available: null,
+    roles: null,
+    busy: false,
+    operation: null,
+    status: "idle",
+    message: "",
+  });
+
   function clearTranslationCache(): void {
     const removed = clearReleaseNotesTranslationCache();
     translationCacheStatus = removed === 1 ? t("settingsPage.translationCacheCleared") : t("settingsPage.translationCacheClearedPlural", { count: removed });
@@ -52,6 +85,111 @@ import { locale, locales, t } from "#lib/i18n";
     } catch {
       // The cache summary is informational; downloads still work if it cannot be read.
     }
+  }
+
+  async function checkPackageKitAvailability(): Promise<void> {
+    try {
+      packagekit.available = await invoke<boolean>("packagekit_available");
+      if (packagekit.available) {
+        packagekit.roles = await invoke<PackageKitRoles>("packagekit_roles");
+      }
+    } catch (cause) {
+      packagekit.available = false;
+      packagekit.message = messageOf(cause);
+      showSnackbar(messageOf(cause), 6000, "error");
+    }
+  }
+
+  async function runPackageKitOperation(
+    operation: string,
+    command: string,
+    args: Record<string, unknown>,
+  ): Promise<void> {
+    if (packagekit.busy) return;
+    if (!packagekit.available) {
+      showSnackbar(t("packagekit.notAvailableAction"), 6000, "error");
+      return;
+    }
+    packagekit.busy = true;
+    packagekit.operation = operation;
+    packagekit.status = "in-progress";
+    packagekit.message = "";
+    try {
+      const result = await invoke<PackageKitOutcome>(command, args as Record<string, unknown>);
+      packagekit.status = result.success ? "success" : "failed";
+      packagekit.message = result.success
+        ? t("packagekit.completed")
+        : t("packagekit.failed");
+      showSnackbar(packagekit.message, 6000, result.success ? "info" : "error");
+    } catch (cause) {
+      const errorMessage = messageOf(cause);
+      packagekit.status = "failed";
+      packagekit.message = errorMessage;
+      showSnackbar(errorMessage, 6000, "error");
+    } finally {
+      packagekit.busy = false;
+      packagekit.operation = null;
+    }
+  }
+
+  async function resolvePackage(identifier: string): Promise<void> {
+    await runPackageKitOperation(t("packagekit.resolve"), "packagekit_resolve", { identifier });
+  }
+
+  async function checkInstalledVersion(identifier: string): Promise<void> {
+    await runPackageKitOperation(t("packagekit.installedVersion"), "packagekit_installed_version", { identifier });
+  }
+
+  async function installPackageFiles(files: string[]): Promise<void> {
+    if (files.length === 0) return;
+    if (!packagekit.roles?.install_files) {
+      await openFileFallback(files[0]);
+      return;
+    }
+    await runPackageKitOperation(t("packagekit.installing"), "packagekit_install_files", { files });
+  }
+
+  async function selectAndInstallPackageFiles(): Promise<void> {
+    const selected = await openFileDialog({
+      multiple: false,
+      filters: [{ name: "DEB/RPM packages", extensions: ["deb", "rpm"] }],
+    });
+    if (!selected || Array.isArray(selected)) return;
+    void installPackageFiles([selected]);
+  }
+
+  async function removePackages(packages: string[]): Promise<void> {
+    if (packages.length === 0) return;
+    if (!packagekit.roles?.remove_packages) {
+      showSnackbar(t("packagekit.notSupported"), 6000, "error");
+      return;
+    }
+    await runPackageKitOperation(t("packagekit.removing"), "packagekit_remove_packages", { packages });
+  }
+
+  async function updatePackages(packages: string[]): Promise<void> {
+    if (packages.length === 0) return;
+    if (!packagekit.roles?.update_packages) {
+      showSnackbar(t("packagekit.notSupported"), 6000, "error");
+      return;
+    }
+    await runPackageKitOperation(t("packagekit.updating"), "packagekit_update_packages", { packages });
+  }
+
+  async function openFileFallback(filePath: string): Promise<void> {
+    packagekit.status = "idle";
+    packagekit.message = t("packagekit.openFileFallback");
+    try {
+      await openPath(filePath);
+    } catch (cause) {
+      showSnackbar(t("packagekit.useSystemPackageManager"), 6000, "error");
+    }
+  }
+
+  function clearPackageKitStatus(): void {
+    packagekit.status = "idle";
+    packagekit.message = "";
+    packagekit.operation = null;
   }
 
   async function clearInstallerCache(): Promise<void> {
@@ -479,6 +617,7 @@ import { locale, locales, t } from "#lib/i18n";
   onMount(async () => {
     await loadSettings();
     void refreshInstallerCache();
+    void checkPackageKitAvailability();
     backgroundEnabled = getSettings().backgroundEnabled;
     updateCheckInterval = normalizeUpdateCheckInterval(getSetting("plugins.updateChecks.interval"));
     releaseNotesTranslationEnabled = getSetting("plugins.releaseNotes.enabled") === true;
@@ -791,6 +930,53 @@ import { locale, locales, t } from "#lib/i18n";
           </div>
           {#if installerCacheStatus}
             <p role="status" aria-live="polite" style="font-size: 13px;">{installerCacheStatus}</p>
+          {/if}
+        </div>
+      </section>
+      <section class="settings-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="packagekit-heading" style="margin-top: 24px;">
+        <h2 id="packagekit-heading">{t("packagekit.title")}</h2>
+        <div class="group-body">
+          <p>{t("packagekit.subtitle")}</p>
+          {#if packagekit.available === null}
+            <p role="status" aria-live="polite">{t("settingsPage.working")}</p>
+          {:else if !packagekit.available}
+            <p role="status" aria-live="polite">{t("packagekit.notAvailable")}</p>
+            <p class="warning">{t("packagekit.notAvailableAction")}</p>
+          {:else if packagekit.roles}
+            <p role="status" aria-live="polite">{t("packagekit.available")}</p>
+            <ul style="margin: 12px 0 0; padding-left: 22px; color: var(--muted); font-size: 13px;">
+              <li>{packagekit.roles.get_packages ? t("packagekit.resolve") : t("packagekit.notSupported")}</li>
+              <li>{packagekit.roles.install_files ? t("packagekit.installFiles") : t("packagekit.notSupported")}</li>
+              <li>{packagekit.roles.remove_packages ? t("packagekit.removePackages") : t("packagekit.notSupported")}</li>
+              <li>{packagekit.roles.update_packages ? t("packagekit.updatePackages") : t("packagekit.notSupported")}</li>
+            </ul>
+            <div class="actions" style="margin-top: 16px;">
+              <button type="button" disabled={packagekit.busy || !packagekit.roles?.resolve} onclick={() => void resolvePackage("example-package")}>
+                {t("packagekit.resolve")}
+              </button>
+              <button type="button" disabled={packagekit.busy || !packagekit.roles?.install_files} onclick={selectAndInstallPackageFiles}>
+                {t("packagekit.installFiles")}
+              </button>
+              <button type="button" disabled={packagekit.busy || !packagekit.roles?.remove_packages} onclick={() => void removePackages(["example-package"])}>
+                {t("packagekit.removePackages")}
+              </button>
+              <button type="button" disabled={packagekit.busy || !packagekit.roles?.update_packages} onclick={() => void updatePackages(["example-package"])}>
+                {t("packagekit.updatePackages")}
+              </button>
+            </div>
+          {/if}
+          {#if packagekit.status === "in-progress"}
+            <p role="status" aria-live="polite" style="margin-top: 12px;">{packagekit.operation}</p>
+          {:else if packagekit.status === "success"}
+            <p role="status" aria-live="polite" style="margin-top: 12px; color: var(--accent);">{packagekit.message}</p>
+          {:else if packagekit.status === "failed"}
+            <p role="status" aria-live="polite" style="margin-top: 12px; color: #b45309;">{packagekit.message}</p>
+          {:else if packagekit.status === "cancelled"}
+            <p role="status" aria-live="polite" style="margin-top: 12px;">{t("packagekit.cancelled")}</p>
+          {:else if packagekit.status === "timed-out"}
+            <p role="status" aria-live="polite" style="margin-top: 12px; color: #b45309;">{t("packagekit.timedOut")}</p>
+          {:else if packagekit.status === "unsupported"}
+            <p role="status" aria-live="polite" style="margin-top: 12px; color: #b45309;">{t("packagekit.useSystemPackageManager")}</p>
           {/if}
         </div>
       </section>
