@@ -95,7 +95,10 @@
       "name": "libayatana-appindicator",
       "buildsystem": "cmake-ninja",
       "config-opts": [
-        "-DENABLE_TESTS=OFF"
+        "-DENABLE_TESTS=OFF",
+        "-DENABLE_BINDINGS_MONO=OFF",
+        "-DENABLE_BINDINGS_VALA=OFF",
+        "-DENABLE_GTKDOC=OFF"
       ],
       "sources": [
         {
