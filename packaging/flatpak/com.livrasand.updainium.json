@@ -38,7 +38,8 @@
         "--disable-gtk-doc",
         "--disable-introspection",
         "--disable-vala",
-        "--disable-tests"
+        "--disable-tests",
+        "--disable-nls"
       ],
       "cleanup": [
         "/bin",
@@ -109,7 +110,7 @@
         {
           "type": "dir",
           "path": "../..",
-          "exclude": [
+          "skip": [
             ".git",
             "node_modules",
             "build",
