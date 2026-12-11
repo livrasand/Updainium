@@ -47,7 +47,6 @@
         "--disable-gtk-doc",
         "--disable-introspection",
         "--disable-vala",
-        "--disable-tests",
         "--disable-nls",
         "--disable-dumper"
       ],
