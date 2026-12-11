@@ -48,7 +48,8 @@
         "--disable-introspection",
         "--disable-vala",
         "--disable-nls",
-        "--disable-dumper"
+        "--disable-dumper",
+        "CFLAGS=-O2 -g -Wno-error"
       ],
       "cleanup": [
         "/bin",
