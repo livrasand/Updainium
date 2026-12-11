@@ -1,6 +1,6 @@
 [package]
 name = "updainium"
-version = "1.7.0-canary.5"
+version = "1.7.0-canary.6"
 description = "Get desktop app updates straight from the source"
 authors = ["livrasand"]
 edition = "2021"

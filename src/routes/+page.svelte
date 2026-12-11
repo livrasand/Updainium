@@ -140,7 +140,6 @@ import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
         total: progress.total ?? null,
       };
     },
-    skipSelfCheck: true,
     saveResumeSession: (source, session) => saveResumeSession(source, session as ResumeSession),
     deleteResumeSession,
   });
@@ -778,56 +777,6 @@ const downloadStatusLabel = $derived(
     if (resumeSessions[sourceId] === undefined) return;
     delete resumeSessions[sourceId];
     resumeSessions = { ...resumeSessions };
-  }
-
-  async function prepareUpdateSession(
-    source: TrackedSource,
-  ): Promise<{ ok: true; session: ResumeSession | null } | { ok: false; message: string }> {
-    const appName = appNameFor(source);
-    const baseSession: ResumeSession = {
-      wasRunning: false,
-      targetVersion: source.version,
-      savedAt: Date.now(),
-    };
-    if (!source.appIdentifier) return { ok: true, session: null };
-    try {
-      const state = await invoke<RunningAppStateEvent>("get_running_app_state", {
-        appName,
-        appIdentifier: source.appIdentifier,
-      });
-      if (state.isSelf) {
-        showSnackbar(
-          t("snackbar.updateSelfManual"),
-          7000,
-        );
-        return { ok: true, session: null };
-      }
-      if (!state.running) return { ok: true, session: null };
-      const exited = await invoke<boolean>("quit_running_app", {
-        appName,
-        appIdentifier: source.appIdentifier,
-      });
-      if (!exited) {
-        return {
-          ok: false,
-          message: t("errors.couldNotUpdateSelf", { appName }),
-        };
-      }
-      showSnackbar(t("snackbar.closedGracefully", { appName }), 4000);
-      return {
-        ok: true,
-        session: {
-          ...baseSession,
-          wasRunning: true,
-          launchPath: state.launchPath ?? undefined,
-        },
-      };
-    } catch (error) {
-      return {
-        ok: false,
-        message: t("errors.couldNotCheckAppRunning", { appName, error: messageOf(error) }),
-      };
-    }
   }
 
   async function maybeResumeApp(source: TrackedSource): Promise<void> {

@@ -10,6 +10,7 @@
   import { getSetting, getSettings, loadSettings, setSetting, updateSettings, type Settings } from "#lib/settings.svelte";
   import { normalizeUpdateCheckInterval, updateCheckIntervals, type UpdateCheckInterval } from "#lib/updateSchedule";
   import { showSnackbar } from "#lib/snackbar.svelte";
+  import type { PackageKitRoles } from "#lib/packagekit";
   import { clearReleaseNotesTranslationCache, preloadTranslationModel } from "#lib/releaseNotes";
 import { locale, locales, t } from "#lib/i18n";
 
@@ -36,17 +37,6 @@ import { locale, locales, t } from "#lib/i18n";
   let installerCacheBusy = $state(false);
   let installerCacheStatus = $state("");
 
-  type PackageKitRoles = {
-    get_packages: boolean;
-    resolve: boolean;
-    get_details: boolean;
-    get_updates: boolean;
-    search_name: boolean;
-    install_files: boolean;
-    install_packages: boolean;
-    remove_packages: boolean;
-    update_packages: boolean;
-  };
   type PackageKitOutcome = {
     success: boolean;
     status: string;
@@ -154,7 +144,7 @@ import { locale, locales, t } from "#lib/i18n";
 
   async function installPackageFiles(files: string[]): Promise<void> {
     if (files.length === 0) return;
-    if (hostCapabilities?.flatpak || !packagekit.roles?.install_files) {
+    if (hostCapabilities?.flatpak || !packagekit.roles?.installFiles) {
       await openFileFallback(files[0]);
       return;
     }
@@ -172,7 +162,7 @@ import { locale, locales, t } from "#lib/i18n";
 
   async function removePackages(packages: string[]): Promise<void> {
     if (packages.length === 0) return;
-    if (!packagekit.roles?.remove_packages) {
+    if (!packagekit.roles?.removePackages) {
       showSnackbar(t("packagekit.notSupported"), 6000, "error");
       return;
     }
@@ -181,7 +171,7 @@ import { locale, locales, t } from "#lib/i18n";
 
   async function updatePackages(packages: string[]): Promise<void> {
     if (packages.length === 0) return;
-    if (!packagekit.roles?.update_packages) {
+    if (!packagekit.roles?.updatePackages) {
       showSnackbar(t("packagekit.notSupported"), 6000, "error");
       return;
     }
@@ -819,7 +809,20 @@ import { locale, locales, t } from "#lib/i18n";
             <span class="switch-track"></span>
           </span>
         </label>
-        {#if linuxPlatform && hostCapabilities?.flatpak !== true}
+        {#if linuxPlatform && hostCapabilities?.flatpak === true}
+          <div class="setting-row">
+            <span class="setting-copy">
+              <strong>{t("settingsPage.urlHandlerFlatpak")}</strong>
+              <span>{t("settingsPage.urlHandlerFlatpakDesc")}</span>
+            </span>
+          </div>
+          <div class="setting-row">
+            <span class="setting-copy">
+              <strong>{t("settingsPage.debFlatpak")}</strong>
+              <span>{t("settingsPage.debFlatpakDesc")}</span>
+            </span>
+          </div>
+        {:else if linuxPlatform}
           <label class="setting-row">
             <span class="setting-copy">
               <strong>{t("settingsPage.urlHandler")}</strong>
@@ -1028,22 +1031,22 @@ import { locale, locales, t } from "#lib/i18n";
           {:else if packagekit.roles}
             <p role="status" aria-live="polite">{t("packagekit.available")}</p>
             <ul style="margin: 12px 0 0; padding-left: 22px; color: var(--muted); font-size: 13px;">
-              <li>{packagekit.roles.get_packages ? t("packagekit.resolve") : t("packagekit.notSupported")}</li>
-              <li>{packagekit.roles.install_files ? t("packagekit.installFiles") : t("packagekit.notSupported")}</li>
-              <li>{packagekit.roles.remove_packages ? t("packagekit.removePackages") : t("packagekit.notSupported")}</li>
-              <li>{packagekit.roles.update_packages ? t("packagekit.updatePackages") : t("packagekit.notSupported")}</li>
+              <li>{packagekit.roles.resolve ? t("packagekit.resolve") : t("packagekit.notSupported")}</li>
+              <li>{packagekit.roles.installFiles ? t("packagekit.installFiles") : t("packagekit.notSupported")}</li>
+              <li>{packagekit.roles.removePackages ? t("packagekit.removePackages") : t("packagekit.notSupported")}</li>
+              <li>{packagekit.roles.updatePackages ? t("packagekit.updatePackages") : t("packagekit.notSupported")}</li>
             </ul>
             <div class="actions" style="margin-top: 16px;">
               <button type="button" disabled={packagekit.busy || !packagekit.roles?.resolve} onclick={() => void resolvePackage("example-package")}>
                 {t("packagekit.resolve")}
               </button>
-              <button type="button" disabled={packagekit.busy || !packagekit.roles?.install_files} onclick={selectAndInstallPackageFiles}>
+              <button type="button" disabled={packagekit.busy || !packagekit.roles?.installFiles} onclick={selectAndInstallPackageFiles}>
                 {t("packagekit.installFiles")}
               </button>
-              <button type="button" disabled={packagekit.busy || !packagekit.roles?.remove_packages} onclick={() => void removePackages(["example-package"])}>
+              <button type="button" disabled={packagekit.busy || !packagekit.roles?.removePackages} onclick={() => void removePackages(["example-package"])}>
                 {t("packagekit.removePackages")}
               </button>
-              <button type="button" disabled={packagekit.busy || !packagekit.roles?.update_packages} onclick={() => void updatePackages(["example-package"])}>
+              <button type="button" disabled={packagekit.busy || !packagekit.roles?.updatePackages} onclick={() => void updatePackages(["example-package"])}>
                 {t("packagekit.updatePackages")}
               </button>
             </div>

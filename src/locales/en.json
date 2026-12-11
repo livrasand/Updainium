@@ -203,7 +203,6 @@
     "couldNotSendNotification": "Could not send notification: {error}",
     "couldNotUninstallApp": "Could not uninstall app: {error}",
     "couldNotUpdateAllApps": "Could not update all apps: {error}",
-    "couldNotUpdateSelf": "Could not update {appName}.",
     "couldNotUpdateTrayStatus": "Could not update tray status: {error}",
     "couldNotVerifyApp": "Could not verify app: {error}",
     "downloadError": "Download error: {error}",
@@ -243,8 +242,6 @@
     "notificationsRestored": "Update notifications restored for {appName}.",
     "versionSkipped": "Skipped {version} for {appName}.",
     "appReopened": "Reopened {appName} after the update.",
-    "updainiumSelfUpdate": "Updating Updainium itself stays manual: close Updainium before completing the installer.",
-    "updateSelfManual": "Updating Updainium itself stays manual: close Updainium before completing the installer.",
     "closedGracefully": "Closed {appName} gracefully; downloading the update…",
     "couldNotReopen": "The update completed, but reopening {appName} failed: {error}",
     "savePinnedError": "Could not save pinned apps: {error}",
@@ -509,7 +506,11 @@
     "urlHandler": "Open updainium:// links",
     "urlHandlerDesc": "Register Updainium as the handler for updainium:// links for your user account. Packaged .deb installs already do this.",
     "installDebWithCommand": "Install .deb packages with a command",
-    "installDebWithCommandDesc": "Run apt-get through pkexec to install downloaded .deb packages, asking for your password. When off, the package opens in your system installer."
+    "installDebWithCommandDesc": "Run apt-get through pkexec to install downloaded .deb packages, asking for your password. When off, the package opens in your system installer.",
+    "urlHandlerFlatpak": "updainium:// links are managed by the system",
+    "urlHandlerFlatpakDesc": "Flatpak registers Updainium for updainium:// links when it is installed. If links do not open Updainium, choose it under Default applications in your system settings.",
+    "debFlatpak": "Install .deb packages",
+    "debFlatpakDesc": "Inside Flatpak, downloaded .deb packages open in your system installer through the desktop portal."
   },
   "status": {
     "upToDate": "Everything is up to date",
@@ -706,7 +707,6 @@
     "invalidCatalogExport": "The local app catalog is invalid. Export a copy before replacing it."
   },
   "download": {
-    "selfUpdateManual": "Updating Updainium itself stays manual: close Updainium before completing the installer.",
     "noAsset": "This app has no downloadable release asset.",
     "cancelled": "Download cancelled"
   },

@@ -120,20 +120,29 @@ test("downloadAndOpenFlow records a SHA-256 mismatch and does not open the insta
   assert.deepEqual(opened, []);
 });
 
-test("downloadAndOpenFlow refuses to update Updainium itself automatically", async () => {
+test("downloadAndOpenFlow updates Updainium itself without trying to quit it", async () => {
   const selfSource = { ...source, appIdentifier: "com.livrasand.updainium" };
+  const invoked = [];
+  const opened = [];
   const result = await downloadAndOpenFlow(selfSource, {
     invoke: async (command) => {
+      invoked.push(command);
       if (command === "get_running_app_state") {
         return { running: true, launchPath: null, isSelf: true };
       }
+      if (command === "download_release_asset_resilient") {
+        return { path: "/cache/app-1.2.3.msi", sha256: source.sha256, verified: true };
+      }
       throw new Error(`unexpected ${command}`);
     },
-    openPath: async () => {},
+    openPath: async (path) => {
+      opened.push(path);
+    },
   });
 
-  assert.equal(result.ok, false);
-  assert.match(result.error ?? "", /stays manual/);
+  assert.equal(result.ok, true);
+  assert.ok(!invoked.includes("quit_running_app"));
+  assert.deepEqual(opened, ["/cache/app-1.2.3.msi"]);
 });
 
 test("downloadAndOpenFlow requires an asset URL", async () => {

@@ -455,6 +455,27 @@ mod tests {
     }
 
     #[test]
+    fn serialized_roles_use_the_camel_case_keys_the_frontend_reads() {
+        let value = serde_json::to_value(role_flags(u64::MAX)).unwrap();
+        let mut keys: Vec<&str> = value.as_object().unwrap().keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        assert_eq!(
+            keys,
+            [
+                "getDetails",
+                "getPackages",
+                "getUpdates",
+                "installFiles",
+                "installPackages",
+                "removePackages",
+                "resolve",
+                "searchName",
+                "updatePackages",
+            ]
+        );
+    }
+
+    #[test]
     fn parses_package_ids() {
         let package = PackageKitPackage::from_id("rustdesk;1.5.5;amd64;installed:ubuntu", "Remote desktop".to_owned())
             .unwrap();
