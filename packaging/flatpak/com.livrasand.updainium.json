@@ -1,7 +1,7 @@
 {
   "id": "com.livrasand.updainium",
   "branch": "stable",
-  "version": "1.7.0-canary.2",
+  "version": "1.7.0-canary.3",
   "runtime": "org.gnome.Platform",
   "runtime-version": "51",
   "sdk": "org.gnome.Sdk",
