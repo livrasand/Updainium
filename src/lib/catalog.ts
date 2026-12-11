@@ -105,6 +105,12 @@ export function isAppImageAsset(
   return /\.appimage$/i.test(source?.assetName ?? "");
 }
 
+export function isDebAsset(
+  source: Pick<TrackedSource, "assetName"> | null | undefined,
+): boolean {
+  return /\.deb$/i.test(source?.assetName ?? "");
+}
+
 export const removeSource = removeSourceFromCatalog;
 export const removeTrackedSource = removeSourceFromCatalog;
 export const removeApp = removeSourceFromCatalog;

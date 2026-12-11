@@ -108,23 +108,37 @@ export function assetMatchesArchitecture(
  * device architecture, or carrying an extension from another platform are
  * never auto-selected.
  */
-export function assetForPlatform(assets: ReleaseAsset[], platform: Platform): ReleaseAsset | undefined {
+export function assetForPlatform(
+  assets: ReleaseAsset[],
+  platform: Platform,
+  preferredExtension?: string,
+): ReleaseAsset | undefined {
   const extensions = formats[platform.os];
   if (!extensions) return undefined;
   const aliases = archAliases[platform.arch] ?? [platform.arch];
+  const preferred = preferredExtension?.toLowerCase();
 
   const extensionCandidates = assets.flatMap((asset) => {
     const name = asset.name.toLowerCase();
     const extensionRank = extensions.findIndex((extension) => name.endsWith(extension));
     if (extensionRank < 0) return [];
     return architectureMatches(name, aliases)
-      ? [{ asset, extensionRank, specificity: mentions(name, allArchitectureAliases).length ? 0 : 1 }]
+      ? [
+          {
+            asset,
+            extensionRank,
+            preferenceRank: preferred && name.endsWith(preferred) ? 0 : 1,
+            specificity: mentions(name, allArchitectureAliases).length ? 0 : 1,
+          },
+        ]
       : [];
   });
   if (extensionCandidates.length) {
     extensionCandidates.sort(
       (left, right) =>
-        left.extensionRank - right.extensionRank || left.specificity - right.specificity,
+        left.preferenceRank - right.preferenceRank ||
+        left.extensionRank - right.extensionRank ||
+        left.specificity - right.specificity,
     );
     return extensionCandidates[0].asset;
   }

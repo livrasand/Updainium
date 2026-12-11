@@ -186,3 +186,20 @@ test("every platform keeps at least one native format configured", () => {
     assert.ok(formats[os]?.length > 0);
   }
 });
+
+test("a preferred package extension wins over AppImage for apps installed as packages", () => {
+  const assets = [
+    asset("app_1.2.3_amd64.AppImage"),
+    asset("app_1.2.3_amd64.deb"),
+    asset("app-1.2.3.x86_64.rpm"),
+  ];
+  assert.equal(assetForPlatform(assets, linux), assets[0]);
+  assert.equal(assetForPlatform(assets, linux, ".deb"), assets[1]);
+  assert.equal(assetForPlatform(assets, linux, ".rpm"), assets[2]);
+});
+
+test("a preferred package extension falls back when the release does not offer it", () => {
+  const assets = [asset("app_1.2.3_amd64.AppImage"), asset("app_1.2.3_arm64.deb")];
+  assert.equal(assetForPlatform(assets, linux, ".deb"), assets[0]);
+  assert.equal(assetForPlatform(assets, linux, ".rpm"), assets[0]);
+});

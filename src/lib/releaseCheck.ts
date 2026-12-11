@@ -62,6 +62,7 @@ export function selectReleaseAsset(
   source: TrackedSource,
   assets: ReleaseAsset[],
   platform: Platform | null | undefined,
+  installedFormat?: string | null,
 ): ReleaseAsset | undefined {
   if (!platform) return undefined;
   if (source.assetPattern) {
@@ -86,7 +87,8 @@ export function selectReleaseAsset(
       platform,
     );
   }
-  return platform ? assetForPlatform(assets, platform) : undefined;
+  const preferredExtension = installedFormat ? `.${installedFormat}` : undefined;
+  return platform ? assetForPlatform(assets, platform, preferredExtension) : undefined;
 }
 
 const isDraftRelease = (item: Record<string, unknown>) => item.draft === true;

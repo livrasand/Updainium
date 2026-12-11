@@ -154,3 +154,132 @@ pub fn install<R: Runtime>(app: &mut tauri::App<R>) {
         });
     }
 }
+
+#[cfg(target_os = "linux")]
+const URL_HANDLER_DESKTOP_FILE: &str = "updainium-url-handler.desktop";
+
+#[cfg(target_os = "linux")]
+fn xdg_home(variable: &str, fallback: &str) -> Result<std::path::PathBuf, String> {
+    if let Some(value) = std::env::var_os(variable) {
+        let path = std::path::PathBuf::from(value);
+        if path.is_absolute() {
+            return Ok(path);
+        }
+    }
+    let home = std::env::var_os("HOME")
+        .map(std::path::PathBuf::from)
+        .ok_or_else(|| "The home directory could not be found.".to_owned())?;
+    Ok(home.join(fallback))
+}
+
+#[cfg(target_os = "linux")]
+fn url_handler_desktop_path() -> Result<std::path::PathBuf, String> {
+    Ok(xdg_home("XDG_DATA_HOME", ".local/share")?
+        .join("applications")
+        .join(URL_HANDLER_DESKTOP_FILE))
+}
+
+#[cfg(target_os = "linux")]
+fn url_handler_executable() -> Result<std::path::PathBuf, String> {
+    if let Some(appimage) = std::env::var_os("APPIMAGE") {
+        if !appimage.is_empty() {
+            return Ok(std::path::PathBuf::from(appimage));
+        }
+    }
+    std::env::current_exe().map_err(|error| error.to_string())
+}
+
+#[cfg(target_os = "linux")]
+fn remove_url_handler_association() -> Result<(), String> {
+    let path = xdg_home("XDG_CONFIG_HOME", ".config")?.join("mimeapps.list");
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return Ok(());
+    };
+    let key = format!("x-scheme-handler/{SCHEME}=");
+    let mut changed = false;
+    let lines: Vec<String> = text
+        .lines()
+        .filter_map(|line| match line.strip_prefix(&key) {
+            Some(value) => {
+                changed = true;
+                let remaining: Vec<&str> = value
+                    .split(';')
+                    .filter(|entry| !entry.is_empty() && *entry != URL_HANDLER_DESKTOP_FILE)
+                    .collect();
+                (!remaining.is_empty()).then(|| format!("{key}{};", remaining.join(";")))
+            }
+            None => Some(line.to_owned()),
+        })
+        .collect();
+    if changed {
+        let mut content = lines.join("\n");
+        content.push('\n');
+        std::fs::write(&path, content).map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn get_url_handler_status() -> Result<bool, String> {
+    #[cfg(target_os = "linux")]
+    {
+        return Ok(url_handler_desktop_path()?.exists());
+    }
+    #[allow(unreachable_code)]
+    Ok(false)
+}
+
+#[tauri::command]
+pub fn set_url_handler(enabled: bool) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        use std::process::Command;
+
+        let desktop_path = url_handler_desktop_path()?;
+        let directory = desktop_path
+            .parent()
+            .ok_or_else(|| "The applications directory could not be found.".to_owned())?
+            .to_path_buf();
+
+        if !enabled {
+            if desktop_path.exists() {
+                std::fs::remove_file(&desktop_path).map_err(|error| error.to_string())?;
+            }
+            remove_url_handler_association()?;
+            let _ = Command::new("update-desktop-database").arg(&directory).status();
+            return Ok(());
+        }
+
+        let executable = url_handler_executable()?;
+        let executable = executable
+            .to_str()
+            .ok_or_else(|| "The app path is not valid text.".to_owned())?;
+        if executable.chars().any(|c| "\"\\`$%".contains(c) || c.is_control()) {
+            return Err("The app path contains characters that cannot be used in a launcher.".into());
+        }
+
+        std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
+        let entry = format!(
+            "[Desktop Entry]\nType=Application\nName=Updainium\nComment=Open Updainium links\n\
+             Exec=\"{executable}\" %u\nTerminal=false\nNoDisplay=true\n\
+             MimeType=x-scheme-handler/{SCHEME};\n"
+        );
+        std::fs::write(&desktop_path, entry).map_err(|error| error.to_string())?;
+
+        let mime_type = format!("x-scheme-handler/{SCHEME}");
+        let status = Command::new("xdg-mime")
+            .args(["default", URL_HANDLER_DESKTOP_FILE, mime_type.as_str()])
+            .status()
+            .map_err(|error| format!("xdg-mime could not be started: {error}"))?;
+        if !status.success() {
+            return Err(format!("xdg-mime exited with status {status}."));
+        }
+        let _ = Command::new("update-desktop-database").arg(&directory).status();
+        return Ok(());
+    }
+    #[allow(unreachable_code)]
+    {
+        let _ = enabled;
+        Err("Registering updainium:// links is only available on Linux.".into())
+    }
+}
