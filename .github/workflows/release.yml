@@ -257,7 +257,7 @@ jobs:
       - name: Install linters
         run: |
           sudo apt-get update
-          sudo apt-get install -y appstream gir1.2-appstream-1.0 gir1.2-ostree-1.0 gir1.2-glib-2.0 python3-gi libgirepository-2.0-dev libcairo2-dev pkg-config
+          sudo apt-get install -y flatpak-builder appstream gir1.2-appstream-1.0 gir1.2-ostree-1.0 gir1.2-glib-2.0 python3-gi libgirepository-2.0-dev libcairo2-dev pkg-config
           python3 -m pip install --break-system-packages "git+https://github.com/flathub/flatpak-builder-lint.git"
       - name: Lint Flatpak manifest
         run: flatpak-builder-lint manifest packaging/flatpak/com.livrasand.updainium.json
