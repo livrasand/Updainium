@@ -220,3 +220,13 @@ test("pickRelease ignores drafts", () => {
   const picked = pickRelease(payload, "pre-release");
   assert.equal(picked.tag_name, "v1.2.3");
 });
+
+test("selectReleaseAsset keeps the installed package format instead of switching to AppImage", () => {
+  const assets = [
+    { name: "app_1.2.3_amd64.AppImage", browser_download_url: "https://host/a.AppImage" },
+    { name: "app_1.2.3_amd64.deb", browser_download_url: "https://host/a.deb" },
+  ];
+  assert.equal(selectReleaseAsset(source, assets, platform, "deb")?.name, "app_1.2.3_amd64.deb");
+  assert.equal(selectReleaseAsset(source, assets, platform, null)?.name, "app_1.2.3_amd64.AppImage");
+  assert.equal(selectReleaseAsset(source, assets, platform)?.name, "app_1.2.3_amd64.AppImage");
+});

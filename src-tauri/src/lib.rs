@@ -330,6 +330,10 @@ pub fn run() {
             identify_installed_app_identifier,
             identify_app_identifier_from_path,
             get_installed_app_version,
+            get_installed_package_format,
+            deep_link::get_url_handler_status,
+            deep_link::set_url_handler,
+            install_deb_package,
             uninstall_app,
             install_appimage,
             remove_installed_appimage,
@@ -463,6 +467,46 @@ fn install_appimage_file(
         .to_str()
         .map(str::to_owned)
         .ok_or_else(|| "The installed AppImage path is not valid.".to_owned())
+}
+
+#[tauri::command]
+async fn install_deb_package(app: tauri::AppHandle, path: String) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        let cache = fs::canonicalize(cache_directory(&app)?).map_err(|error| error.to_string())?;
+        let package = fs::canonicalize(&path).map_err(|error| error.to_string())?;
+        if !package.starts_with(&cache) {
+            return Err("The package is not managed by Updainium.".into());
+        }
+        if !has_deb_extension(&package) {
+            return Err("The downloaded file is not a .deb package.".into());
+        }
+        return tauri::async_runtime::spawn_blocking(move || {
+            let status = Command::new("pkexec")
+                .args(["apt-get", "install", "-y", "--"])
+                .arg(&package)
+                .status()
+                .map_err(|error| error.to_string())?;
+            if status.success() {
+                Ok(())
+            } else {
+                Err(format!("The package manager exited with status {status}."))
+            }
+        })
+        .await
+        .map_err(|error| error.to_string())?;
+    }
+    #[allow(unreachable_code)]
+    {
+        let _ = (app, path);
+        Err("Installing packages with a command is only supported on Linux.".into())
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn has_deb_extension(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("deb"))
 }
 
 #[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
@@ -1258,6 +1302,49 @@ fn get_installed_app_version(identifier: String) -> Result<Option<String>, Strin
     }
     #[allow(unreachable_code)]
     Err("Installed app detection is not supported on this operating system.".into())
+}
+
+#[tauri::command]
+fn get_installed_package_format(identifier: String) -> Result<Option<String>, String> {
+    validate_identifier(&identifier)?;
+
+    #[cfg(target_os = "linux")]
+    {
+        return installed_linux_package_format(&identifier);
+    }
+    #[allow(unreachable_code)]
+    {
+        let _ = identifier;
+        Ok(None)
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn installed_linux_package_format(identifier: &str) -> Result<Option<String>, String> {
+    match Command::new("dpkg-query")
+        .args(["--show", "--showformat=${db:Status-Status}", "--", identifier])
+        .output()
+    {
+        Ok(output) => {
+            if output.status.success()
+                && String::from_utf8_lossy(&output.stdout).trim() == "installed"
+            {
+                return Ok(Some("deb".to_owned()));
+            }
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.to_string()),
+    }
+    match Command::new("rpm").args(["-q", "--", identifier]).output() {
+        Ok(output) => {
+            if output.status.success() {
+                return Ok(Some("rpm".to_owned()));
+            }
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.to_string()),
+    }
+    Ok(None)
 }
 
 pub(crate) fn validate_identifier(identifier: &str) -> Result<(), String> {

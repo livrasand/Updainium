@@ -10,7 +10,7 @@
   import DOMPurify from "dompurify";
   import "github-markdown-css";
   import { assetMatchesArchitecture, assetMatchesPattern, formats, isValidAssetPattern, type AssetPatternMode, type Platform } from "#lib/assets";
-  import { isAppImageAsset, type TrackedSource } from "#lib/catalog";
+  import { isAppImageAsset, isDebAsset, type TrackedSource } from "#lib/catalog";
 import { translateReleaseNotes } from "#lib/releaseNotes";
   import { isIgnored, getUpdateChannel } from "#lib/updateChannels";
   import { pickRelease, selectReleaseAsset } from "#lib/releaseCheck";
@@ -119,10 +119,19 @@ import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
     if (hostCapabilities?.flatpak) return downloaded.path;
     return invoke<string>("install_appimage", { path: downloaded.path, sourceId: source.id });
   };
+  const installDeb = async (
+    source: TrackedSource,
+    downloaded: { path: string; sha256: string; verified: boolean },
+  ): Promise<boolean> => {
+    if (platform?.os !== "linux" || !isDebAsset(source) || !getSettings().installDebWithCommand) return false;
+    await invoke("install_deb_package", { path: downloaded.path });
+    return true;
+  };
   const downloadManager = createDownloadManager({
     invoke,
     openPath: openInstaller,
     installAppImage,
+    installDeb,
     onProgress: (progress) => {
       downloadProgress = {
         downloadId: progress.downloadId,
@@ -890,13 +899,23 @@ const downloadStatusLabel = $derived(
     }
   }
 
+  async function detectInstalledPackageFormat(identifier: string | undefined): Promise<string | null> {
+    if (!identifier || platform?.os !== "linux") return null;
+    try {
+      return (await invoke<string | null>("get_installed_package_format", { identifier })) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
   async function checkSource(id: string): Promise<void> {
     const source = sources.find((item) => item.id === id);
     if (!source || source.disabled === true || !platform || checking.includes(id)) return;
     checking = [...checking, id];
     try {
       const { provider, reference } = resolveProvider(source.url);
-      await detectAppIdentifier(source);
+      const appIdentifier = await detectAppIdentifier(source);
+      const installedFormat = await detectInstalledPackageFormat(appIdentifier);
       const repositoryApiUrl = provider.repoApiUrl(reference);
       let iconUrl = source.iconUrl;
       if (!iconUrl) {
@@ -917,7 +936,7 @@ const downloadStatusLabel = $derived(
       const payload = await invoke<unknown>("fetch_release_metadata", { apiUrls });
       const release = provider.normalize(pickRelease(payload, getUpdateChannel(source)));
       const assets = release.assets ?? [];
-      const asset = selectReleaseAsset(source, assets, platform);
+      const asset = selectReleaseAsset(source, assets, platform, installedFormat);
       if (!asset) {
         if (source.assetPattern) {
           throw new Error(t("errors.noAssetMatchesPattern", { pattern: source.assetPattern }));
@@ -1250,6 +1269,7 @@ const downloadStatusLabel = $derived(
         invoke,
         openPath: openInstaller,
         installAppImage,
+        installDeb,
         installedVersions,
         saveResumeSession: (source, session) => saveResumeSession(source, session as ResumeSession),
         deleteResumeSession,
@@ -2365,8 +2385,8 @@ const downloadStatusLabel = $derived(
                 <svg viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 4.5 4.5"></path></svg>
               </span>
             </label>
-            <label class="add-field">
-              <span class="visually-hidden">{t("addApp.assetPatternMode")}</span>
+            <label class="add-field add-field-select">
+              <span class="add-field-caption">{t("addApp.assetPatternMode")}</span>
               <select
                 bind:value={sourceAssetPatternMode}
                 onchange={() => {
@@ -2377,6 +2397,7 @@ const downloadStatusLabel = $derived(
                 <option value="regex">{t("addApp.assetPatternRegex")}</option>
                 <option value="exact">{t("addApp.assetPatternExact")}</option>
               </select>
+              <span class="field-symbol" aria-hidden="true"><svg viewBox="0 -960 960 960"><path d="M480-345 240-585l56-56 184 184 184-184 56 56-240 240Z"/></svg></span>
             </label>
             <p class="app-file-hint">{t("addApp.assetPatternHint")}</p>
             {#if sourceAssetPattern.trim()}
@@ -2419,25 +2440,24 @@ const downloadStatusLabel = $derived(
                 {/if}
               </section>
             {/if}
-            <label class="add-field">
-              <span class="visually-hidden">{t("addApp.architecture")}</span>
+            <label class="add-field add-field-select">
+              <span class="add-field-caption">{t("addApp.architecture")}</span>
               <select bind:value={sourceArchitecture}>
                 {#each architectures as architecture}
                   <option value={architecture.value}>{architecture.label}</option>
                 {/each}
               </select>
+              <span class="field-symbol" aria-hidden="true"><svg viewBox="0 -960 960 960"><path d="M480-345 240-585l56-56 184 184 184-184 56 56-240 240Z"/></svg></span>
             </label>
             {#if editingSourceId}
-              <div class="add-field" style="width:100%;">
-                <span class="visually-hidden">{t("detail.updateChannel")}</span>
-                <label style="width:100%;display:block;">
-                  {t("detail.updateChannel")}
-                  <select bind:value={editUpdateChannel} style="width:100%;">
-                    <option value="stable">{t("addApp.channelStable")}</option>
-                    <option value="pre-release">{t("addApp.channelPreRelease")}</option>
-                  </select>
-                </label>
-              </div>
+              <label class="add-field add-field-select">
+                <span class="add-field-caption">{t("detail.updateChannel")}</span>
+                <select bind:value={editUpdateChannel}>
+                  <option value="stable">{t("addApp.channelStable")}</option>
+                  <option value="pre-release">{t("addApp.channelPreRelease")}</option>
+                </select>
+                <span class="field-symbol" aria-hidden="true"><svg viewBox="0 -960 960 960"><path d="M480-345 240-585l56-56 184 184 184-184 56 56-240 240Z"/></svg></span>
+              </label>
               <div class="add-field">
                 <span class="visually-hidden">{t("detail.skippedVersion")}</span>
                 <input bind:value={editSkippedVersion} placeholder={t("addApp.skippedVersion")} type="text" />
@@ -3478,7 +3498,11 @@ aria-label={t("dialogs.checkForUpdates")}
   .add-field textarea { width: 100%; min-width: 0; min-height: 72px; padding: 10px 0; border: 0; outline: 0; resize: vertical; background: transparent; color: var(--text, #24212a); font: inherit; font-size: 15px; line-height: 1.45; }
   .add-field textarea::placeholder { color: var(--muted, #56515d); opacity: .82; }
   .add-field-multiline { align-items: center; padding-top: 14px; padding-bottom: 14px; }
-  .add-field select { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text, #24212a); font-size: 17px; }
+  .add-field select { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text, #24212a); font-size: 17px; appearance: none; -webkit-appearance: none; }
+  .add-field.add-field-select { position: relative; flex-direction: column; align-items: stretch; justify-content: center; gap: 2px; padding-top: 12px; padding-bottom: 12px; padding-right: 60px; }
+  .add-field.add-field-select .field-symbol { position: absolute; top: 50%; right: 18px; width: 30px; height: 30px; transform: translateY(-50%); pointer-events: none; }
+  .add-field-caption { font-size: 12px; line-height: 1.2; color: var(--muted, #56515d); }
+  .add-field-select select { cursor: pointer; }
   .field-symbol { display: grid; width: 30px; height: 30px; flex: 0 0 auto; place-items: center; color: var(--muted, #56515d); opacity: .8; }
   .field-symbol svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .field-symbol-filled svg { fill: currentColor; stroke: none; }

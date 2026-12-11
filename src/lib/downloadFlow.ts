@@ -1,4 +1,4 @@
-import { isAppImageAsset, type TrackedSource } from "./catalog.ts";
+import { isAppImageAsset, isDebAsset, type TrackedSource } from "./catalog.ts";
 import { t } from "./i18n.ts";
 
 export type DownloadProgress = {
@@ -35,6 +35,11 @@ export type DownloadDependencies = {
     sha256: string;
     verified: boolean;
   }) => Promise<string>;
+  installDeb?: (source: TrackedSource, downloaded: {
+    path: string;
+    sha256: string;
+    verified: boolean;
+  }) => Promise<boolean>;
   now?: () => number;
   skipSelfCheck?: boolean;
 };
@@ -246,10 +251,23 @@ export function createDownloadManager(dependencies: DownloadDependencies) {
           };
         }
 
+        let installedWithCommand = false;
+        if (dependencies.installDeb && isDebAsset(working)) {
+          try {
+            installedWithCommand = await dependencies.installDeb(working, downloaded);
+          } catch (installError) {
+            const message = installError instanceof Error ? installError.message : String(installError);
+            setState(source.id, { status: "error", error: message, received: 0, total: null });
+            return { source: { ...working, error: message }, ok: false, error: message };
+          }
+        }
+
         const completedState = getState(source.id);
         setState(source.id, { status: "completed", received: completedState.total ?? 0, total: completedState.total });
 
-        await dependencies.openPath(working.downloadPath ?? downloaded.path);
+        if (!installedWithCommand) {
+          await dependencies.openPath(working.downloadPath ?? downloaded.path);
+        }
         return { source: working, ok: true };
       } catch (error) {
         lastError = error;
