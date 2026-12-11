@@ -1,25 +1,34 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
   <id>com.livrasand.updainium</id>
-  <launchable type="desktop-id">updainium.desktop</launchable>
   <name>Updainium</name>
   <summary>Get desktop app updates straight from the source</summary>
   <developer id="io.github.livrasand">
     <name>livrasand</name>
   </developer>
-  <description>
-    <p>Updainium is a desktop application update manager that tracks releases from GitHub, GitLab, and Gitea. Add the repository of an app once and Updainium downloads, verifies and installs its newer releases.</p>
-  </description>
-  <icon type="stock">updainium</icon>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-only</project_license>
+  <description>
+    <p>Updainium is a desktop application update manager. It tracks releases from GitHub, GitLab and Gitea, downloads the packages you choose, and keeps your tracked applications up to date.</p>
+    <ul>
+      <li>Track applications from GitHub, GitLab and Gitea repositories</li>
+      <li>Choose the release channel, architecture and package format for each application</li>
+      <li>Check for updates from the app window or the system tray</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">com.livrasand.updainium.desktop</launchable>
+  <launchable type="desktop-id">Updainium.desktop</launchable>
+  <icon type="stock">updainium</icon>
+  <provides>
+    <binary>updainium</binary>
+  </provides>
   <url type="homepage">https://github.com/livrasand/Updainium</url>
   <url type="bugtracker">https://github.com/livrasand/Updainium/issues</url>
   <categories>
     <category>Utility</category>
   </categories>
-  <releases>
-    <release version="1.7.0-canary.5" date="2026-12-11" />
-  </releases>
   <content_rating type="oars-1.1" />
+  <releases>
+    <release version="1.7.0-canary.5" date="2026-12-11" type="development" />
+  </releases>
 </component>

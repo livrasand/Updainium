@@ -214,21 +214,8 @@ jobs:
           name: bundles-${{ matrix.target }}
           path: src-tauri/target/${{ matrix.target }}/release/bundle
           if-no-files-found: error
-      - name: Stage Linux binary for Flatpak
-        if: matrix.target == 'x86_64-unknown-linux-gnu' || matrix.target == 'aarch64-unknown-linux-gnu'
-        run: |
-          mkdir -p flatpak-stage/icons
-          cp src-tauri/target/${{ matrix.target }}/release/updainium flatpak-stage/updainium
-          cp src-tauri/icons/32x32.png src-tauri/icons/128x128.png 'src-tauri/icons/128x128@2x.png' flatpak-stage/icons/
-      - uses: actions/upload-artifact@v4
-        if: matrix.target == 'x86_64-unknown-linux-gnu' || matrix.target == 'aarch64-unknown-linux-gnu'
-        with:
-          name: flatpak-stage-${{ matrix.target }}
-          path: flatpak-stage/
-          if-no-files-found: error
 
   flatpak:
-    needs: build
     strategy:
       fail-fast: false
       matrix:
@@ -245,10 +232,6 @@ jobs:
       options: --privileged
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: flatpak-stage-${{ matrix.target }}
-          path: packaging/flatpak/stage
       - name: Resolve app version
         id: version
         run: |
@@ -266,6 +249,22 @@ jobs:
           name: flatpak-bundle-${{ matrix.arch }}
           path: "*.flatpak"
           if-no-files-found: error
+
+  flatpak-lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install linters
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y appstream libgirepository-2.0-dev libcairo2-dev pkg-config
+          python3 -m pip install --break-system-packages "git+https://github.com/flathub/flatpak-builder-lint.git"
+      - name: Lint Flatpak manifest
+        run: flatpak-builder-lint manifest packaging/flatpak/com.livrasand.updainium.json
+      - name: Validate AppStream metadata
+        run: |
+          appstreamcli validate --no-net --pedantic src-tauri/linux/com.livrasand.updainium.metainfo.xml
+          flatpak-builder-lint appstream src-tauri/linux/com.livrasand.updainium.metainfo.xml
 
   publish:
     needs: [build, flatpak]

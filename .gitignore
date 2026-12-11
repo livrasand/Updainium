@@ -13,3 +13,9 @@ vite.config.ts.timestamp-*
 
 # Local wiki clone
 /Updainium.wiki
+
+# Flatpak build output
+/flatpak_app/
+/repo/
+/.flatpak-builder/
+*.flatpak

@@ -1,10 +1,13 @@
 {
   "id": "com.livrasand.updainium",
   "branch": "stable",
-  "version": "1.7.0-canary.5",
   "runtime": "org.gnome.Platform",
   "runtime-version": "51",
   "sdk": "org.gnome.Sdk",
+  "sdk-extensions": [
+    "org.freedesktop.Sdk.Extension.rust-stable",
+    "org.freedesktop.Sdk.Extension.node22"
+  ],
   "command": "updainium",
   "finish-args": [
     "--share=network",
@@ -29,101 +32,66 @@
   ],
   "modules": [
     {
-      "name": "tray-libs-x86_64",
-      "only-arches": [
-        "x86_64"
+      "name": "libdbusmenu",
+      "buildsystem": "autotools",
+      "config-opts": [
+        "--disable-gtk-doc",
+        "--disable-introspection",
+        "--disable-vala",
+        "--disable-tests"
       ],
-      "buildsystem": "simple",
-      "build-options": {
-        "no-debuginfo": true,
-        "strip": false
-      },
+      "cleanup": [
+        "/bin",
+        "/share/doc"
+      ],
       "sources": [
         {
-          "type": "file",
-          "url": "https://archive.ubuntu.com/ubuntu/pool/main/a/ayatana-ido/libayatana-ido3-0.4-0_0.10.1-1build2_amd64.deb",
-          "sha256": "2b2b7a68a1d1f2668bae0dc56b0fcc2e3b220f762d9aec3c2828f15779105c36",
-          "dest-filename": "libayatana-ido3-0.4-0.deb"
-        },
-        {
-          "type": "file",
-          "url": "https://archive.ubuntu.com/ubuntu/pool/main/liba/libayatana-indicator/libayatana-indicator3-7_0.9.4-1build1_amd64.deb",
-          "sha256": "b3d7ac6dc1808086709960891f8070f072a97e8de0dba973edbf168ba31b8820",
-          "dest-filename": "libayatana-indicator3-7.deb"
-        },
-        {
-          "type": "file",
-          "url": "https://archive.ubuntu.com/ubuntu/pool/main/libd/libdbusmenu/libdbusmenu-glib4_18.10.20180917~bzr492+repack1-3.1ubuntu5_amd64.deb",
-          "sha256": "50697e24febeeafc896ffecbb9dc811b0d576f0e14fa2c5ded37f25e007b0dfc",
-          "dest-filename": "libdbusmenu-glib4.deb"
-        },
-        {
-          "type": "file",
-          "url": "https://archive.ubuntu.com/ubuntu/pool/main/libd/libdbusmenu/libdbusmenu-gtk3-4_18.10.20180917~bzr492+repack1-3.1ubuntu5_amd64.deb",
-          "sha256": "be9211290e51d056a1ff2234f311efdb21cc3adf85cd28f0ca080aaad1de3fad",
-          "dest-filename": "libdbusmenu-gtk3-4.deb"
-        },
-        {
-          "type": "file",
-          "url": "https://archive.ubuntu.com/ubuntu/pool/main/liba/libayatana-appindicator/libayatana-appindicator3-1_0.5.93-1build3_amd64.deb",
-          "sha256": "1d34a37a9782176d0845540a03da328301cfbffbd465b5a07f9fe025625a4075",
-          "dest-filename": "libayatana-appindicator3-1.deb"
+          "type": "archive",
+          "url": "https://launchpad.net/libdbusmenu/16.04/16.04.0/+download/libdbusmenu-16.04.0.tar.gz",
+          "sha256": "b9cc4a2acd74509435892823607d966d424bd9ad5d0b00938f27240a1bfa878a"
         }
-      ],
-      "build-commands": [
-        "mkdir -p unpacked",
-        "for f in *.deb; do ar x \"$f\" && tar xf data.tar.zst -C unpacked && rm -f data.tar.zst control.tar.zst debian-binary; done",
-        "install -d /app/lib",
-        "cp -a unpacked/usr/lib/x86_64-linux-gnu/*.so.* /app/lib/"
       ]
     },
     {
-      "name": "tray-libs-aarch64",
-      "only-arches": [
-        "aarch64"
+      "name": "ayatana-ido",
+      "buildsystem": "cmake-ninja",
+      "config-opts": [
+        "-DENABLE_TESTS=OFF"
       ],
-      "buildsystem": "simple",
-      "build-options": {
-        "no-debuginfo": true,
-        "strip": false
-      },
       "sources": [
         {
-          "type": "file",
-          "url": "https://ports.ubuntu.com/ubuntu-ports/pool/main/a/ayatana-ido/libayatana-ido3-0.4-0_0.10.1-1build2_arm64.deb",
-          "sha256": "352e6dd9fb99e3094628a0ddd5d4d3f5f5351c4d0176380095e879c621cf5527",
-          "dest-filename": "libayatana-ido3-0.4-0.deb"
-        },
-        {
-          "type": "file",
-          "url": "https://ports.ubuntu.com/ubuntu-ports/pool/main/liba/libayatana-indicator/libayatana-indicator3-7_0.9.4-1build1_arm64.deb",
-          "sha256": "051df6f95ccda3c5af0ef109e6f065440017295e32110c4e128d895ad094f2b3",
-          "dest-filename": "libayatana-indicator3-7.deb"
-        },
-        {
-          "type": "file",
-          "url": "https://ports.ubuntu.com/ubuntu-ports/pool/main/libd/libdbusmenu/libdbusmenu-glib4_18.10.20180917~bzr492+repack1-3.1ubuntu5_arm64.deb",
-          "sha256": "2e6a87d0ea8c85274aaeab4f56ec22a692859619cb9f32a3052950ea39664916",
-          "dest-filename": "libdbusmenu-glib4.deb"
-        },
-        {
-          "type": "file",
-          "url": "https://ports.ubuntu.com/ubuntu-ports/pool/main/libd/libdbusmenu/libdbusmenu-gtk3-4_18.10.20180917~bzr492+repack1-3.1ubuntu5_arm64.deb",
-          "sha256": "f8c0bf1d8ebf4ab7e7c2440a76cb49baaad9689de5e6c1cdcd9b78698fd45a6a",
-          "dest-filename": "libdbusmenu-gtk3-4.deb"
-        },
-        {
-          "type": "file",
-          "url": "https://ports.ubuntu.com/ubuntu-ports/pool/main/liba/libayatana-appindicator/libayatana-appindicator3-1_0.5.93-1build3_arm64.deb",
-          "sha256": "a46d9c097be81bd7aa428babd94f20c300800ff87f9d469495bde30f3027eb95",
-          "dest-filename": "libayatana-appindicator3-1.deb"
+          "type": "archive",
+          "url": "https://github.com/AyatanaIndicators/ayatana-ido/archive/refs/tags/0.10.4.tar.gz",
+          "sha256": "bd59abd5f1314e411d0d55ce3643e91cef633271f58126be529de5fb71c5ab38"
         }
+      ]
+    },
+    {
+      "name": "libayatana-indicator",
+      "buildsystem": "cmake-ninja",
+      "config-opts": [
+        "-DENABLE_TESTS=OFF"
       ],
-      "build-commands": [
-        "mkdir -p unpacked",
-        "for f in *.deb; do ar x \"$f\" && tar xf data.tar.zst -C unpacked && rm -f data.tar.zst control.tar.zst debian-binary; done",
-        "install -d /app/lib",
-        "cp -a unpacked/usr/lib/aarch64-linux-gnu/*.so.* /app/lib/"
+      "sources": [
+        {
+          "type": "archive",
+          "url": "https://github.com/AyatanaIndicators/libayatana-indicator/archive/refs/tags/0.9.5.tar.gz",
+          "sha256": "73d71c908b803f12e4a5ecd8392511b58afbdd0c82ad7909611a17bb7847c5c8"
+        }
+      ]
+    },
+    {
+      "name": "libayatana-appindicator",
+      "buildsystem": "cmake-ninja",
+      "config-opts": [
+        "-DENABLE_TESTS=OFF"
+      ],
+      "sources": [
+        {
+          "type": "archive",
+          "url": "https://github.com/AyatanaIndicators/libayatana-appindicator/archive/refs/tags/0.5.94.tar.gz",
+          "sha256": "884a6bc77994c0b58c961613ca4c4b974dc91aa0f804e70e92f38a542d0d0f90"
+        }
       ]
     },
     {
@@ -131,29 +99,46 @@
       "buildsystem": "simple",
       "build-options": {
         "no-debuginfo": true,
-        "strip": false
+        "strip": false,
+        "append-path": "/usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/node22/bin",
+        "env": {
+          "CARGO_HOME": "/run/build/updainium/cargo"
+        }
       },
       "sources": [
         {
           "type": "dir",
-          "path": "stage"
+          "path": "../..",
+          "exclude": [
+            ".git",
+            "node_modules",
+            "build",
+            "src-tauri/target",
+            "flatpak_app",
+            "repo",
+            ".flatpak-builder",
+            "packaging/flatpak/build-dir",
+            "packaging/flatpak/ostree-repo",
+            "packaging/flatpak/.flatpak-builder",
+            "*.flatpak"
+          ]
         },
-        {
-          "type": "file",
-          "path": "com.livrasand.updainium.desktop"
-        },
-        {
-          "type": "file",
-          "path": "com.livrasand.updainium.appdata.xml"
-        }
+        "cargo-sources.json",
+        "node-sources.json"
       ],
       "build-commands": [
-        "install -Dm755 updainium /app/bin/updainium",
-        "install -Dm644 com.livrasand.updainium.desktop /app/share/applications/com.livrasand.updainium.desktop",
-        "install -Dm644 icons/32x32.png /app/share/icons/hicolor/32x32/apps/com.livrasand.updainium.png",
-        "install -Dm644 icons/128x128.png /app/share/icons/hicolor/128x128/apps/com.livrasand.updainium.png",
-        "install -Dm644 'icons/128x128@2x.png' /app/share/icons/hicolor/256x256@2/apps/com.livrasand.updainium.png",
-        "install -Dm644 com.livrasand.updainium.appdata.xml /app/share/metainfo/com.livrasand.updainium.appdata.xml"
+        "npm ci --offline --ignore-scripts --no-audit --no-fund --cache \"$PWD/flatpak-node/npm-cache\"",
+        "npm run build",
+        "cd src-tauri && cargo build --release --locked --offline --features tauri/custom-protocol",
+        "install -Dm755 src-tauri/target/release/updainium /app/bin/updainium",
+        "install -Dm644 packaging/flatpak/com.livrasand.updainium.desktop /app/share/applications/com.livrasand.updainium.desktop",
+        "install -Dm644 src-tauri/linux/com.livrasand.updainium.metainfo.xml /app/share/metainfo/com.livrasand.updainium.metainfo.xml",
+        "install -Dm644 src-tauri/icons/32x32.png /app/share/icons/hicolor/32x32/apps/com.livrasand.updainium.png",
+        "install -Dm644 src-tauri/icons/128x128.png /app/share/icons/hicolor/128x128/apps/com.livrasand.updainium.png",
+        "install -Dm644 'src-tauri/icons/128x128@2x.png' /app/share/icons/hicolor/256x256/apps/com.livrasand.updainium.png",
+        "install -Dm644 src-tauri/icons/32x32.png /app/share/icons/hicolor/32x32/apps/updainium.png",
+        "install -Dm644 src-tauri/icons/128x128.png /app/share/icons/hicolor/128x128/apps/updainium.png",
+        "install -Dm644 'src-tauri/icons/128x128@2x.png' /app/share/icons/hicolor/256x256/apps/updainium.png"
       ]
     }
   ]

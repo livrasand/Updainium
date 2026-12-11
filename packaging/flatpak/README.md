@@ -1,3 +1,47 @@
 # Updainium Flatpak
 
-This project is a fork of the original work by [epixdonkey/updainium-flatpak](https://github.com/epixdonkey/updainium-flatpak).
+The manifest builds Updainium from the source tree of this repository. It does not use precompiled binaries or packages.
+
+## Files
+
+- `com.livrasand.updainium.json`: the Flatpak manifest. It builds the tray libraries (libdbusmenu, ayatana-ido, libayatana-indicator, libayatana-appindicator) and then Updainium itself.
+- `cargo-sources.json`: every Cargo crate from `src-tauri/Cargo.lock`, plus the patched `glib` git source. The build runs with `--locked --offline`.
+- `node-sources.json`: every npm package from `package-lock.json`. The build runs `npm ci --offline`.
+- `src-tauri/linux/com.livrasand.updainium.metainfo.xml`: AppStream metadata shared with the `.deb` package. The Flatpak installs it to `/app/share/metainfo/`.
+- `com.livrasand.updainium.desktop`: desktop entry, installed to `/app/share/applications/`.
+- `generate-sources.sh`: regenerates `cargo-sources.json` and `node-sources.json`.
+
+## Regenerating the offline sources
+
+Run this after changing `src-tauri/Cargo.lock` or `package-lock.json`, and commit the result:
+
+```
+packaging/flatpak/generate-sources.sh
+```
+
+## Building locally
+
+Requires `flatpak` and `flatpak-builder`. Run from the repository root:
+
+```
+flatpak install --user flathub org.gnome.Platform//51 org.gnome.Sdk//51
+flatpak-builder --user --install --force-clean flatpak_app packaging/flatpak/com.livrasand.updainium.json
+flatpak run com.livrasand.updainium
+```
+
+## Permissions
+
+- `--share=network`: checks GitHub, GitLab and Gitea for releases and downloads the packages you choose.
+- `--share=ipc`, `--socket=wayland`, `--socket=fallback-x11`, `--device=dri`: the window and graphics.
+- `--talk-name=org.freedesktop.Notifications`: desktop notifications.
+- `--talk-name=org.freedesktop.secrets`: stores the GitHub token in the system keyring.
+- `--talk-name=org.kde.StatusNotifierWatcher`, `--talk-name=org.freedesktop.StatusNotifierWatcher`: the system tray icon.
+- `--own-name=com.livrasand.updainium.*`: D-Bus names under the app id, used by the single-instance plugin (`tauri-plugin-single-instance` depends on zbus).
+- `--system-talk-name=org.freedesktop.PackageKit`: optional native package management through PackageKit. Nothing is run on the host without an authorization prompt.
+- `--env=LD_LIBRARY_PATH=/app/lib`: lets the tray code load the tray libraries from `/app/lib`.
+
+Files are accessed through portals (OpenURI, Background). The manifest grants no filesystem access.
+
+## Status
+
+Not verified yet: a clean-system install, the PackageKit authorization flow, autostart through the Background portal, and the tray inside the sandbox. The CI workflow runs the build and the linters on each release.
