@@ -259,7 +259,7 @@ jobs:
         uses: flatpak/flatpak-github-actions/flatpak-builder@v6
         with:
           arch: ${{ matrix.arch }}
-          bundle: Updainium_${{ steps.version.outputs.value }}.flatpak
+          bundle: Updainium_${{ steps.version.outputs.value }}_${{ matrix.arch }}.flatpak
           manifest-path: packaging/flatpak/com.livrasand.updainium.json
       - uses: actions/upload-artifact@v4
         with:
