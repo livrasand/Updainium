@@ -505,7 +505,11 @@
     "public": "Public",
     "secret": "Secret",
     "cancelledUpload": "Cancelled. An upload already received by GitHub may still have been saved.",
-    "cancelled": "Cancelled."
+    "cancelled": "Cancelled.",
+    "urlHandler": "Open updainium:// links",
+    "urlHandlerDesc": "Register Updainium as the handler for updainium:// links for your user account. Packaged .deb installs already do this.",
+    "installDebWithCommand": "Install .deb packages with a command",
+    "installDebWithCommandDesc": "Run apt-get through pkexec to install downloaded .deb packages, asking for your password. When off, the package opens in your system installer."
   },
   "status": {
     "upToDate": "Everything is up to date",

@@ -15,6 +15,9 @@ import { locale, locales, t } from "#lib/i18n";
 
   let backgroundEnabled = $state(false);
   let startOnLogin = $state(false);
+  let linuxPlatform = $state(false);
+  let urlHandlerEnabled = $state(false);
+  let installDebWithCommand = $state(false);
   let updateCheckInterval = $state<UpdateCheckInterval>("disabled");
   let releaseNotesTranslationEnabled = $state(false);
   let releaseNotesTranslationLanguage = $state("en");
@@ -487,10 +490,31 @@ import { locale, locales, t } from "#lib/i18n";
       startOnLogin = await isEnabled();
     } catch (cause) {
       showSnackbar(messageOf(cause), 6000, "error");
+    }
+    installDebWithCommand = getSettings().installDebWithCommand;
+    try {
+      linuxPlatform = (await invoke<{ os: string }>("get_platform")).os === "linux";
+      if (linuxPlatform) urlHandlerEnabled = await invoke<boolean>("get_url_handler_status");
+    } catch {
+      linuxPlatform = false;
     } finally {
       ready = true;
     }
   });
+
+  async function setUrlHandlerEnabled(enabled: boolean): Promise<void> {
+    try {
+      await invoke("set_url_handler", { enabled });
+      urlHandlerEnabled = enabled;
+    } catch (cause) {
+      showSnackbar(messageOf(cause), 6000, "error");
+    }
+  }
+
+  async function setInstallDebWithCommand(enabled: boolean): Promise<void> {
+    await updateSettings((current) => ({ ...current, installDebWithCommand: enabled }));
+    installDebWithCommand = enabled;
+  }
 
   async function setBackgroundEnabled(enabled: boolean): Promise<void> {
     try {
@@ -637,6 +661,38 @@ import { locale, locales, t } from "#lib/i18n";
             <span class="switch-track"></span>
           </span>
         </label>
+        {#if linuxPlatform}
+          <label class="setting-row">
+            <span class="setting-copy">
+              <strong>{t("settingsPage.urlHandler")}</strong>
+              <span>{t("settingsPage.urlHandlerDesc")}</span>
+            </span>
+            <span class="material-switch">
+              <input
+                type="checkbox"
+                checked={urlHandlerEnabled}
+                disabled={!ready || busy}
+                onchange={(event) => run(() => setUrlHandlerEnabled(event.currentTarget.checked))}
+              />
+              <span class="switch-track"></span>
+            </span>
+          </label>
+          <label class="setting-row">
+            <span class="setting-copy">
+              <strong>{t("settingsPage.installDebWithCommand")}</strong>
+              <span>{t("settingsPage.installDebWithCommandDesc")}</span>
+            </span>
+            <span class="material-switch">
+              <input
+                type="checkbox"
+                checked={installDebWithCommand}
+                disabled={!ready || busy}
+                onchange={(event) => run(() => setInstallDebWithCommand(event.currentTarget.checked))}
+              />
+              <span class="switch-track"></span>
+            </span>
+          </label>
+        {/if}
       </section>
       <section class="settings-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="update-checks-heading" style="margin-top: 24px;">
         <h2 id="update-checks-heading">{t("settingsPage.updateChecks")}</h2>

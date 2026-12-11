@@ -8,6 +8,7 @@ export type Settings = {
   sources: TrackedSource[];
   backgroundEnabled: boolean;
   startOnLogin: boolean;
+  installDebWithCommand: boolean;
   mainBackups: Record<string, string>;
   plugins: Record<string, unknown>;
 };
@@ -26,6 +27,7 @@ export function createDefaultSettings(): Settings {
     sources: [],
     backgroundEnabled: false,
     startOnLogin: false,
+    installDebWithCommand: false,
     mainBackups: {},
     plugins: {},
   };
@@ -50,6 +52,7 @@ function parseSettings(input: unknown): Settings {
     sources,
     backgroundEnabled: input.backgroundEnabled === true,
     startOnLogin: input.startOnLogin === true,
+    installDebWithCommand: input.installDebWithCommand === true,
     mainBackups,
     plugins: record(input.plugins) ? input.plugins : {},
   };

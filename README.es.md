@@ -8,45 +8,45 @@
 
 <!-- Windows -->
 
-<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.3_x64-setup.exe">
+<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.5_x64-setup.exe">
   <img src="./static/os/windows.png"> Windows (x64)
-</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.3_x64_en-US.msi">
+</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.5_x64_en-US.msi">
   <img src="./static/os/windows.png"> Windows (MSI)
-</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.3_x64_portable.zip">
+</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.5_x64_portable.zip">
   <img src="./static/os/windows.png"> Windows (Portable)
 </a>
 <br>
-<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.3_arm64_en-US.msi">
+<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.5_arm64_en-US.msi">
   <img src="./static/os/windows.png"> Windows (ARM64)
-</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.3_arm64_portable.zip">
+</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.5_arm64_portable.zip">
   <img src="./static/os/windows.png"> Windows (ARM64 Portable)
 </a>
 <br>
 
 <!-- Linux -->
 
-<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.3_amd64.AppImage">
+<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.5_amd64.AppImage">
   <img src="./static/os/linux.png"> Linux (AppImage x64)
-</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.3_amd64.deb">
+</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.5_amd64.deb">
   <img src="./static/os/linux.png"> Linux (DEB x64)
-</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium-1.6.3-1.x86_64.rpm">
+</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium-1.6.5-1.x86_64.rpm">
   <img src="./static/os/linux.png"> Linux (RPM x64)
 </a>
 <br>
-<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.3_arm64.deb">
+<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.5_arm64.deb">
   <img src="./static/os/linux.png"> Linux (DEB ARM64)
-</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium-1.6.3-1.aarch64.rpm">
+</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium-1.6.5-1.aarch64.rpm">
   <img src="./static/os/linux.png"> Linux (RPM ARM64)
 </a>
 <br>
 
 <!-- macOS -->
 
-<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.3_aarch64.dmg">
+<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.5_aarch64.dmg">
   <picture><source srcset="./static/os/apple.png" media="(prefers-color-scheme: dark)" /> <img src="./static/os/apple.svg" width="14" /></picture> macOS (Apple Silicon)
-</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.3_x64.dmg">
+</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.5_x64.dmg">
   <picture><source srcset="./static/os/apple.png" media="(prefers-color-scheme: dark)" /> <img src="./static/os/apple.svg" width="14" /></picture> macOS (Intel)
-</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.3_universal.dmg">
+</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.5_universal.dmg">
   <picture><source srcset="./static/os/apple.png" media="(prefers-color-scheme: dark)" /> <img src="./static/os/apple.svg" width="14" /></picture> macOS (Universal)
 </a>
 
