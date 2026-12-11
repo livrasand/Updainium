@@ -1,7 +1,7 @@
 {
   "id": "com.livrasand.updainium",
   "branch": "stable",
-  "version": "1.7.0-canary.3",
+  "version": "1.7.0-canary.4",
   "runtime": "org.gnome.Platform",
   "runtime-version": "51",
   "sdk": "org.gnome.Sdk",
@@ -29,7 +29,10 @@
   ],
   "modules": [
     {
-      "name": "tray-libs",
+      "name": "tray-libs-x86_64",
+      "only-arches": [
+        "x86_64"
+      ],
       "buildsystem": "simple",
       "build-options": {
         "no-debuginfo": true,
@@ -72,6 +75,55 @@
         "for f in *.deb; do ar x \"$f\" && tar xf data.tar.zst -C unpacked && rm -f data.tar.zst control.tar.zst debian-binary; done",
         "install -d /app/lib",
         "cp -a unpacked/usr/lib/x86_64-linux-gnu/*.so.* /app/lib/"
+      ]
+    },
+    {
+      "name": "tray-libs-aarch64",
+      "only-arches": [
+        "aarch64"
+      ],
+      "buildsystem": "simple",
+      "build-options": {
+        "no-debuginfo": true,
+        "strip": false
+      },
+      "sources": [
+        {
+          "type": "file",
+          "url": "https://ports.ubuntu.com/ubuntu-ports/pool/main/ayatana-ido/libayatana-ido3-0.4-0_0.10.1-1build2_arm64.deb",
+          "sha256": "352e6dd9fb99e3094628a0ddd5d4d3f5f5351c4d0176380095e879c621cf5527",
+          "dest-filename": "libayatana-ido3-0.4-0.deb"
+        },
+        {
+          "type": "file",
+          "url": "https://ports.ubuntu.com/ubuntu-ports/pool/main/liba/libayatana-indicator/libayatana-indicator3-7_0.9.4-1build1_arm64.deb",
+          "sha256": "051df6f95ccda3c5af0ef109e6f065440017295e32110c4e128d895ad094f2b3",
+          "dest-filename": "libayatana-indicator3-7.deb"
+        },
+        {
+          "type": "file",
+          "url": "https://ports.ubuntu.com/ubuntu-ports/pool/main/libd/libdbusmenu/libdbusmenu-glib4_18.10.20180917~bzr492+repack1-3.1ubuntu5_arm64.deb",
+          "sha256": "2e6a87d0ea8c85274aaeab4f56ec22a692859619cb9f32a3052950ea39664916",
+          "dest-filename": "libdbusmenu-glib4.deb"
+        },
+        {
+          "type": "file",
+          "url": "https://ports.ubuntu.com/ubuntu-ports/pool/main/libd/libdbusmenu/libdbusmenu-gtk3-4_18.10.20180917~bzr492+repack1-3.1ubuntu5_arm64.deb",
+          "sha256": "f8c0bf1d8ebf4ab7e7c2440a76cb49baaad9689de5e6c1cdcd9b78698fd45a6a",
+          "dest-filename": "libdbusmenu-gtk3-4.deb"
+        },
+        {
+          "type": "file",
+          "url": "https://ports.ubuntu.com/ubuntu-ports/pool/main/liba/libayatana-appindicator/libayatana-appindicator3-1_0.5.93-1build3_arm64.deb",
+          "sha256": "a46d9c097be81bd7aa428babd94f20c300800ff87f9d469495bde30f3027eb95",
+          "dest-filename": "libayatana-appindicator3-1.deb"
+        }
+      ],
+      "build-commands": [
+        "mkdir -p unpacked",
+        "for f in *.deb; do ar x \"$f\" && tar xf data.tar.zst -C unpacked && rm -f data.tar.zst control.tar.zst debian-binary; done",
+        "install -d /app/lib",
+        "cp -a unpacked/usr/lib/aarch64-linux-gnu/*.so.* /app/lib/"
       ]
     },
     {
