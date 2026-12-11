@@ -210,9 +210,50 @@ jobs:
           name: bundles-${{ matrix.target }}
           path: src-tauri/target/${{ matrix.target }}/release/bundle
           if-no-files-found: error
+      - name: Stage Linux x64 binary for Flatpak
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        run: |
+          mkdir -p flatpak-stage/icons
+          cp src-tauri/target/${{ matrix.target }}/release/updainium flatpak-stage/updainium
+          cp src-tauri/icons/32x32.png src-tauri/icons/128x128.png 'src-tauri/icons/128x128@2x.png' flatpak-stage/icons/
+      - uses: actions/upload-artifact@v4
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        with:
+          name: flatpak-stage
+          path: flatpak-stage/
+          if-no-files-found: error
+
+  flatpak:
+    needs: build
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-48
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: flatpak-stage
+          path: packaging/flatpak/stage
+      - name: Resolve Flatpak bundle name
+        id: bundle
+        run: |
+          version="$(sed -n 's/^  "version": "\(.*\)",$/\1/p' src-tauri/tauri.conf.json | head -n1)"
+          test -n "$version"
+          echo "name=Updainium_${version}_x86_64.flatpak" >> "$GITHUB_OUTPUT"
+      - name: Build Flatpak bundle
+        uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          bundle: ${{ steps.bundle.outputs.name }}
+          manifest-path: packaging/flatpak/com.livrasand.updainium.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flatpak-bundle
+          path: ${{ steps.bundle.outputs.name }}
+          if-no-files-found: error
 
   publish:
-    needs: build
+    needs: [build, flatpak]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -251,7 +292,7 @@ jobs:
       - name: Prepare release assets and checksums
         run: |
           mkdir release
-          find dist -type f \( -iname '*.appimage' -o -iname '*.deb' -o -iname '*.dmg' -o -iname '*.exe' -o -iname '*.msi' -o -iname '*.rpm' -o -iname '*.zip' \) -exec cp {} release/ \;
+          find dist -type f \( -iname '*.appimage' -o -iname '*.deb' -o -iname '*.dmg' -o -iname '*.exe' -o -iname '*.msi' -o -iname '*.rpm' -o -iname '*.zip' -o -iname '*.flatpak' \) -exec cp {} release/ \;
           test -n "$(find release -type f -print -quit)"
           (cd release && sha256sum * > SHA256SUMS)
       - name: Publish GitHub release

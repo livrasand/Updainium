@@ -1059,6 +1059,9 @@ mod platform {
     }
 
     fn terminate(state: &LinuxState) {
+        if crate::host::is_flatpak() {
+            return;
+        }
         let pids = state
             .pids
             .iter()
@@ -1098,6 +1101,9 @@ mod platform {
     }
 
     fn which_launch_path(process_name: &str) -> Option<String> {
+        if crate::host::is_flatpak() {
+            return None;
+        }
         let output = Command::new("which").arg(process_name).output().ok()?;
         if !output.status.success() {
             return None;

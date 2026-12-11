@@ -37,6 +37,12 @@
   },
   "bundle": {
     "active": true,
+    "publisher": "livrasand",
+    "homepage": "https://github.com/livrasand/Updainium",
+    "license": "GPL-3.0-only",
+    "category": "Utility",
+    "shortDescription": "Get desktop app updates straight from the source",
+    "longDescription": "Updainium is a desktop application update manager that tracks releases from GitHub, GitLab, and Gitea.",
     "targets": "all",
     "macOS": {
       "bundleName": "Updainium",
@@ -86,6 +92,14 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "linux": {
+      "deb": {
+        "section": "utils",
+        "files": {
+          "/usr/share/metainfo/com.livrasand.updainium.metainfo.xml": "linux/com.livrasand.updainium.metainfo.xml"
+        }
+      }
+    }
   }
 }

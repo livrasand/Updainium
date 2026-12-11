@@ -50,6 +50,8 @@ import { locale, locales, t } from "#lib/i18n";
   type PackageKitOutcome = {
     success: boolean;
     status: string;
+    packages?: { packageId: string; name: string; version: string; arch: string; summary: string }[];
+    error?: string | null;
   };
   type PackageKitState = {
     available: boolean | null;
@@ -124,10 +126,12 @@ import { locale, locales, t } from "#lib/i18n";
     packagekit.message = "";
     try {
       const result = await invoke<PackageKitOutcome>(command, args as Record<string, unknown>);
+      const [first] = result.packages ?? [];
+      const detail = first ? `${first.name} ${first.version}` : "";
       packagekit.status = result.success ? "success" : "failed";
       packagekit.message = result.success
-        ? t("packagekit.completed")
-        : t("packagekit.failed");
+        ? detail || t("packagekit.completed")
+        : result.error || t("packagekit.failed");
       showSnackbar(packagekit.message, 6000, result.success ? "info" : "error");
     } catch (cause) {
       const errorMessage = messageOf(cause);
@@ -150,7 +154,7 @@ import { locale, locales, t } from "#lib/i18n";
 
   async function installPackageFiles(files: string[]): Promise<void> {
     if (files.length === 0) return;
-    if (!packagekit.roles?.install_files) {
+    if (hostCapabilities?.flatpak || !packagekit.roles?.install_files) {
       await openFileFallback(files[0]);
       return;
     }
@@ -815,7 +819,7 @@ import { locale, locales, t } from "#lib/i18n";
             <span class="switch-track"></span>
           </span>
         </label>
-        {#if linuxPlatform}
+        {#if linuxPlatform && hostCapabilities?.flatpak !== true}
           <label class="setting-row">
             <span class="setting-copy">
               <strong>{t("settingsPage.urlHandler")}</strong>

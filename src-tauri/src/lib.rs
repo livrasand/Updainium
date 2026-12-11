@@ -32,6 +32,8 @@ use tokio::sync::Mutex;
 struct Platform {
     os: &'static str,
     arch: &'static str,
+    #[serde(rename = "packageFormat", skip_serializing_if = "Option::is_none")]
+    package_format: Option<String>,
 }
 
 #[derive(serde::Serialize)]
@@ -299,6 +301,9 @@ pub fn run() {
             }
             Ok(())
         })
+        .manage(StartupCheckUpdates(std::sync::atomic::AtomicBool::new(
+            std::env::args().any(|argument| argument == "--check-updates"),
+        )))
         .invoke_handler(tauri::generate_handler![
             deep_link::take_pending_deep_links,
             download_and_decompress_model,
@@ -332,6 +337,7 @@ pub fn run() {
             get_installed_app_version,
             get_installed_package_format,
             deep_link::get_url_handler_status,
+            take_check_updates_request,
             deep_link::set_url_handler,
             install_deb_package,
             uninstall_app,
@@ -473,6 +479,9 @@ fn install_appimage_file(
 async fn install_deb_package(app: tauri::AppHandle, path: String) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     {
+        if host::is_flatpak() {
+            return Err("Installing packages with a command is not available inside Flatpak.".into());
+        }
         let cache = fs::canonicalize(cache_directory(&app)?).map_err(|error| error.to_string())?;
         let package = fs::canonicalize(&path).map_err(|error| error.to_string())?;
         if !package.starts_with(&cache) {
@@ -919,13 +928,57 @@ async fn fetch_repository_icon(
     }
 }
 
+struct StartupCheckUpdates(std::sync::atomic::AtomicBool);
+
+#[tauri::command]
+fn take_check_updates_request(state: tauri::State<'_, StartupCheckUpdates>) -> bool {
+    state.0.swap(false, std::sync::atomic::Ordering::SeqCst)
+}
+
 #[tauri::command]
 fn get_platform() -> Platform {
     Platform {
         os: std::env::consts::OS,
         arch: std::env::consts::ARCH,
+        package_format: linux_package_format(),
     }
 }
+
+fn linux_package_format() -> Option<String> {
+    #[cfg(not(target_os = "linux"))]
+    return None;
+    #[cfg(target_os = "linux")]
+    {
+        let content = std::fs::read_to_string("/run/host/os-release")
+            .or_else(|_| std::fs::read_to_string("/etc/os-release"))
+            .ok()?;
+        let ids = content
+            .lines()
+            .filter_map(|line| {
+                let value = line
+                    .strip_prefix("ID=")
+                    .or_else(|| line.strip_prefix("ID_LIKE="))?;
+                Some(value.trim_matches('"').to_lowercase())
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+        let matches_any = |families: &[&str]| families.iter().any(|family| ids.contains(family));
+        if matches_any(&[
+            "debian", "ubuntu", "mint", "apt", "pop", "elementary", "zorin", "deepin", "kali",
+            "mx", "antix", "voyager", "pardus", "trisquel",
+        ]) {
+            return Some(".deb".to_owned());
+        }
+        if matches_any(&[
+            "fedora", "rhel", "redhat", "centos", "rocky", "alma", "suse", "mageia", "mandriva",
+            "amzn", "azurelinux", "nobara", "ultramarine",
+        ]) {
+            return Some(".rpm".to_owned());
+        }
+        None
+    }
+}
+
 
 #[tauri::command]
 fn identify_installed_app_identifier(app_name: String) -> Result<Option<String>, String> {
@@ -1084,6 +1137,9 @@ fn normalized_windows_path(path: &str) -> String {
 
 #[cfg(target_os = "linux")]
 fn identify_linux_app_identifier_from_path(path: &std::path::Path) -> Result<String, String> {
+    if host::is_flatpak() {
+        return Err("Package manager commands are not available inside Flatpak.".into());
+    }
     let path = path
         .canonicalize()
         .map_err(|error| format!("Could not resolve the selected app file: {error}"))?;
@@ -1235,6 +1291,9 @@ fn identify_windows_app_identifier(app_name: &str) -> Result<Option<String>, Str
 
 #[cfg(target_os = "linux")]
 fn identify_linux_app_identifier(app_name: &str) -> Result<Option<String>, String> {
+    if host::is_flatpak() {
+        return Err("Package manager commands are not available inside Flatpak.".into());
+    }
     let mut package_manager_found = false;
     let mut identifiers = Vec::new();
 
@@ -1321,6 +1380,9 @@ fn get_installed_package_format(identifier: String) -> Result<Option<String>, St
 
 #[cfg(target_os = "linux")]
 fn installed_linux_package_format(identifier: &str) -> Result<Option<String>, String> {
+    if host::is_flatpak() {
+        return Ok(None);
+    }
     match Command::new("dpkg-query")
         .args(["--show", "--showformat=${db:Status-Status}", "--", identifier])
         .output()
@@ -1470,6 +1532,9 @@ fn uninstall_windows_app(identifier: &str) -> Result<(), String> {
 
 #[cfg(target_os = "linux")]
 fn uninstall_linux_app(identifier: &str) -> Result<(), String> {
+    if host::is_flatpak() {
+        return Err("Package manager commands are not available inside Flatpak.".into());
+    }
     let dpkg = Command::new("dpkg-query")
         .args([
             "--show",
@@ -1594,6 +1659,9 @@ fn installed_windows_version(identifier: &str) -> Result<Option<String>, String>
 
 #[cfg(target_os = "linux")]
 fn installed_linux_version(identifier: &str) -> Result<Option<String>, String> {
+    if host::is_flatpak() {
+        return Ok(None);
+    }
     let mut package_manager_found = false;
     let dpkg = Command::new("dpkg-query")
         .args(["--show", "--showformat=${Version}", "--", identifier])

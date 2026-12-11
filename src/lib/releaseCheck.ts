@@ -87,7 +87,9 @@ export function selectReleaseAsset(
       platform,
     );
   }
-  const preferredExtension = installedFormat ? `.${installedFormat}` : undefined;
+  const preferredExtension = installedFormat
+    ? `.${installedFormat}`
+    : platform.packageFormat;
   return platform ? assetForPlatform(assets, platform, preferredExtension) : undefined;
 }
 

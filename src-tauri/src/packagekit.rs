@@ -1,13 +1,11 @@
 #[cfg(target_os = "linux")]
 use futures_util::StreamExt;
 #[cfg(target_os = "linux")]
-use std::collections::HashMap;
-#[cfg(target_os = "linux")]
 use std::time::Duration;
 #[cfg(target_os = "linux")]
-use zbus::{Connection, MatchRule, MessageStream, Proxy};
-#[cfg(target_os = "linux")]
 use zbus::zvariant::OwnedObjectPath;
+#[cfg(target_os = "linux")]
+use zbus::{Connection, MatchRule, MessageStream, Proxy};
 
 #[cfg(target_os = "linux")]
 const PK_DBUS_NAME: &str = "org.freedesktop.PackageKit";
@@ -17,25 +15,41 @@ const PK_DBUS_PATH: &str = "/org/freedesktop/PackageKit";
 const PK_DBUS_INTERFACE: &str = "org.freedesktop.PackageKit";
 #[cfg(target_os = "linux")]
 const PK_TX_INTERFACE: &str = "org.freedesktop.PackageKit.Transaction";
+#[cfg(target_os = "linux")]
+const PK_TRANSACTION_TIMEOUT: Duration = Duration::from_secs(300);
 
 #[cfg(target_os = "linux")]
-const PK_ROLE_GET_PACKAGES: u64 = 1 << 0;
+const PK_ROLE_GET_DETAILS: u64 = 1 << 3;
 #[cfg(target_os = "linux")]
-const PK_ROLE_RESOLVE: u64 = 1 << 1;
+const PK_ROLE_GET_PACKAGES: u64 = 1 << 5;
 #[cfg(target_os = "linux")]
-const PK_ROLE_GET_DETAILS: u64 = 1 << 2;
+const PK_ROLE_GET_UPDATES: u64 = 1 << 9;
 #[cfg(target_os = "linux")]
-const PK_ROLE_GET_UPDATES: u64 = 1 << 3;
+const PK_ROLE_INSTALL_FILES: u64 = 1 << 10;
 #[cfg(target_os = "linux")]
-const PK_ROLE_SEARCH_NAME: u64 = 1 << 4;
+const PK_ROLE_INSTALL_PACKAGES: u64 = 1 << 11;
 #[cfg(target_os = "linux")]
-const PK_ROLE_INSTALL_FILES: u64 = 1 << 5;
+const PK_ROLE_REMOVE_PACKAGES: u64 = 1 << 14;
 #[cfg(target_os = "linux")]
-const PK_ROLE_INSTALL_PACKAGES: u64 = 1 << 6;
+const PK_ROLE_RESOLVE: u64 = 1 << 17;
 #[cfg(target_os = "linux")]
-const PK_ROLE_REMOVE_PACKAGES: u64 = 1 << 7;
+const PK_ROLE_SEARCH_NAME: u64 = 1 << 21;
 #[cfg(target_os = "linux")]
-const PK_ROLE_UPDATE_PACKAGES: u64 = 1 << 8;
+const PK_ROLE_UPDATE_PACKAGES: u64 = 1 << 22;
+
+#[cfg(target_os = "linux")]
+const PK_FILTER_NONE: u64 = 0;
+#[cfg(target_os = "linux")]
+const PK_FILTER_INSTALLED: u64 = 1 << 2;
+#[cfg(target_os = "linux")]
+const PK_TRANSACTION_FLAGS_NONE: u64 = 0;
+
+#[cfg(target_os = "linux")]
+const PK_EXIT_SUCCESS: u32 = 1;
+#[cfg(target_os = "linux")]
+const PK_EXIT_FAILED: u32 = 2;
+#[cfg(target_os = "linux")]
+const PK_EXIT_CANCELLED: u32 = 3;
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -52,23 +66,45 @@ pub struct PackageKitRoles {
     pub update_packages: bool,
 }
 
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub struct PackageKitPackage {
+    pub package_id: String,
+    pub name: String,
+    pub version: String,
+    pub arch: String,
+    pub summary: String,
+}
+
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub struct PackageKitTransactionOutcome {
     pub success: bool,
     pub status: String,
+    pub packages: Vec<PackageKitPackage>,
+    pub error: Option<String>,
 }
 
 #[cfg(target_os = "linux")]
-async fn system_connection() -> Result<Connection, String> {
-    Connection::system().await.map_err(|error| format!("Could not connect to the system bus: {error}"))
-}
-
-#[cfg(target_os = "linux")]
-async fn daemon_proxy(connection: &Connection) -> Result<Proxy<'_>, String> {
-    Proxy::new(connection, PK_DBUS_NAME, PK_DBUS_PATH, PK_DBUS_INTERFACE).await
-        .map_err(|error| format!("Could not reach PackageKit on the system bus: {error}"))
+impl PackageKitPackage {
+    fn from_id(package_id: &str, summary: String) -> Option<Self> {
+        let mut fields = package_id.split(';');
+        let name = fields.next()?.to_owned();
+        let version = fields.next()?.to_owned();
+        let arch = fields.next()?.to_owned();
+        if name.is_empty() {
+            return None;
+        }
+        Some(Self {
+            package_id: package_id.to_owned(),
+            name,
+            version,
+            arch,
+            summary,
+        })
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -87,91 +123,160 @@ fn role_flags(roles: u64) -> PackageKitRoles {
 }
 
 #[cfg(target_os = "linux")]
-async fn wait_for_transaction(
-    connection: &Connection,
-    transaction_path: &OwnedObjectPath,
-    _transaction_id: u32,
-) -> Result<PackageKitTransactionOutcome, String> {
-    let rule = MatchRule::builder()
-        .msg_type(zbus::message::Type::Signal)
-        .path(transaction_path.as_str())
-        .map_err(|error| format!("Could not create signal match rule: {error}"))?
-        .interface(PK_TX_INTERFACE)
-        .map_err(|error| format!("Could not create signal match rule: {error}"))?
-        .member("Finished")
-        .map_err(|error| format!("Could not create signal match rule: {error}"))?
-        .build();
-
-    let mut stream = MessageStream::for_match_rule(rule, connection, Some(8))
+async fn system_connection() -> Result<Connection, String> {
+    Connection::system()
         .await
-        .map_err(|error| format!("Could not listen for PackageKit transaction signals: {error}"))?;
-
-    let result = tokio::time::timeout(Duration::from_secs(300), async {
-        while let Some(msg) = stream.next().await {
-            let msg = msg.map_err(|error| {
-                format!("Could not read PackageKit transaction signal: {error}")
-            })?;
-            let (exit, _runtime): (u32, u32) = msg
-                .body()
-                .deserialize()
-                .map_err(|error| {
-                    format!("Could not read PackageKit transaction result: {error}")
-                })?;
-
-            let status = match exit {
-                2 => "done",
-                3 => "failed",
-                _ => "unknown",
-            };
-            return Ok(PackageKitTransactionOutcome {
-                success: exit == 2,
-                status: status.to_owned(),
-            });
-        }
-        Err("PackageKit transaction signal stream ended without a result.".to_owned())
-    })
-    .await;
-
-    match result {
-        Ok(Ok(outcome)) => Ok(outcome),
-        Ok(Err(message)) => Err(message),
-        Err(_) => Err("PackageKit transaction timed out.".to_owned()),
-    }
+        .map_err(|error| format!("Could not connect to the system bus: {error}"))
 }
 
 #[cfg(target_os = "linux")]
-async fn create_transaction(connection: &Connection) -> Result<(OwnedObjectPath, Proxy<'_>), String> {
-    let daemon = daemon_proxy(connection).await?;
+async fn daemon_proxy(connection: &Connection) -> Result<Proxy<'_>, String> {
+    Proxy::new(connection, PK_DBUS_NAME, PK_DBUS_PATH, PK_DBUS_INTERFACE)
+        .await
+        .map_err(|error| format!("Could not reach PackageKit on the system bus: {error}"))
+}
+
+#[cfg(target_os = "linux")]
+async fn read_roles(connection: &Connection) -> Result<u64, String> {
+    let proxy = daemon_proxy(connection).await?;
+    proxy
+        .get_property("Roles")
+        .await
+        .map_err(|error| format!("Could not read PackageKit Roles property: {error}"))
+}
+
+#[cfg(target_os = "linux")]
+async fn collect_transaction(
+    stream: &mut MessageStream,
+) -> Result<PackageKitTransactionOutcome, String> {
+    let mut packages = Vec::new();
+    let mut error = None;
+    while let Some(message) = stream.next().await {
+        let message = message
+            .map_err(|error| format!("Could not read PackageKit transaction signal: {error}"))?;
+        let member = message
+            .header()
+            .member()
+            .map(|member| member.as_str().to_owned())
+            .unwrap_or_default();
+        match member.as_str() {
+            "Package" => {
+                let (_info, package_id, summary): (u32, String, String) = message
+                    .body()
+                    .deserialize()
+                    .map_err(|error| format!("Could not read PackageKit package: {error}"))?;
+                if let Some(package) = PackageKitPackage::from_id(&package_id, summary) {
+                    packages.push(package);
+                }
+            }
+            "ErrorCode" => {
+                let (_code, details): (u32, String) = message
+                    .body()
+                    .deserialize()
+                    .map_err(|error| format!("Could not read PackageKit error: {error}"))?;
+                error = Some(details);
+            }
+            "Finished" => {
+                let (exit, _runtime): (u32, u32) = message
+                    .body()
+                    .deserialize()
+                    .map_err(|error| format!("Could not read PackageKit result: {error}"))?;
+                let (success, status) = match exit {
+                    PK_EXIT_SUCCESS => (true, "done"),
+                    PK_EXIT_FAILED => (false, "failed"),
+                    PK_EXIT_CANCELLED => (false, "cancelled"),
+                    _ => (false, "unknown"),
+                };
+                let error = if success {
+                    None
+                } else {
+                    Some(error.unwrap_or_else(|| format!("PackageKit {status}.")))
+                };
+                return Ok(PackageKitTransactionOutcome {
+                    success,
+                    status: status.to_owned(),
+                    packages,
+                    error,
+                });
+            }
+            _ => {}
+        }
+    }
+    Err("PackageKit transaction ended without a result.".to_owned())
+}
+
+/// Creates a PackageKit transaction, subscribes to its signals before calling
+/// the method (so a fast `Finished` cannot be missed), runs the method and
+/// waits for the result. Authorization prompts are handled by PackageKit and
+/// surface here as a failed transaction with an error message.
+#[cfg(target_os = "linux")]
+async fn run_transaction<B>(
+    method: &str,
+    body: &B,
+) -> Result<PackageKitTransactionOutcome, String>
+where
+    B: serde::Serialize + zbus::zvariant::DynamicType,
+{
+    let connection = system_connection().await?;
+    let daemon = daemon_proxy(&connection).await?;
     let path: OwnedObjectPath = daemon
         .call("CreateTransaction", &())
         .await
         .map_err(|error| format!("Could not create PackageKit transaction: {error}"))?;
-    let transaction = Proxy::new(connection, PK_DBUS_NAME, path.clone(), PK_TX_INTERFACE)
+    let rule = MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .path(path.as_str())
+        .map_err(|error| format!("Could not create signal match rule: {error}"))?
+        .interface(PK_TX_INTERFACE)
+        .map_err(|error| format!("Could not create signal match rule: {error}"))?
+        .build();
+    let mut stream = MessageStream::for_match_rule(rule, &connection, Some(256))
+        .await
+        .map_err(|error| format!("Could not listen for PackageKit transaction signals: {error}"))?;
+    let transaction = Proxy::new(&connection, PK_DBUS_NAME, path.clone(), PK_TX_INTERFACE)
         .await
         .map_err(|error| format!("Could not create PackageKit transaction proxy: {error}"))?;
-    Ok((path, transaction))
+    transaction
+        .call_method(method, body)
+        .await
+        .map_err(|error| format!("Could not call PackageKit {method}: {error}"))?;
+    tokio::time::timeout(PK_TRANSACTION_TIMEOUT, collect_transaction(&mut stream))
+        .await
+        .map_err(|_| "PackageKit transaction timed out.".to_owned())?
 }
 
 #[cfg(target_os = "linux")]
-fn flatpak_unsupported() -> String {
-    "PackageKit is not available inside Flatpak.".to_owned()
+fn validate_package_names(names: &[String]) -> Result<(), String> {
+    if names.is_empty() || names.iter().any(|name| name.trim().is_empty()) {
+        return Err("Choose at least one package.".to_owned());
+    }
+    Ok(())
+}
+
+/// Resolves package names to the installed PackageKit package IDs that
+/// RemovePackages and UpdatePackages require.
+#[cfg(target_os = "linux")]
+async fn installed_package_ids(names: &[String]) -> Result<Vec<String>, String> {
+    let outcome = run_transaction(
+        "Resolve",
+        &(PK_FILTER_INSTALLED, names.to_vec()),
+    )
+    .await?;
+    if !outcome.success {
+        return Err(outcome.error.unwrap_or_else(|| "Could not resolve the installed packages.".to_owned()));
+    }
+    let ids: Vec<String> = outcome.packages.into_iter().map(|package| package.package_id).collect();
+    if ids.is_empty() {
+        return Err("None of the selected packages is installed.".to_owned());
+    }
+    Ok(ids)
 }
 
 #[cfg(target_os = "linux")]
 #[tauri::command]
 pub async fn packagekit_available() -> Result<bool, String> {
-    if crate::host::is_flatpak() {
-        return Ok(false);
-    }
     match system_connection().await {
-        Ok(connection) => match daemon_proxy(&connection).await {
-            Ok(proxy) => {
-                let _roles: u64 = proxy.get_property("Roles").await
-                    .map_err(|error| format!("Could not read PackageKit Roles property: {error}"))?;
-                Ok(true)
-            }
-            Err(_) => Ok(false),
-        },
+        Ok(connection) => Ok(read_roles(&connection).await.is_ok()),
         Err(_) => Ok(false),
     }
 }
@@ -179,80 +284,85 @@ pub async fn packagekit_available() -> Result<bool, String> {
 #[cfg(target_os = "linux")]
 #[tauri::command]
 pub async fn packagekit_roles() -> Result<PackageKitRoles, String> {
-    if crate::host::is_flatpak() {
-        return Err(flatpak_unsupported());
-    }
     let connection = system_connection().await?;
-    let proxy = daemon_proxy(&connection).await?;
-    let roles: u64 = proxy.get_property("Roles").await
-        .map_err(|error| format!("Could not read PackageKit Roles property: {error}"))?;
-    Ok(role_flags(roles))
+    Ok(role_flags(read_roles(&connection).await?))
 }
 
 #[cfg(target_os = "linux")]
 #[tauri::command]
 pub async fn packagekit_resolve(identifier: String) -> Result<PackageKitTransactionOutcome, String> {
-    if crate::host::is_flatpak() {
-        return Err(flatpak_unsupported());
-    }
-    let connection = system_connection().await?;
-    let (path, transaction) = create_transaction(&connection).await?;
-    let _transaction_id: u32 = transaction.call("Resolve", &(&[identifier], &HashMap::<String, zbus::zvariant::Value>::new())).await
-        .map_err(|error| format!("Could not call PackageKit Resolve: {error}"))?;
-    wait_for_transaction(&connection, &path, _transaction_id).await
+    validate_package_names(std::slice::from_ref(&identifier))?;
+    run_transaction("Resolve", &(PK_FILTER_NONE, vec![identifier])).await
 }
 
 #[cfg(target_os = "linux")]
 #[tauri::command]
-pub async fn packagekit_installed_version(identifier: String) -> Result<PackageKitTransactionOutcome, String> {
-    if crate::host::is_flatpak() {
-        return Err(flatpak_unsupported());
-    }
-    let connection = system_connection().await?;
-    let (path, transaction) = create_transaction(&connection).await?;
-    let _transaction_id: u32 = transaction.call("GetPackages", &(&[identifier])).await
-        .map_err(|error| format!("Could not call PackageKit GetPackages: {error}"))?;
-    wait_for_transaction(&connection, &path, _transaction_id).await
+pub async fn packagekit_installed_version(
+    identifier: String,
+) -> Result<PackageKitTransactionOutcome, String> {
+    validate_package_names(std::slice::from_ref(&identifier))?;
+    run_transaction("Resolve", &(PK_FILTER_INSTALLED, vec![identifier])).await
 }
 
 #[cfg(target_os = "linux")]
 #[tauri::command]
-pub async fn packagekit_install_files(files: Vec<String>) -> Result<PackageKitTransactionOutcome, String> {
-    if crate::host::is_flatpak() {
-        return Err(flatpak_unsupported());
+pub async fn packagekit_install_files(
+    files: Vec<String>,
+) -> Result<PackageKitTransactionOutcome, String> {
+    if files.is_empty() || files.iter().any(|file| !file.starts_with('/')) {
+        return Err("PackageKit needs absolute paths to local packages.".to_owned());
     }
-    let connection = system_connection().await?;
-    let (path, transaction) = create_transaction(&connection).await?;
-    let options: HashMap<String, zbus::zvariant::Value> = HashMap::new();
-    let _transaction_id: u32 = transaction.call("InstallFiles", &(&options, &files, &false)).await
-        .map_err(|error| format!("Could not call PackageKit InstallFiles: {error}"))?;
-    wait_for_transaction(&connection, &path, _transaction_id).await
+    if crate::host::is_flatpak() {
+        return Err(
+            "Local packages cannot be passed to PackageKit from inside Flatpak. Use the system installer instead."
+                .to_owned(),
+        );
+    }
+    run_transaction(
+        "InstallFiles",
+        &(PK_TRANSACTION_FLAGS_NONE, files),
+    )
+    .await
 }
 
 #[cfg(target_os = "linux")]
 #[tauri::command]
-pub async fn packagekit_remove_packages(packages: Vec<String>) -> Result<PackageKitTransactionOutcome, String> {
-    if crate::host::is_flatpak() {
-        return Err(flatpak_unsupported());
-    }
-    let connection = system_connection().await?;
-    let (path, transaction) = create_transaction(&connection).await?;
-    let _transaction_id: u32 = transaction.call("RemovePackages", &(&packages, &false, &false)).await
-        .map_err(|error| format!("Could not call PackageKit RemovePackages: {error}"))?;
-    wait_for_transaction(&connection, &path, _transaction_id).await
+pub async fn packagekit_remove_packages(
+    packages: Vec<String>,
+) -> Result<PackageKitTransactionOutcome, String> {
+    validate_package_names(&packages)?;
+    let ids = installed_package_ids(&packages).await?;
+    run_transaction(
+        "RemovePackages",
+        &(PK_TRANSACTION_FLAGS_NONE, ids, false, false),
+    )
+    .await
 }
 
 #[cfg(target_os = "linux")]
 #[tauri::command]
-pub async fn packagekit_update_packages(packages: Vec<String>) -> Result<PackageKitTransactionOutcome, String> {
-    if crate::host::is_flatpak() {
-        return Err(flatpak_unsupported());
+pub async fn packagekit_update_packages(
+    packages: Vec<String>,
+) -> Result<PackageKitTransactionOutcome, String> {
+    validate_package_names(&packages)?;
+    let available = run_transaction("GetUpdates", &PK_FILTER_NONE).await?;
+    if !available.success {
+        return Err(available.error.unwrap_or_else(|| "Could not check for updates.".to_owned()));
     }
-    let connection = system_connection().await?;
-    let (path, transaction) = create_transaction(&connection).await?;
-    let _transaction_id: u32 = transaction.call("UpdatePackages", &(&packages, &false)).await
-        .map_err(|error| format!("Could not call PackageKit UpdatePackages: {error}"))?;
-    wait_for_transaction(&connection, &path, _transaction_id).await
+    let ids: Vec<String> = available
+        .packages
+        .into_iter()
+        .filter(|package| packages.contains(&package.name))
+        .map(|package| package.package_id)
+        .collect();
+    if ids.is_empty() {
+        return Err("No update is available for the selected packages.".to_owned());
+    }
+    run_transaction(
+        "UpdatePackages",
+        &(PK_TRANSACTION_FLAGS_NONE, ids),
+    )
+    .await
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -275,25 +385,33 @@ pub async fn packagekit_resolve(_identifier: String) -> Result<PackageKitTransac
 
 #[cfg(not(target_os = "linux"))]
 #[tauri::command]
-pub async fn packagekit_installed_version(_identifier: String) -> Result<PackageKitTransactionOutcome, String> {
+pub async fn packagekit_installed_version(
+    _identifier: String,
+) -> Result<PackageKitTransactionOutcome, String> {
     Err("PackageKit is only supported on Linux.".to_owned())
 }
 
 #[cfg(not(target_os = "linux"))]
 #[tauri::command]
-pub async fn packagekit_install_files(_files: Vec<String>) -> Result<PackageKitTransactionOutcome, String> {
+pub async fn packagekit_install_files(
+    _files: Vec<String>,
+) -> Result<PackageKitTransactionOutcome, String> {
     Err("PackageKit is only supported on Linux.".to_owned())
 }
 
 #[cfg(not(target_os = "linux"))]
 #[tauri::command]
-pub async fn packagekit_remove_packages(_packages: Vec<String>) -> Result<PackageKitTransactionOutcome, String> {
+pub async fn packagekit_remove_packages(
+    _packages: Vec<String>,
+) -> Result<PackageKitTransactionOutcome, String> {
     Err("PackageKit is only supported on Linux.".to_owned())
 }
 
 #[cfg(not(target_os = "linux"))]
 #[tauri::command]
-pub async fn packagekit_update_packages(_packages: Vec<String>) -> Result<PackageKitTransactionOutcome, String> {
+pub async fn packagekit_update_packages(
+    _packages: Vec<String>,
+) -> Result<PackageKitTransactionOutcome, String> {
     Err("PackageKit is only supported on Linux.".to_owned())
 }
 
@@ -303,23 +421,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn role_flags_detects_supported_operations() {
-        let roles = role_flags(PK_ROLE_GET_PACKAGES | PK_ROLE_RESOLVE | PK_ROLE_INSTALL_FILES);
-        assert!(roles.get_packages);
-        assert!(roles.resolve);
-        assert!(!roles.get_details);
-        assert!(!roles.remove_packages);
-        assert!(!roles.update_packages);
-        assert!(roles.install_files);
-        assert!(!roles.install_packages);
+    fn role_bits_follow_the_packagekit_role_enum() {
+        assert_eq!(PK_ROLE_GET_PACKAGES, 1 << 5);
+        assert_eq!(PK_ROLE_RESOLVE, 1 << 17);
+        assert_eq!(PK_ROLE_INSTALL_FILES, 1 << 10);
+        assert_eq!(PK_ROLE_REMOVE_PACKAGES, 1 << 14);
+        assert_eq!(PK_ROLE_UPDATE_PACKAGES, 1 << 22);
+        assert_eq!(PK_FILTER_INSTALLED, 1 << 2);
     }
 
     #[test]
-    fn role_flags_detects_all_operations() {
-        let all = PK_ROLE_GET_PACKAGES | PK_ROLE_RESOLVE | PK_ROLE_GET_DETAILS | PK_ROLE_GET_UPDATES
-            | PK_ROLE_SEARCH_NAME | PK_ROLE_INSTALL_FILES | PK_ROLE_INSTALL_PACKAGES
-            | PK_ROLE_REMOVE_PACKAGES | PK_ROLE_UPDATE_PACKAGES;
-        let roles = role_flags(all);
+    fn role_flags_reads_the_advertised_roles_from_a_real_apt_backend_mask() {
+        let roles = role_flags(25_551_634_430);
         assert!(roles.get_packages);
         assert!(roles.resolve);
         assert!(roles.get_details);
@@ -339,5 +452,16 @@ mod tests {
         assert!(!roles.install_files);
         assert!(!roles.remove_packages);
         assert!(!roles.update_packages);
+    }
+
+    #[test]
+    fn parses_package_ids() {
+        let package = PackageKitPackage::from_id("rustdesk;1.5.5;amd64;installed:ubuntu", "Remote desktop".to_owned())
+            .unwrap();
+        assert_eq!(package.name, "rustdesk");
+        assert_eq!(package.version, "1.5.5");
+        assert_eq!(package.arch, "amd64");
+        assert!(PackageKitPackage::from_id("", String::new()).is_none());
+        assert!(PackageKitPackage::from_id("rustdesk;1.5.5", String::new()).is_none());
     }
 }

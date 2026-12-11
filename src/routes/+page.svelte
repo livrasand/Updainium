@@ -123,7 +123,7 @@ import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
     source: TrackedSource,
     downloaded: { path: string; sha256: string; verified: boolean },
   ): Promise<boolean> => {
-    if (platform?.os !== "linux" || !isDebAsset(source) || !getSettings().installDebWithCommand) return false;
+    if (platform?.os !== "linux" || hostCapabilities?.flatpak || !isDebAsset(source) || !getSettings().installDebWithCommand) return false;
     await invoke("install_deb_package", { path: downloaded.path });
     return true;
   };
@@ -606,6 +606,11 @@ const downloadStatusLabel = $derived(
       }),
     );
     register(listen("tray-check-updates", () => void runUpdateCheck({ notify: true })));
+    void invoke<boolean>("take_check_updates_request")
+      .then((requested) => {
+        if (requested) void runUpdateCheck({ notify: true });
+      })
+      .catch(() => {});
     return () => {
       disposed = true;
       unlisteners.forEach((stopListening) => stopListening());

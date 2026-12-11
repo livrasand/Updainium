@@ -40,7 +40,7 @@ pub async fn get_host_capabilities(app: tauri::AppHandle) -> HostCapabilities {
         flatpak,
         tray: app.tray_by_id("main").is_some(),
         autostart: autostart_available().await,
-        packages: !flatpak,
+        packages: cfg!(target_os = "linux"),
     }
 }
 

@@ -3,7 +3,7 @@
   <id>com.livrasand.updainium</id>
   <name>Updainium</name>
   <summary>Get desktop app updates straight from the source</summary>
-  <description>Updainium is a desktop application update manager that tracks releases from GitHub, GitLab, and Gitea.</description>
+  <description><p>Updainium is a desktop application update manager that tracks releases from GitHub, GitLab, and Gitea.</p></description>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-only</project_license>
   <url type="homepage">https://github.com/livrasand/Updainium</url>

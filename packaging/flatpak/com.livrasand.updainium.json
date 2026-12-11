@@ -1,7 +1,7 @@
 {
   "id": "com.livrasand.updainium",
   "branch": "stable",
-  "version": "1.6.5",
+  "version": "1.7.0-canary.2",
   "runtime": "org.gnome.Platform",
   "runtime-version": "51",
   "sdk": "org.gnome.Sdk",
@@ -17,7 +17,7 @@
     "--talk-name=org.freedesktop.secrets",
     "--talk-name=org.kde.StatusNotifierWatcher",
     "--talk-name=org.freedesktop.StatusNotifierWatcher",
-    "--talk-name=org.freedesktop.PackageKit",
+    "--system-talk-name=org.freedesktop.PackageKit",
     "--own-name=com.livrasand.updainium.*"
   ],
   "cleanup": [
@@ -83,9 +83,8 @@
       },
       "sources": [
         {
-          "type": "file",
-          "url": "https://github.com/livrasand/Updainium/releases/download/v${version}/Updainium_${version}_amd64.deb",
-          "dest-filename": "updainium-${version}.deb"
+          "type": "dir",
+          "path": "stage"
         },
         {
           "type": "file",
@@ -97,13 +96,11 @@
         }
       ],
       "build-commands": [
-        "ar x updainium-${version}.deb",
-        "tar xf data.tar.gz",
-        "install -Dm755 usr/bin/updainium /app/bin/updainium",
+        "install -Dm755 updainium /app/bin/updainium",
         "install -Dm644 com.livrasand.updainium.desktop /app/share/applications/com.livrasand.updainium.desktop",
-        "install -Dm644 usr/share/icons/hicolor/32x32/apps/updainium.png /app/share/icons/hicolor/32x32/apps/com.livrasand.updainium.png",
-        "install -Dm644 usr/share/icons/hicolor/128x128/apps/updainium.png /app/share/icons/hicolor/128x128/apps/com.livrasand.updainium.png",
-        "install -Dm644 'usr/share/icons/hicolor/256x256@2/apps/updainium.png' /app/share/icons/hicolor/256x256@2/apps/com.livrasand.updainium.png",
+        "install -Dm644 icons/32x32.png /app/share/icons/hicolor/32x32/apps/com.livrasand.updainium.png",
+        "install -Dm644 icons/128x128.png /app/share/icons/hicolor/128x128/apps/com.livrasand.updainium.png",
+        "install -Dm644 'icons/128x128@2x.png' /app/share/icons/hicolor/256x256@2/apps/com.livrasand.updainium.png",
         "install -Dm644 com.livrasand.updainium.appdata.xml /app/share/metainfo/com.livrasand.updainium.appdata.xml"
       ]
     }
