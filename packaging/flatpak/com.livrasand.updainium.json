@@ -90,7 +90,7 @@
       "sources": [
         {
           "type": "file",
-          "url": "https://ports.ubuntu.com/ubuntu-ports/pool/main/ayatana-ido/libayatana-ido3-0.4-0_0.10.1-1build2_arm64.deb",
+          "url": "https://ports.ubuntu.com/ubuntu-ports/pool/main/a/ayatana-ido/libayatana-ido3-0.4-0_0.10.1-1build2_arm64.deb",
           "sha256": "352e6dd9fb99e3094628a0ddd5d4d3f5f5351c4d0176380095e879c621cf5527",
           "dest-filename": "libayatana-ido3-0.4-0.deb"
         },
