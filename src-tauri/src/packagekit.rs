@@ -1,13 +1,11 @@
 #[cfg(target_os = "linux")]
 use futures_util::StreamExt;
 #[cfg(target_os = "linux")]
-use std::collections::HashMap;
-#[cfg(target_os = "linux")]
 use std::time::Duration;
 #[cfg(target_os = "linux")]
 use tauri::Manager;
 #[cfg(target_os = "linux")]
-use zbus::zvariant::{OwnedObjectPath, Value};
+use zbus::zvariant::OwnedObjectPath;
 #[cfg(target_os = "linux")]
 use zbus::{Connection, MatchRule, MessageStream, Proxy};
 
@@ -296,9 +294,13 @@ async fn collect_transaction(
 /// PackageKit only lets polkit show its authentication prompt when the client
 /// marks the transaction as interactive. Without this hint the daemon refuses
 /// privileged operations with `PK_ERROR_ENUM_NOT_AUTHORIZED` instead of asking.
+///
+/// Stable PackageKit 1.x takes `SetHints(as)` with `"key=value"` strings (the
+/// unreleased 2.0 branch switched to `a{sv}`, but shipping distros use `as`).
+/// The value must be the string "true" or "false", not a boolean.
 #[cfg(target_os = "linux")]
-fn interactive_transaction_hints() -> HashMap<&'static str, Value<'static>> {
-    HashMap::from([("interactive", Value::from(true))])
+fn interactive_transaction_hints() -> Vec<String> {
+    vec!["interactive=true".to_owned()]
 }
 
 /// Creates a PackageKit transaction, subscribes to its signals before calling
@@ -336,7 +338,9 @@ where
     // operation instead of showing its administrator prompt. Ask for the
     // interactive hint explicitly so installing/removing can be authorized.
     let hints = interactive_transaction_hints();
-    if let Err(error) = transaction.call_method("SetHints", &(hints,)).await {
+    // PackageKit 1.x expects SetHints(as): an array of "key=value" strings.
+    // Passing the Vec<String> directly as the single D-Bus argument.
+    if let Err(error) = transaction.call_method("SetHints", &hints).await {
         let needs_authorization = matches!(
             method,
             "InstallFiles" | "InstallPackages" | "RemovePackages" | "UpdatePackages"
@@ -678,11 +682,8 @@ mod tests {
 
     #[test]
     fn packagekit_transactions_are_marked_interactive() {
-        let hints = interactive_transaction_hints();
-        assert!(matches!(
-            hints.get("interactive"),
-            Some(Value::Bool(true))
-        ));
+        // PackageKit 1.x expects SetHints(as) with "key=value" strings.
+        assert_eq!(interactive_transaction_hints(), vec!["interactive=true"]);
     }
 
     #[test]
