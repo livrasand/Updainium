@@ -1,6 +1,6 @@
 # Features
 
-Updainium is an open-source update manager for tracked applications. It is built with **Tauri v2 (Rust)** for the native backend and **SvelteKit 5 + Vite + TypeScript** for the frontend. Project version: `1.7.0-canary.5` (GPL-3.0-only).
+Updainium is an open-source update manager for tracked applications. It is built with **Tauri v2 (Rust)** for the native backend and **SvelteKit 5 + Vite + TypeScript** for the frontend. Project version: `1.7.0-canary.7` (GPL-3.0-only).
 
 ## Release tracking
 
