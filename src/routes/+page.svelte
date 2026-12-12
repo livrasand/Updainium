@@ -10,7 +10,7 @@
   import DOMPurify from "dompurify";
   import "github-markdown-css";
   import { assetMatchesArchitecture, assetMatchesPattern, formats, isValidAssetPattern, type AssetPatternMode, type Platform } from "#lib/assets";
-  import { isAppImageAsset, isDebAsset, type TrackedSource } from "#lib/catalog";
+  import { isAppImageAsset, isDebAsset, isRpmAsset, type TrackedSource } from "#lib/catalog";
 import { translateReleaseNotes } from "#lib/releaseNotes";
   import { isIgnored, getUpdateChannel } from "#lib/updateChannels";
   import { pickRelease, selectReleaseAsset } from "#lib/releaseCheck";
@@ -119,11 +119,35 @@ import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
     if (hostCapabilities?.flatpak) return downloaded.path;
     return invoke<string>("install_appimage", { path: downloaded.path, sourceId: source.id });
   };
-  const installDeb = async (
+  const installPackage = async (
     source: TrackedSource,
     downloaded: { path: string; sha256: string; verified: boolean },
   ): Promise<boolean> => {
-    if (platform?.os !== "linux" || hostCapabilities?.flatpak || !isDebAsset(source) || !getSettings().installDebWithCommand) return false;
+    if (platform?.os !== "linux") return false;
+    if (hostCapabilities?.flatpak) {
+      if (!isDebAsset(source) && !isRpmAsset(source)) return false;
+      // Inside Flatpak dpkg/rpm and pkexec are unavailable, so hand the file to
+      // PackageKit on the host instead of asking the desktop to open it. When
+      // PackageKit cannot install files, opening the package is the only option.
+      const roles = await invoke<{ installFiles?: boolean } | null>("packagekit_roles").catch(
+        () => null,
+      );
+      if (!roles?.installFiles) return false;
+      const result = await invoke<{ success: boolean; error?: string | null }>(
+        "packagekit_install_files",
+        { files: [downloaded.path] },
+      );
+      if (!result.success) {
+        throw new Error(
+          t("errors.packageKitInstallFailed", {
+            package: source.assetName || source.repo,
+            error: result.error || t("packagekit.failed"),
+          }),
+        );
+      }
+      return true;
+    }
+    if (!isDebAsset(source) || !getSettings().installDebWithCommand) return false;
     await invoke("install_deb_package", { path: downloaded.path });
     return true;
   };
@@ -131,7 +155,7 @@ import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
     invoke,
     openPath: openInstaller,
     installAppImage,
-    installDeb,
+    installPackage,
     onProgress: (progress) => {
       downloadProgress = {
         downloadId: progress.downloadId,
@@ -1223,7 +1247,7 @@ const downloadStatusLabel = $derived(
         invoke,
         openPath: openInstaller,
         installAppImage,
-        installDeb,
+        installPackage,
         installedVersions,
         saveResumeSession: (source, session) => saveResumeSession(source, session as ResumeSession),
         deleteResumeSession,

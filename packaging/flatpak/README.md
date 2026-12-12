@@ -37,7 +37,7 @@ flatpak run com.livrasand.updainium
 - `--talk-name=org.freedesktop.secrets`: stores the GitHub token in the system keyring.
 - `--talk-name=org.kde.StatusNotifierWatcher`, `--talk-name=org.freedesktop.StatusNotifierWatcher`: the system tray icon.
 - `--own-name=com.livrasand.updainium.*`: D-Bus names under the app id, used by the single-instance plugin (`tauri-plugin-single-instance` depends on zbus).
-- `--system-talk-name=org.freedesktop.PackageKit`: optional native package management through PackageKit. Nothing is run on the host without an authorization prompt.
+- `--system-talk-name=org.freedesktop.PackageKit`: native package management through PackageKit. Downloaded `.deb`/`.rpm` files are installed with `InstallFiles`, and detection, versions, updates and removal go through PackageKit as well, because `dpkg`/`rpm`/`pkexec` are not available inside the sandbox. Nothing is run on the host without an authorization prompt.
 - `--env=LD_LIBRARY_PATH=/app/lib`: lets the tray code load the tray libraries from `/app/lib`.
 
 Files are accessed through portals (OpenURI, Background). The manifest grants no filesystem access.

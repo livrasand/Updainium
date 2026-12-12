@@ -207,6 +207,7 @@
     "couldNotVerifyApp": "Could not verify app: {error}",
     "downloadError": "Download error: {error}",
     "downloadFailed": "Download failed.",
+    "packageKitInstallFailed": "Could not install {package} with PackageKit on the host: {error}",
     "invalidExtension": "Invalid extension.",
     "invalidAssetPattern": "Enter a valid regular expression.",
     "invalidLaunchEnvironment": "Enter environment variables as one NAME=value pair per line.",

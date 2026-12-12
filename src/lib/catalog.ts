@@ -111,6 +111,18 @@ export function isDebAsset(
   return /\.deb$/i.test(source?.assetName ?? "");
 }
 
+export function isRpmAsset(
+  source: Pick<TrackedSource, "assetName"> | null | undefined,
+): boolean {
+  return /\.rpm$/i.test(source?.assetName ?? "");
+}
+
+export function isNativePackageAsset(
+  source: Pick<TrackedSource, "assetName"> | null | undefined,
+): boolean {
+  return isDebAsset(source) || isRpmAsset(source);
+}
+
 export const removeSource = removeSourceFromCatalog;
 export const removeTrackedSource = removeSourceFromCatalog;
 export const removeApp = removeSourceFromCatalog;

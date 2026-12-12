@@ -149,7 +149,7 @@ import { locale, locales, t } from "#lib/i18n";
 
   async function installPackageFiles(files: string[]): Promise<void> {
     if (files.length === 0) return;
-    if (hostCapabilities?.flatpak || !packagekit.roles?.installFiles) {
+    if (!packagekit.roles?.installFiles) {
       await openFileFallback(files[0]);
       return;
     }

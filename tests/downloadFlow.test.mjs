@@ -74,6 +74,58 @@ test("downloadAndOpenFlow installs AppImages before opening them", async () => {
   assert.deepEqual(opened, ["/data/apps/source-1/app.AppImage"]);
 });
 
+test("downloadAndOpenFlow installs deb and rpm packages and does not open them", async () => {
+  const opened = [];
+  const installed = [];
+
+  for (const assetName of ["app-1.2.3-amd64.deb", "app-1.2.3-x86_64.rpm"]) {
+    const packageSource = { ...source, assetName, assetUrl: `https://host/${assetName}` };
+    const result = await downloadAndOpenFlow(packageSource, {
+      invoke: async (command) => {
+        if (command === "download_release_asset_resilient") {
+          return { path: `/cache/${assetName}`, sha256: source.sha256, verified: true };
+        }
+        throw new Error(`unexpected command ${command}`);
+      },
+      openPath: async (path) => {
+        opened.push(path);
+      },
+      installPackage: async (installing, downloaded) => {
+        assert.equal(installing.assetName, assetName);
+        installed.push(downloaded.path);
+        return true;
+      },
+    });
+
+    assert.equal(result.ok, true);
+    assert.equal(result.source.downloadPath, `/cache/${assetName}`);
+  }
+
+  assert.deepEqual(installed, ["/cache/app-1.2.3-amd64.deb", "/cache/app-1.2.3-x86_64.rpm"]);
+  assert.deepEqual(opened, []);
+});
+
+test("downloadAndOpenFlow opens a native package when no installer command runs", async () => {
+  const opened = [];
+  const debSource = { ...source, assetName: "app-1.2.3-amd64.deb", assetUrl: "https://host/app.deb" };
+
+  const result = await downloadAndOpenFlow(debSource, {
+    invoke: async (command) => {
+      if (command === "download_release_asset_resilient") {
+        return { path: "/tmp/app.deb", sha256: source.sha256, verified: true };
+      }
+      throw new Error(`unexpected command ${command}`);
+    },
+    openPath: async (path) => {
+      opened.push(path);
+    },
+    installPackage: async () => false,
+  });
+
+  assert.equal(result.ok, true);
+  assert.deepEqual(opened, ["/tmp/app.deb"]);
+});
+
 test("downloadAndOpenFlow prepares and quits a running app before downloading", async () => {
   const runningSource = { ...source, appIdentifier: "com.owner.app" };
   const commands = [];

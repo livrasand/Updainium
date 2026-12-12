@@ -3,6 +3,8 @@ use futures_util::StreamExt;
 #[cfg(target_os = "linux")]
 use std::time::Duration;
 #[cfg(target_os = "linux")]
+use tauri::Manager;
+#[cfg(target_os = "linux")]
 use zbus::zvariant::OwnedObjectPath;
 #[cfg(target_os = "linux")]
 use zbus::{Connection, MatchRule, MessageStream, Proxy};
@@ -155,12 +157,56 @@ async fn read_roles(connection: &Connection) -> Result<u64, String> {
         .map_err(|error| format!("Could not read PackageKit Roles property: {error}"))
 }
 
+/// Turns a PackageKit error code and its details into a message that names the
+/// real reason, so the UI can explain why the host refused the operation.
+#[cfg(target_os = "linux")]
+fn describe_packagekit_error(code: u32, details: &str) -> String {
+    let reason = match code {
+        3 => "the system package manager does not support this operation",
+        4 => "the system package manager reported an internal error",
+        5 => "the package signature could not be verified",
+        8 => "the package was not found",
+        9 => "the package is already installed",
+        13 => "the package dependencies could not be resolved",
+        16 => "an error occurred during the transaction",
+        17 => "the operation was cancelled or the authentication prompt was dismissed",
+        29 => "the local package could not be installed",
+        37 => "the file is not a valid package",
+        38 => "package installation is blocked on this system",
+        39 => "the package is corrupt",
+        41 => "the package manager could not find the package file",
+        44 => "the package architecture is incompatible with this system",
+        45 => "there is not enough free disk space",
+        46 => "the system denied authorization (accept the authentication prompt to allow it)",
+        56 => "the package failed to install",
+        57 => "the package failed to remove",
+        _ => "the system package manager reported an error",
+    };
+    let details = details.trim();
+    if details.is_empty() || details.eq_ignore_ascii_case("unknown") {
+        format!("{reason} (PackageKit code {code}).")
+    } else {
+        format!("{reason} (PackageKit code {code}: {details}).")
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn is_authorization_failure(message: &str) -> bool {
+    let message = message.to_ascii_lowercase();
+    message.contains("not authorized")
+        || message.contains("not-authorized")
+        || message.contains("notauthorized")
+        || message.contains("not_authorized")
+        || message.contains("access denied")
+        || message.contains("permission denied")
+}
+
 #[cfg(target_os = "linux")]
 async fn collect_transaction(
     stream: &mut MessageStream,
 ) -> Result<PackageKitTransactionOutcome, String> {
     let mut packages = Vec::new();
-    let mut error = None;
+    let mut error: Option<(u32, String)> = None;
     while let Some(message) = stream.next().await {
         let message = message
             .map_err(|error| format!("Could not read PackageKit transaction signal: {error}"))?;
@@ -180,11 +226,11 @@ async fn collect_transaction(
                 }
             }
             "ErrorCode" => {
-                let (_code, details): (u32, String) = message
+                let (code, details): (u32, String) = message
                     .body()
                     .deserialize()
                     .map_err(|error| format!("Could not read PackageKit error: {error}"))?;
-                error = Some(details);
+                error = Some((code, details));
             }
             "Finished" => {
                 let (exit, _runtime): (u32, u32) = message
@@ -200,7 +246,14 @@ async fn collect_transaction(
                 let error = if success {
                     None
                 } else {
-                    Some(error.unwrap_or_else(|| format!("PackageKit {status}.")))
+                    Some(match error {
+                        Some((code, details)) => describe_packagekit_error(code, &details),
+                        None if status == "cancelled" => {
+                            "The operation was cancelled or the authentication prompt was dismissed."
+                                .to_owned()
+                        }
+                        None => format!("PackageKit {status}."),
+                    })
                 };
                 return Ok(PackageKitTransactionOutcome {
                     success,
@@ -246,10 +299,16 @@ where
     let transaction = Proxy::new(&connection, PK_DBUS_NAME, path.clone(), PK_TX_INTERFACE)
         .await
         .map_err(|error| format!("Could not create PackageKit transaction proxy: {error}"))?;
-    transaction
-        .call_method(method, body)
-        .await
-        .map_err(|error| format!("Could not call PackageKit {method}: {error}"))?;
+    transaction.call_method(method, body).await.map_err(|error| {
+        let message = error.to_string();
+        if is_authorization_failure(&message) {
+            format!(
+                "The system denied authorization for PackageKit {method} (accept the authentication prompt to allow it): {message}"
+            )
+        } else {
+            format!("Could not call PackageKit {method}: {message}")
+        }
+    })?;
     tokio::time::timeout(PK_TRANSACTION_TIMEOUT, collect_transaction(&mut stream))
         .await
         .map_err(|_| "PackageKit transaction timed out.".to_owned())?
@@ -280,6 +339,109 @@ async fn installed_package_ids(names: &[String]) -> Result<Vec<String>, String> 
         return Err("None of the selected packages is installed.".to_owned());
     }
     Ok(ids)
+}
+
+/// Identifies several tracked apps in a row, so the full package list is kept
+/// for a short moment instead of asking PackageKit once per app.
+#[cfg(target_os = "linux")]
+static INSTALLED_NAMES_CACHE: std::sync::Mutex<Option<(std::time::Instant, Vec<String>)>> =
+    std::sync::Mutex::new(None);
+
+#[cfg(target_os = "linux")]
+const INSTALLED_NAMES_TTL: Duration = Duration::from_secs(3);
+
+/// Lists the names of every installed package. Used to identify an installed
+/// app by name when the sandbox hides the host package manager commands.
+#[cfg(target_os = "linux")]
+pub(crate) async fn installed_package_names() -> Result<Vec<String>, String> {
+    let cached = INSTALLED_NAMES_CACHE
+        .lock()
+        .ok()
+        .and_then(|guard| guard.clone());
+    if let Some((at, names)) = cached {
+        if at.elapsed() < INSTALLED_NAMES_TTL {
+            return Ok(names);
+        }
+    }
+
+    let outcome = run_transaction("GetPackages", &PK_FILTER_INSTALLED).await?;
+    if !outcome.success {
+        return Err(outcome
+            .error
+            .unwrap_or_else(|| "Could not list the installed packages.".to_owned()));
+    }
+    let mut names: Vec<String> = outcome
+        .packages
+        .into_iter()
+        .map(|package| package.name)
+        .collect();
+    names.sort();
+    names.dedup();
+    if let Ok(mut guard) = INSTALLED_NAMES_CACHE.lock() {
+        *guard = Some((std::time::Instant::now(), names.clone()));
+    }
+    Ok(names)
+}
+
+/// Drops the cached package list so an install or removal is visible to the
+/// next identification immediately.
+#[cfg(target_os = "linux")]
+fn invalidate_installed_package_names() {
+    if let Ok(mut guard) = INSTALLED_NAMES_CACHE.lock() {
+        *guard = None;
+    }
+}
+
+/// Resolves the installed version of a package by its name.
+#[cfg(target_os = "linux")]
+pub(crate) async fn installed_package_version(identifier: &str) -> Result<Option<String>, String> {
+    let outcome = run_transaction(
+        "Resolve",
+        &(PK_FILTER_INSTALLED, vec![identifier.to_owned()]),
+    )
+    .await?;
+    if !outcome.success {
+        return Err(outcome
+            .error
+            .unwrap_or_else(|| format!("Could not read the installed version of {identifier}.")));
+    }
+    Ok(outcome
+        .packages
+        .into_iter()
+        .map(|package| package.version)
+        .find(|version| !version.trim().is_empty()))
+}
+
+/// Files handed out by the document portal live under `/run/user/<uid>/doc`,
+/// which the host PackageKit daemon cannot read, so they must be copied into
+/// the app cache before installing. Other paths are already host-visible.
+#[cfg(target_os = "linux")]
+fn needs_host_copy(path: &str) -> bool {
+    path.starts_with("/run/user/")
+}
+
+/// PackageKit runs on the host, so a package passed to `InstallFiles` must be
+/// reachable from outside the sandbox. Paths already inside the sandbox cache
+/// are used as they are (Flatpak maps them to the same location on the host).
+#[cfg(target_os = "linux")]
+fn host_package_path(app: &tauri::AppHandle, path: &str) -> Result<String, String> {
+    if !needs_host_copy(path) {
+        return Ok(path.to_owned());
+    }
+    let source = std::path::Path::new(path);
+    let file_name = source
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| "The selected package file name is not valid.".to_owned())?;
+    let directory = app
+        .path()
+        .app_cache_dir()
+        .map_err(|error| error.to_string())?
+        .join("packagekit");
+    std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
+    let destination = directory.join(file_name);
+    std::fs::copy(source, &destination).map_err(|error| error.to_string())?;
+    Ok(destination.to_string_lossy().into_owned())
 }
 
 #[cfg(target_os = "linux")]
@@ -327,22 +489,21 @@ pub async fn packagekit_installed_version(
 #[cfg(target_os = "linux")]
 #[tauri::command]
 pub async fn packagekit_install_files(
+    app: tauri::AppHandle,
     files: Vec<String>,
 ) -> Result<PackageKitTransactionOutcome, String> {
     if files.is_empty() || files.iter().any(|file| !file.starts_with('/')) {
         return Err("PackageKit needs absolute paths to local packages.".to_owned());
     }
-    if crate::host::is_flatpak() {
-        return Err(
-            "Local packages cannot be passed to PackageKit from inside Flatpak. Use the system installer instead."
-                .to_owned(),
-        );
+    let files = files
+        .iter()
+        .map(|file| host_package_path(&app, file))
+        .collect::<Result<Vec<_>, _>>()?;
+    let outcome = run_transaction("InstallFiles", &(PK_TRANSACTION_FLAGS_NONE, files)).await?;
+    if outcome.success {
+        invalidate_installed_package_names();
     }
-    run_transaction(
-        "InstallFiles",
-        &(PK_TRANSACTION_FLAGS_NONE, files),
-    )
-    .await
+    Ok(outcome)
 }
 
 #[cfg(target_os = "linux")]
@@ -352,11 +513,15 @@ pub async fn packagekit_remove_packages(
 ) -> Result<PackageKitTransactionOutcome, String> {
     validate_package_names(&packages)?;
     let ids = installed_package_ids(&packages).await?;
-    run_transaction(
+    let outcome = run_transaction(
         "RemovePackages",
         &(PK_TRANSACTION_FLAGS_NONE, ids, false, false),
     )
-    .await
+    .await?;
+    if outcome.success {
+        invalidate_installed_package_names();
+    }
+    Ok(outcome)
 }
 
 #[cfg(target_os = "linux")]
@@ -414,6 +579,7 @@ pub async fn packagekit_installed_version(
 #[cfg(not(target_os = "linux"))]
 #[tauri::command]
 pub async fn packagekit_install_files(
+    _app: tauri::AppHandle,
     _files: Vec<String>,
 ) -> Result<PackageKitTransactionOutcome, String> {
     Err("PackageKit is only supported on Linux.".to_owned())
@@ -439,6 +605,35 @@ pub async fn packagekit_update_packages(
 #[cfg(target_os = "linux")]
 mod tests {
     use super::*;
+
+    #[test]
+    fn packagekit_errors_name_the_real_reason() {
+        let denied = describe_packagekit_error(46, "not-authorized");
+        assert!(denied.contains("denied authorization"));
+        assert!(denied.contains("not-authorized"));
+        assert!(denied.contains("46"));
+
+        let cancelled = describe_packagekit_error(17, "");
+        assert!(cancelled.contains("authentication prompt"));
+        assert!(cancelled.contains("17"));
+    }
+
+    #[test]
+    fn authorization_failures_are_detected_from_dbus_messages() {
+        assert!(is_authorization_failure("org.freedesktop.DBus.Error.NotAuthorized"));
+        assert!(is_authorization_failure("Access denied by policy"));
+        assert!(is_authorization_failure("Permission denied"));
+        assert!(!is_authorization_failure("Package not found"));
+    }
+
+    #[test]
+    fn document_portal_paths_are_copied_before_packagekit_sees_them() {
+        assert!(needs_host_copy("/run/user/1000/doc/abc/app.deb"));
+        assert!(!needs_host_copy(
+            "/home/user/.var/app/com.livrasand.updainium/cache/app.deb"
+        ));
+        assert!(!needs_host_copy("/home/user/Downloads/app.deb"));
+    }
 
     #[test]
     fn role_bits_follow_the_packagekit_role_enum() {

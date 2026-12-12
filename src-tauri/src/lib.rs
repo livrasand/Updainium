@@ -996,7 +996,7 @@ fn linux_package_format() -> Option<String> {
 
 
 #[tauri::command]
-fn identify_installed_app_identifier(app_name: String) -> Result<Option<String>, String> {
+async fn identify_installed_app_identifier(app_name: String) -> Result<Option<String>, String> {
     let normalized_name = normalized_app_name(&app_name);
     if normalized_name.is_empty() {
         return Err("Enter a repository name to identify the installed app.".into());
@@ -1012,6 +1012,9 @@ fn identify_installed_app_identifier(app_name: String) -> Result<Option<String>,
     }
     #[cfg(target_os = "linux")]
     {
+        if host::is_flatpak() {
+            return identify_linux_app_identifier_packagekit(&normalized_name).await;
+        }
         return identify_linux_app_identifier(&normalized_name);
     }
     #[allow(unreachable_code)]
@@ -1153,7 +1156,10 @@ fn normalized_windows_path(path: &str) -> String {
 #[cfg(target_os = "linux")]
 fn identify_linux_app_identifier_from_path(path: &std::path::Path) -> Result<String, String> {
     if host::is_flatpak() {
-        return Err("Package manager commands are not available inside Flatpak.".into());
+        return Err(
+            "Identifying an app from a file is not available inside Flatpak. Enter or identify the repository name instead."
+                .into(),
+        );
     }
     let path = path
         .canonicalize()
@@ -1304,11 +1310,22 @@ fn identify_windows_app_identifier(app_name: &str) -> Result<Option<String>, Str
     Ok(unique_identifier(identifiers))
 }
 
+/// Identifies an installed package by name through PackageKit, which stays
+/// reachable from inside the Flatpak sandbox even though dpkg/rpm are not.
+#[cfg(target_os = "linux")]
+async fn identify_linux_app_identifier_packagekit(
+    app_name: &str,
+) -> Result<Option<String>, String> {
+    let names = crate::packagekit::installed_package_names().await?;
+    let identifiers: Vec<String> = names
+        .into_iter()
+        .filter(|name| normalized_app_name(name) == app_name)
+        .collect();
+    Ok(unique_identifier(identifiers))
+}
+
 #[cfg(target_os = "linux")]
 fn identify_linux_app_identifier(app_name: &str) -> Result<Option<String>, String> {
-    if host::is_flatpak() {
-        return Err("Package manager commands are not available inside Flatpak.".into());
-    }
     let mut package_manager_found = false;
     let mut identifiers = Vec::new();
 
@@ -1359,7 +1376,7 @@ fn identify_linux_app_identifier(app_name: &str) -> Result<Option<String>, Strin
 }
 
 #[tauri::command]
-fn get_installed_app_version(identifier: String) -> Result<Option<String>, String> {
+async fn get_installed_app_version(identifier: String) -> Result<Option<String>, String> {
     validate_identifier(&identifier)?;
 
     #[cfg(target_os = "macos")]
@@ -1372,6 +1389,9 @@ fn get_installed_app_version(identifier: String) -> Result<Option<String>, Strin
     }
     #[cfg(target_os = "linux")]
     {
+        if host::is_flatpak() {
+            return crate::packagekit::installed_package_version(&identifier).await;
+        }
         return installed_linux_version(&identifier);
     }
     #[allow(unreachable_code)]
@@ -1396,7 +1416,9 @@ fn get_installed_package_format(identifier: String) -> Result<Option<String>, St
 #[cfg(target_os = "linux")]
 fn installed_linux_package_format(identifier: &str) -> Result<Option<String>, String> {
     if host::is_flatpak() {
-        return Ok(None);
+        // dpkg/rpm are not reachable from the sandbox, but `/run/host/os-release`
+        // still tells us which native package format the host uses.
+        return Ok(linux_package_format().map(|format| format.trim_start_matches('.').to_owned()));
     }
     match Command::new("dpkg-query")
         .args(["--show", "--showformat=${db:Status-Status}", "--", identifier])
@@ -1436,7 +1458,7 @@ pub(crate) fn validate_identifier(identifier: &str) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn uninstall_app(identifier: String) -> Result<(), String> {
+async fn uninstall_app(identifier: String) -> Result<(), String> {
     validate_identifier(&identifier)?;
 
     #[cfg(target_os = "macos")]
@@ -1449,10 +1471,26 @@ fn uninstall_app(identifier: String) -> Result<(), String> {
     }
     #[cfg(target_os = "linux")]
     {
+        if host::is_flatpak() {
+            return uninstall_linux_app_packagekit(&identifier).await;
+        }
         return uninstall_linux_app(&identifier);
     }
     #[allow(unreachable_code)]
     Err("Uninstalling apps is not supported on this operating system.".into())
+}
+
+#[cfg(target_os = "linux")]
+async fn uninstall_linux_app_packagekit(identifier: &str) -> Result<(), String> {
+    let outcome =
+        crate::packagekit::packagekit_remove_packages(vec![identifier.to_owned()]).await?;
+    if outcome.success {
+        Ok(())
+    } else {
+        Err(outcome
+            .error
+            .unwrap_or_else(|| "The package manager could not remove the package.".to_owned()))
+    }
 }
 
 #[cfg(target_os = "macos")]
