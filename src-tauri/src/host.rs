@@ -139,6 +139,25 @@ pub async fn open_host_file(path: String) -> Result<(), String> {
 
 #[cfg(target_os = "linux")]
 pub async fn open_file(path: &Path) -> Result<(), String> {
+    let file = std::fs::File::open(path)
+        .map_err(|error| format!("Could not open the file: {error}"))?;
+    open_through_portal("OpenFile", &file).await
+}
+
+#[cfg(target_os = "linux")]
+pub async fn open_directory(path: &Path) -> Result<(), String> {
+    let metadata = std::fs::metadata(path)
+        .map_err(|error| format!("Could not read the folder: {error}"))?;
+    if !metadata.is_dir() {
+        return Err("The path is not a folder.".into());
+    }
+    let directory = std::fs::File::open(path)
+        .map_err(|error| format!("Could not open the folder: {error}"))?;
+    open_through_portal("OpenDirectory", &directory).await
+}
+
+#[cfg(target_os = "linux")]
+async fn open_through_portal(method: &str, target: &std::fs::File) -> Result<(), String> {
     let connection = Connection::session()
         .await
         .map_err(|error| format!("Could not connect to the session bus: {error}"))?;
@@ -150,16 +169,17 @@ pub async fn open_file(path: &Path) -> Result<(), String> {
     )
     .await
     .map_err(|error| format!("Could not reach the OpenURI portal: {error}"))?;
-    let file = std::fs::File::open(path).map_err(|error| error.to_string())?;
     let token = next_token("open");
     let stream = subscribe(&connection, &token).await?;
     let mut options: HashMap<&str, Value> = HashMap::new();
     options.insert("handle_token", Value::from(token.as_str()));
-    options.insert("ask", Value::from(false));
+    if method == "OpenFile" {
+        options.insert("ask", Value::from(false));
+    }
     proxy
-        .call::<_, _, OwnedObjectPath>("OpenFile", &("", Fd::from(&file), options))
+        .call::<_, _, OwnedObjectPath>(method, &("", Fd::from(target), options))
         .await
-        .map_err(|error| format!("Could not ask the desktop to open the file: {error}"))?;
+        .map_err(|error| format!("Could not ask the desktop to open it: {error}"))?;
     wait_for_response(stream).await.map(|_| ())
 }
 

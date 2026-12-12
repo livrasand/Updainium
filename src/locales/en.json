@@ -490,6 +490,8 @@
     "installerCacheUsageOne": "{size} in 1 installer.",
     "installerCacheUsageMany": "{size} in {count} installers.",
     "clearInstallerCacheBtn": "Delete downloaded installers",
+    "openInstallerCacheFolder": "Open folder",
+    "openInstallerCacheFolderFailed": "Could not open the installer folder: {error}",
     "installerCacheClearing": "Deleting…",
     "installerCacheNothingToDelete": "There are no downloaded installers to delete.",
     "installerCacheClearedLeftovers": "Cleared leftover download data and freed {size}.",

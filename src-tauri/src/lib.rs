@@ -358,6 +358,7 @@ pub fn run() {
             open_cached_installer,
             open_in_editor,
             get_installer_cache_info,
+            open_installer_cache_folder,
             clear_installer_cache,
             packagekit::packagekit_available,
             packagekit::packagekit_roles,
@@ -2276,6 +2277,24 @@ fn cleanup_previous_installers_for_source(
         freed_bytes += remove_cached_installer(directory, file_name).bytes;
     }
     freed_bytes
+}
+
+#[tauri::command]
+async fn open_installer_cache_folder(app: tauri::AppHandle) -> Result<(), String> {
+    let directory = app
+        .path()
+        .app_cache_dir()
+        .map_err(|error| error.to_string())?;
+    std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
+    #[cfg(target_os = "linux")]
+    if host::is_flatpak() {
+        return host::open_directory(&directory).await;
+    }
+    #[cfg(target_os = "linux")]
+    if running_as_appimage() {
+        return open_with_host_environment(&directory.to_string_lossy());
+    }
+    tauri_plugin_opener::open_path(&directory, None::<&str>).map_err(|error| error.to_string())
 }
 
 #[tauri::command]

@@ -198,6 +198,15 @@ import { locale, locales, t } from "#lib/i18n";
     packagekit.operation = null;
   }
 
+  async function openInstallerCacheFolder(): Promise<void> {
+    installerCacheStatus = "";
+    try {
+      await invoke("open_installer_cache_folder");
+    } catch (cause) {
+      installerCacheStatus = t("settingsPage.openInstallerCacheFolderFailed", { error: messageOf(cause) });
+    }
+  }
+
   async function clearInstallerCache(): Promise<void> {
     if (installerCacheBusy) return;
     installerCacheBusy = true;
@@ -1002,6 +1011,7 @@ import { locale, locales, t } from "#lib/i18n";
             <p class="installer-cache-path">{installerCacheDirectory}</p>
           {/if}
           <div class="actions">
+            <button class="secondary" type="button" disabled={!ready || installerCacheBusy} onclick={() => void openInstallerCacheFolder()}>{t("settingsPage.openInstallerCacheFolder")}</button>
             <button class="secondary" type="button" disabled={!ready || installerCacheBusy} onclick={() => void clearInstallerCache()}>
               {installerCacheBusy ? t("settingsPage.installerCacheClearing") : t("settingsPage.clearInstallerCacheBtn")}
             </button>
