@@ -57,7 +57,7 @@
 Install and update desktop apps directly from their official releases.
 
 [![Downloads](https://img.shields.io/github/downloads/livrasand/Updainium/total)](https://github.com/livrasand/Updainium/releases) [![GitHub Sponsors](https://img.shields.io/github/sponsors/livrasand?style=flat&logo=githubsponsors&labelColor=white&color=white)](https://github.com/sponsors/livrasand) 
-[![Docs](https://img.shields.io/badge/The%20Wiki-📖-brightgreen.svg)](https://github.com/livrasand/Updainium/wiki) [![Installation](https://img.shields.io/badge/Installation-Guide-blue.svg)](https://github.com/livrasand/Updainium/wiki/Installation) [![#updainium:matrix.org](https://img.shields.io/matrix/updainium:matrix.org.svg?server_fqdn=matrix.org&label=%23updainium:matrix.org&logo=matrix)](https://matrix.to/#/#updainium:matrix.org)
+[![Docs](https://img.shields.io/badge/The%20Wiki-📖-brightgreen.svg)](https://github.com/livrasand/Updainium/wiki) [![Installation](https://img.shields.io/badge/Installation-Guide-blue.svg)](https://github.com/livrasand/Updainium/wiki/Installation) [![Limitations](https://img.shields.io/badge/Known-Limitations-orange.svg)](docs/limitations.md) [![#updainium:matrix.org](https://img.shields.io/matrix/updainium:matrix.org.svg?server_fqdn=matrix.org&label=%23updainium:matrix.org&logo=matrix)](https://matrix.to/#/#updainium:matrix.org)
 
 ## What is Updainium?
 
@@ -130,12 +130,6 @@ We promise:
 - NO THIRD PARTY LICENSING AGREEMENTS
 - NO SUBSCRIPTIONS
 - NO AUTOMATIC INSTALLATION OR UPDATES
-
-<p align="right">(<a href="#top">Back to top</a>)</p>
-
-## Limitations
-
-See [docs/limitations.md](docs/limitations.md) for the full list of known limitations.
 
 <p align="right">(<a href="#top">Back to top</a>)</p>
 
