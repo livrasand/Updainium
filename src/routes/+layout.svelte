@@ -49,6 +49,20 @@
   });
 
   onMount(() => {
+    const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
+    const syncWindowBackground = () => {
+      const appWindow = getCurrentWindow();
+      void appWindow
+        .setBackgroundColor(darkQuery.matches ? "#151217" : "#fff8ff")
+        .catch(() => {});
+      void appWindow.setTheme(null).catch(() => {});
+    };
+    syncWindowBackground();
+    darkQuery.addEventListener("change", syncWindowBackground);
+    return () => darkQuery.removeEventListener("change", syncWindowBackground);
+  });
+
+  onMount(() => {
     const window = getCurrentWindow();
     let unlisten: (() => void) | undefined;
     let disposed = false;
@@ -411,8 +425,10 @@
 
 <style>
   :global(:root) { color-scheme: light; }
+  :global(html) { background: #fff8ff; }
   @media (prefers-color-scheme: dark) {
     :global(:root) { color-scheme: dark; }
+    :global(html) { background: #151217; }
   }
   .app-tooltip {
     position: fixed;
