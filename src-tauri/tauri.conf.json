@@ -80,6 +80,7 @@
         "sidebarImage": "windows/sidebar.bmp"
       },
       "wix": {
+        "version": "1.7.0.1",
         "language": "en-US",
         "upgradeCode": "dc2d9251-a272-56eb-a2f7-795973c36fee",
         "bannerPath": "windows/banner.bmp",

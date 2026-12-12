@@ -57,7 +57,7 @@
 Install and update desktop apps directly from their official releases.
 
 [![Downloads](https://img.shields.io/github/downloads/livrasand/Updainium/total)](https://github.com/livrasand/Updainium/releases) [![GitHub Sponsors](https://img.shields.io/github/sponsors/livrasand?style=flat&logo=githubsponsors&labelColor=white&color=white)](https://github.com/sponsors/livrasand) 
-[![Docs](https://img.shields.io/badge/The%20Wiki-📖-brightgreen.svg)](https://github.com/livrasand/Updainium/wiki) [![#updainium:matrix.org](https://img.shields.io/matrix/updainium:matrix.org.svg?server_fqdn=matrix.org&label=%23updainium:matrix.org&logo=matrix)](https://matrix.to/#/#updainium:matrix.org)
+[![Docs](https://img.shields.io/badge/The%20Wiki-📖-brightgreen.svg)](https://github.com/livrasand/Updainium/wiki) [![Installation](https://img.shields.io/badge/Installation-Guide-blue.svg)](https://github.com/livrasand/Updainium/wiki/Installation) [![#updainium:matrix.org](https://img.shields.io/matrix/updainium:matrix.org.svg?server_fqdn=matrix.org&label=%23updainium:matrix.org&logo=matrix)](https://matrix.to/#/#updainium:matrix.org)
 
 ## What is Updainium?
 
@@ -76,6 +76,14 @@ Inspired by [Obtainium](https://github.com/ImranR98/Obtainium), Updainium brings
 | 1. Add a source | 2. Review the release | 3. Update from the library |
 | :---: | :---: | :---: |
 | <picture><source srcset="./static/3-dark.png" media="(prefers-color-scheme: dark)" /><img src="./static/3.png" alt="Adding an app source in Updainium" width="300" /></picture> | <picture><source srcset="./static/2-dark.png" media="(prefers-color-scheme: dark)" /><img src="./static/2.png" alt="Reviewing a release and its assets in Updainium" width="300" /></picture> | <picture><source srcset="./static/1-dark.png" media="(prefers-color-scheme: dark)" /><img src="./static/1.png" alt="Updating a tracked app from the Updainium library" width="300" /></picture> |
+
+**Or in a single step:** add Updainium itself to your library with the badge — it opens Updainium and adds this repository as a tracked source.
+
+<p align="center">
+<a href="https://redirect.updainium.livrasand.com/?url=https%3A%2F%2Fgithub.com%2Flivrasand%2FUpdainium">
+  <img src="https://raw.githubusercontent.com/livrasand/Updainium/master/static/badge_updainium.png" alt="Add to Updainium" height="96" />
+</a>
+</p>
 
 ## Features
 
@@ -125,39 +133,9 @@ We promise:
 
 <p align="right">(<a href="#top">Back to top</a>)</p>
 
-## Installation
-
-Download the installer for your platform from the links at the top of this page (or the [releases page](https://github.com/livrasand/Updainium/releases)), verify it against the release's `SHA256SUMS` file (`sha256sum` on Linux, `shasum -a 256` on macOS, `Get-FileHash` in PowerShell on Windows), and run it:
-
-- **Windows:** `-setup.exe` or `.msi` installer (x64 or ARM64), or the portable `.zip`. The installers are not Authenticode-signed, so SmartScreen may warn about a new or low-reputation publisher.
-- **macOS:** the `.dmg` for your architecture (Apple Silicon, Intel, or Universal). The build is ad-hoc signed but not notarized, so Gatekeeper may block the first launch — approve it in **System Settings → Privacy & Security → Open Anyway**.
-- **Linux:** the `.AppImage`, `.deb` (Debian family), or `.rpm` (RPM family) build for your architecture, or the **Flatpak** bundle marked with the beta icon above (`flatpak install --user <file>.flatpak`; requires Flatpak with the Flathub remote enabled).
-
-Self-updates are manual: when updating Updainium itself, close it before running its installer. Full per-platform instructions are in the [wiki](https://github.com/livrasand/Updainium/wiki/Installation).
-
-### Linux: distributions, desktop environments, and PackageKit
-
-| Level | What it covers |
-| :--- | :--- |
-| **Built and verified in CI** | Ubuntu 22.04 (`.deb` / `.AppImage` builds, x64 plus ARM64 cross-build) and the Flatpak bundle on the `org.gnome.Platform//51` runtime. |
-| **Package format auto-detection** | By `ID`/`ID_LIKE` in `/etc/os-release` (`/run/host/os-release` inside Flatpak): **Debian family** (Debian, Ubuntu, Mint, Pop!_OS, elementary, Zorin, Deepin, Kali, MX, antiX, Voyager, Pardus, Trisquel) → `.deb`; **RPM family** (Fedora, RHEL, CentOS, Rocky, AlmaLinux, SUSE/openSUSE, Mageia, Mandriva, Amazon Linux, Azure Linux, Nobara, Ultramarine) → `.rpm`. |
-| **Everything else** | Arch-based and other distributions fall back to the portable `.AppImage` (or a preferred extension you set per app). |
-
-There is **no per-desktop-environment test matrix yet**: no DE (GNOME, KDE Plasma, Xfce, …) is specifically certified. Updainium is DE-agnostic by design — it opens files through `xdg-open`/`gio`/`kde-open` or the desktop portals, stores the GitHub token in the system **Secret Service** (e.g. GNOME Keyring or KWallet), and needs a `StatusNotifierWatcher` host for the tray icon. The Flatpak manifest requests both Wayland and X11-fallback sockets, but DE-specific behavior (tray, autostart, notifications) is still being tested per environment — please report what you observe.
-
-**PackageKit is optional.** It is a Linux-only D-Bus service (`org.freedesktop.PackageKit`) that Updainium uses only for native package operations: the **Settings → Native packages** actions (resolve, installed version, install `.deb`/`.rpm` files, remove, update) and, inside the Flatpak sandbox — where `dpkg`/`rpm`/`pkexec` are unreachable — for host-side identification and installation. App tracking, downloading, and checksum verification work fully without it. If PackageKit is missing, or the system backend (APT, DNF, …) does not advertise a given role, that action is reported as unavailable or "not supported by this backend" and you simply use your system package manager or installer instead — Updainium then opens the downloaded package with the system installer as usual. Every PackageKit transaction is interactive: the host's polkit agent asks for authorization first, so nothing is ever installed silently.
-
-<p align="right">(<a href="#top">Back to top</a>)</p>
-
 ## Limitations
 
-- Updainium is **not a package manager** and does not compete with apt, dnf, pacman, winget, or Homebrew. It only tracks release assets from Git hosting platforms (GitHub, GitLab, Gitea, Forgejo, Codeberg), and only **public** repositories with published releases.
-- **No unattended installs:** Updainium downloads and opens the installer only after you approve it; you finish the installation yourself. Release checks run at launch or when you press **Check for updates**. A new `.AppImage` is downloaded and opened, but the old file is never replaced for you.
-- For some sources that lack standardized APIs, Updainium gathers data using web scraping. This means tracking can occasionally break if the source website changes its design. In these specific edge cases, more reliable methods may temporarily be unavailable. See [LEGAL.md](LEGAL.md): users are responsible for evaluating the software they choose to download and run.
-- Checksums are verified only when the source publishes a SHA-256 value Updainium can read; when none is published, nothing is verified. Installed-version detection (macOS bundles, Windows uninstall entries, Linux package metadata) is partial — you can also set a version by hand.
-- macOS builds are not yet notarized, so macOS may show a security warning. Approve the app in **System Settings → Privacy & Security → Open Anyway**.
-- On some Linux setups, WebKitGTK's DMABUF renderer is disabled by default to avoid rendering artifacts.
-- **Linux specifics:** native `.deb`/`.rpm` auto-selection only covers the distribution families listed above; there is no published, tested desktop-environment matrix yet (see [Linux support](#linux-distributions-desktop-environments-and-packagekit)); and the **Flatpak build is in beta** (marked with the beta icon above) — a clean-system install, the PackageKit authorization flow, sandbox autostart, and the in-sandbox tray have not yet been verified in detail.
+See [docs/limitations.md](docs/limitations.md) for the full list of known limitations.
 
 <p align="right">(<a href="#top">Back to top</a>)</p>
 
@@ -185,16 +163,6 @@ You can use GitHub Codespaces for online development:
 
 <p align="right">(<a href="#top">Back to top</a>)</p>
 
-## Community
-
-Join the official Matrix room for real-time community support, feedback, ideas, and development talk:
-
-- **Matrix:** [#updainium:matrix.org](https://matrix.to/#/#updainium:matrix.org)
-
-Use [Discussions](https://github.com/livrasand/Updainium/discussions) for structured conversations such as feature requests and long-term project decisions.
-
-<p align="right">(<a href="#top">Back to top</a>)</p>
-
 ## Frequently Asked Questions
 
 <details>
@@ -208,13 +176,6 @@ Updainium is an open-source desktop application updater for Linux, macOS, and Wi
 <summary>Can Updainium update applications from GitHub?</summary>
 
 Yes. Updainium can track public GitHub repositories, check their releases, and identify compatible downloadable assets. It also supports GitLab, Gitea, Forgejo, and compatible sources through local plugins.
-
-</details>
-
-<details>
-<summary>Does Updainium support AppImage updates?</summary>
-
-Yes. You can configure your preferred release asset extensions, including `.AppImage`, so Updainium can select the appropriate Linux download when one is available. It downloads the new AppImage and opens it; replacing the old file is up to you.
 
 </details>
 
