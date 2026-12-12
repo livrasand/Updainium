@@ -102,7 +102,6 @@ Top features:
 
 See [docs/features.md](docs/features.md) for the full feature list.
 
-<p align="right">(<a href="#top">Back to top</a>)</p>
 
 ## Manifesto
 
@@ -131,7 +130,6 @@ We promise:
 - NO SUBSCRIPTIONS
 - NO AUTOMATIC INSTALLATION OR UPDATES
 
-<p align="right">(<a href="#top">Back to top</a>)</p>
 
 ## Screenshots
 
@@ -141,7 +139,6 @@ We promise:
 | <picture><source srcset="./static/3-dark.png" media="(prefers-color-scheme: dark)" /><img src="./static/3.png" alt="Add app page" /></picture> | <picture><source srcset="./static/4-dark.png" media="(prefers-color-scheme: dark)" /><img src="./static/4.png" alt="Settings page" /></picture> |
 | **Add an app.** Paste a source URL or drag an installed app. | **Settings.** Tray behavior, backups, and GitHub integration. |
 
-<p align="right">(<a href="#top">Back to top</a>)</p>
 
 ## Contributing
 
@@ -155,7 +152,6 @@ You can use GitHub Codespaces for online development:
 
 [![][codespaces-shield]][codespaces-link]
 
-<p align="right">(<a href="#top">Back to top</a>)</p>
 
 ## Frequently Asked Questions
 
@@ -299,11 +295,10 @@ If Updainium saves you time and you want to say thank you or support its active 
 
 <img src="https://visitor-badge.laobi.icu/badge?page_id=livrasand.Updainium&style=for-the-badge&color=00d4ff" alt="Views">
 
-<p align="right">(<a href="#top">Back to top</a>)</p>
 
 ---
 
-## Contributors
+### Contributors
 
 <a href="https://github.com/livrasand/Updainium/graphs/contributors">
   <img src="https://contrib.rocks/image?repo=livrasand/Updainium" />
