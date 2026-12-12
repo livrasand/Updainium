@@ -1,11 +1,13 @@
 #[cfg(target_os = "linux")]
 use futures_util::StreamExt;
 #[cfg(target_os = "linux")]
+use std::collections::HashMap;
+#[cfg(target_os = "linux")]
 use std::time::Duration;
 #[cfg(target_os = "linux")]
 use tauri::Manager;
 #[cfg(target_os = "linux")]
-use zbus::zvariant::OwnedObjectPath;
+use zbus::zvariant::{OwnedObjectPath, Value};
 #[cfg(target_os = "linux")]
 use zbus::{Connection, MatchRule, MessageStream, Proxy};
 
@@ -157,30 +159,53 @@ async fn read_roles(connection: &Connection) -> Result<u64, String> {
         .map_err(|error| format!("Could not read PackageKit Roles property: {error}"))
 }
 
+#[cfg(target_os = "linux")]
+const PK_AUTHORIZATION_REASON: &str = "the system refused authorization (accept the administrator \
+     prompt; if no prompt appeared, no polkit authentication agent is running)";
+
 /// Turns a PackageKit error code and its details into a message that names the
 /// real reason, so the UI can explain why the host refused the operation.
+///
+/// These numbers come from the stable `PkErrorEnum` ABI (PackageKit 1.x, see
+/// `lib/pk-enum.h`). `PK_ERROR_ENUM_NOT_AUTHORIZED` is 48 there, which is the
+/// error the daemon emits when polkit did not authorize the transaction.
 #[cfg(target_os = "linux")]
 fn describe_packagekit_error(code: u32, details: &str) -> String {
-    let reason = match code {
-        3 => "the system package manager does not support this operation",
-        4 => "the system package manager reported an internal error",
-        5 => "the package signature could not be verified",
-        8 => "the package was not found",
-        9 => "the package is already installed",
-        13 => "the package dependencies could not be resolved",
-        16 => "an error occurred during the transaction",
-        17 => "the operation was cancelled or the authentication prompt was dismissed",
-        29 => "the local package could not be installed",
-        37 => "the file is not a valid package",
-        38 => "package installation is blocked on this system",
-        39 => "the package is corrupt",
-        41 => "the package manager could not find the package file",
-        44 => "the package architecture is incompatible with this system",
-        45 => "there is not enough free disk space",
-        46 => "the system denied authorization (accept the authentication prompt to allow it)",
-        56 => "the package failed to install",
-        57 => "the package failed to remove",
-        _ => "the system package manager reported an error",
+    // Newer development versions renumber the enum, so also match the stable
+    // message that PackageKit emits when polkit refuses the authentication.
+    let reason = if details
+        .to_ascii_lowercase()
+        .contains("failed to obtain authentication")
+    {
+        PK_AUTHORIZATION_REASON
+    } else {
+        match code {
+            1 => "the system package manager ran out of memory",
+            2 => "there is no network access",
+            3 => "the system package manager does not support this operation",
+            4 => "the system package manager reported an internal error",
+            5 | 30 | 31 => "the package signature could not be verified",
+            8 => "the package was not found",
+            9 => "the package is already installed",
+            10 => "the package could not be downloaded",
+            13 => "the package dependencies could not be resolved",
+            16 => "an error occurred during the transaction",
+            17 => "the operation was cancelled or the authentication prompt was dismissed",
+            19 => "the software repository was not found",
+            20 => "this system package cannot be removed",
+            26 => "the package manager is locked by another operation",
+            29 => "the local package could not be installed",
+            35 | 36 => "the package conflicts with an installed package or file",
+            38 => "the file is not a valid package",
+            39 => "package installation is blocked on this system",
+            40 => "the package is corrupt",
+            45 => "the package architecture is incompatible with this system",
+            46 => "there is not enough free disk space",
+            48 => PK_AUTHORIZATION_REASON,
+            58 => "the package failed to install",
+            59 => "the package failed to remove",
+            _ => "the system package manager reported an error",
+        }
     };
     let details = details.trim();
     if details.is_empty() || details.eq_ignore_ascii_case("unknown") {
@@ -268,6 +293,14 @@ async fn collect_transaction(
     Err("PackageKit transaction ended without a result.".to_owned())
 }
 
+/// PackageKit only lets polkit show its authentication prompt when the client
+/// marks the transaction as interactive. Without this hint the daemon refuses
+/// privileged operations with `PK_ERROR_ENUM_NOT_AUTHORIZED` instead of asking.
+#[cfg(target_os = "linux")]
+fn interactive_transaction_hints() -> HashMap<&'static str, Value<'static>> {
+    HashMap::from([("interactive", Value::from(true))])
+}
+
 /// Creates a PackageKit transaction, subscribes to its signals before calling
 /// the method (so a fast `Finished` cannot be missed), runs the method and
 /// waits for the result. Authorization prompts are handled by PackageKit and
@@ -299,6 +332,21 @@ where
     let transaction = Proxy::new(&connection, PK_DBUS_NAME, path.clone(), PK_TX_INTERFACE)
         .await
         .map_err(|error| format!("Could not create PackageKit transaction proxy: {error}"))?;
+    // PackageKit defaults to non-interactive, which makes polkit refuse the
+    // operation instead of showing its administrator prompt. Ask for the
+    // interactive hint explicitly so installing/removing can be authorized.
+    let hints = interactive_transaction_hints();
+    if let Err(error) = transaction.call_method("SetHints", &(hints,)).await {
+        let needs_authorization = matches!(
+            method,
+            "InstallFiles" | "InstallPackages" | "RemovePackages" | "UpdatePackages"
+        );
+        if needs_authorization {
+            return Err(format!(
+                "Could not enable the PackageKit authorization prompt: {error}"
+            ));
+        }
+    }
     transaction.call_method(method, body).await.map_err(|error| {
         let message = error.to_string();
         if is_authorization_failure(&message) {
@@ -608,10 +656,20 @@ mod tests {
 
     #[test]
     fn packagekit_errors_name_the_real_reason() {
-        let denied = describe_packagekit_error(46, "not-authorized");
-        assert!(denied.contains("denied authorization"));
-        assert!(denied.contains("not-authorized"));
-        assert!(denied.contains("46"));
+        // 48 is PK_ERROR_ENUM_NOT_AUTHORIZED in the stable PackageKit 1.x ABI.
+        let denied = describe_packagekit_error(48, "Failed to obtain authentication.");
+        assert!(denied.contains("refused authorization"));
+        assert!(denied.contains("Failed to obtain authentication."));
+        assert!(denied.contains("48"));
+
+        // 46 is PK_ERROR_ENUM_NO_SPACE_ON_DEVICE.
+        let no_space = describe_packagekit_error(46, "");
+        assert!(no_space.contains("disk space"));
+        assert!(no_space.contains("46"));
+
+        // The message is also recognized if a future PackageKit renumbers it.
+        let renumbered = describe_packagekit_error(999, "Failed to obtain authentication.");
+        assert!(renumbered.contains("refused authorization"));
 
         let cancelled = describe_packagekit_error(17, "");
         assert!(cancelled.contains("authentication prompt"));
@@ -619,8 +677,19 @@ mod tests {
     }
 
     #[test]
+    fn packagekit_transactions_are_marked_interactive() {
+        let hints = interactive_transaction_hints();
+        assert!(matches!(
+            hints.get("interactive"),
+            Some(Value::Bool(true))
+        ));
+    }
+
+    #[test]
     fn authorization_failures_are_detected_from_dbus_messages() {
-        assert!(is_authorization_failure("org.freedesktop.DBus.Error.NotAuthorized"));
+        assert!(is_authorization_failure(
+            "org.freedesktop.DBus.Error.NotAuthorized"
+        ));
         assert!(is_authorization_failure("Access denied by policy"));
         assert!(is_authorization_failure("Permission denied"));
         assert!(!is_authorization_failure("Package not found"));
