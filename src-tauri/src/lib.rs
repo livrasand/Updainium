@@ -4,7 +4,7 @@ use std::{
     collections::HashMap,
     fs,
     io::{Read, Write},
-    path::Path,
+    path::{Path, PathBuf},
     process::Command,
     sync::atomic::{AtomicBool, Ordering},
     sync::Arc,
@@ -261,7 +261,11 @@ pub fn run() {
                         .cloned()
                         .expect("default window icon is configured");
 
-                    TrayIconBuilder::with_id("main")
+                    let mut tray_builder = TrayIconBuilder::with_id("main");
+                    if let Some(icon_dir) = flatpak_tray_icon_dir(app) {
+                        tray_builder = tray_builder.temp_dir_path(icon_dir);
+                    }
+                    tray_builder
                         .icon(icon)
                         .menu(&menu)
                         .show_menu_on_left_click(false)
@@ -747,6 +751,16 @@ fn show_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
 }
 
 struct TrayStatusItem(MenuItem<tauri::Wry>);
+
+fn flatpak_tray_icon_dir(app: &tauri::App) -> Option<PathBuf> {
+    if !host::is_flatpak() {
+        return None;
+    }
+    app.path()
+        .app_cache_dir()
+        .ok()
+        .map(|dir| dir.join("tray-icon"))
+}
 
 #[tauri::command]
 fn set_tray_update_status(
