@@ -48,8 +48,9 @@ import { locale, locales, t } from "#lib/i18n";
     roles: PackageKitRoles | null;
     busy: boolean;
     operation: string | null;
-    status: "idle" | "in-progress" | "success" | "failed" | "cancelled" | "timed-out" | "unsupported";
+    status: "idle" | "in-progress" | "success" | "failed" | "cancelled" | "timed-out" | "unsupported" | "opened";
     message: string;
+    packages: { packageId: string; name: string; version: string; arch: string; summary: string }[];
   };
   let packagekit = $state<PackageKitState>({
     available: null,
@@ -58,7 +59,9 @@ import { locale, locales, t } from "#lib/i18n";
     operation: null,
     status: "idle",
     message: "",
+    packages: [],
   });
+  let packageQuery = $state("");
 
   function clearTranslationCache(): void {
     const removed = clearReleaseNotesTranslationCache();
@@ -114,8 +117,10 @@ import { locale, locales, t } from "#lib/i18n";
     packagekit.operation = operation;
     packagekit.status = "in-progress";
     packagekit.message = "";
+    packagekit.packages = [];
     try {
       const result = await invoke<PackageKitOutcome>(command, args as Record<string, unknown>);
+      packagekit.packages = result.packages ?? [];
       const [first] = result.packages ?? [];
       const detail = first ? `${first.name} ${first.version}` : "";
       packagekit.status = result.success ? "success" : "failed";
@@ -179,16 +184,21 @@ import { locale, locales, t } from "#lib/i18n";
   }
 
   async function openFileFallback(filePath: string): Promise<void> {
-    packagekit.status = "idle";
-    packagekit.message = t("packagekit.openFileFallback");
+    packagekit.packages = [];
+    packagekit.message = "";
     try {
       if (hostCapabilities?.flatpak) {
         await invoke("open_host_file", { path: filePath });
-        return;
+      } else {
+        await openPath(filePath);
       }
-      await openPath(filePath);
+      packagekit.status = "opened";
+      packagekit.message = t("packagekit.openedInInstaller");
     } catch (cause) {
-      showSnackbar(t("packagekit.useSystemPackageManager"), 6000, "error");
+      const errorMessage = messageOf(cause);
+      packagekit.status = "failed";
+      packagekit.message = errorMessage;
+      showSnackbar(errorMessage, 6000, "error");
     }
   }
 
@@ -196,6 +206,7 @@ import { locale, locales, t } from "#lib/i18n";
     packagekit.status = "idle";
     packagekit.message = "";
     packagekit.operation = null;
+    packagekit.packages = [];
   }
 
   async function openInstallerCacheFolder(): Promise<void> {
@@ -1021,6 +1032,7 @@ import { locale, locales, t } from "#lib/i18n";
           {/if}
         </div>
       </section>
+      {#if linuxPlatform}
       <section class="settings-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="packagekit-heading" style="margin-top: 24px;">
         <h2 id="packagekit-heading">{t("packagekit.title")}</h2>
         <div class="group-body">
@@ -1046,17 +1058,21 @@ import { locale, locales, t } from "#lib/i18n";
               <li>{packagekit.roles.removePackages ? t("packagekit.removePackages") : t("packagekit.notSupported")}</li>
               <li>{packagekit.roles.updatePackages ? t("packagekit.updatePackages") : t("packagekit.notSupported")}</li>
             </ul>
+            <label class="field" style="margin-top: 16px;">{t("packagekit.packageNameLabel")}<input bind:value={packageQuery} disabled={packagekit.busy} placeholder={t("packagekit.packageNamePlaceholder")} autocomplete="off" spellcheck="false" /></label>
             <div class="actions" style="margin-top: 16px;">
-              <button type="button" disabled={packagekit.busy || !packagekit.roles?.resolve} onclick={() => void resolvePackage("example-package")}>
+              <button type="button" disabled={packagekit.busy || !packagekit.roles?.resolve || !packageQuery.trim()} onclick={() => void resolvePackage(packageQuery.trim())}>
                 {t("packagekit.resolve")}
+              </button>
+              <button type="button" disabled={packagekit.busy || !packagekit.roles?.resolve || !packageQuery.trim()} onclick={() => void checkInstalledVersion(packageQuery.trim())}>
+                {t("packagekit.installedVersion")}
               </button>
               <button type="button" disabled={packagekit.busy || !packagekit.roles?.installFiles} onclick={selectAndInstallPackageFiles}>
                 {t("packagekit.installFiles")}
               </button>
-              <button type="button" disabled={packagekit.busy || !packagekit.roles?.removePackages} onclick={() => void removePackages(["example-package"])}>
+              <button type="button" disabled={packagekit.busy || !packagekit.roles?.removePackages || !packageQuery.trim()} onclick={() => void removePackages([packageQuery.trim()])}>
                 {t("packagekit.removePackages")}
               </button>
-              <button type="button" disabled={packagekit.busy || !packagekit.roles?.updatePackages} onclick={() => void updatePackages(["example-package"])}>
+              <button type="button" disabled={packagekit.busy || !packagekit.roles?.updatePackages || !packageQuery.trim()} onclick={() => void updatePackages([packageQuery.trim()])}>
                 {t("packagekit.updatePackages")}
               </button>
             </div>
@@ -1073,9 +1089,22 @@ import { locale, locales, t } from "#lib/i18n";
             <p role="status" aria-live="polite" style="margin-top: 12px; color: #b45309;">{t("packagekit.timedOut")}</p>
           {:else if packagekit.status === "unsupported"}
             <p role="status" aria-live="polite" style="margin-top: 12px; color: #b45309;">{t("packagekit.useSystemPackageManager")}</p>
+          {:else if packagekit.status === "opened"}
+            <p role="status" aria-live="polite" style="margin-top: 12px;">{packagekit.message}</p>
+          {/if}
+          {#if packagekit.packages.length > 0}
+            <ul style="margin: 12px 0 0; padding: 0; list-style: none; display: grid; gap: 8px;">
+              {#each packagekit.packages as item (item.packageId)}
+                <li style="font-size: 13px;">
+                  <strong>{item.name}</strong> {item.version} <span style="color: var(--muted);">({item.arch})</span>
+                  {#if item.summary}<br /><span style="color: var(--muted);">{item.summary}</span>{/if}
+                </li>
+              {/each}
+            </ul>
           {/if}
         </div>
       </section>
+      {/if}
       <section class="settings-group backup-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="backup-heading">
         <h2 id="backup-heading">{t("settingsPage.backups")}</h2>
         <div class="group-body">

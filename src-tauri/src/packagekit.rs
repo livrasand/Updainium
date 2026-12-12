@@ -108,6 +108,16 @@ impl PackageKitPackage {
 }
 
 #[cfg(target_os = "linux")]
+fn push_unique(packages: &mut Vec<PackageKitPackage>, package: PackageKitPackage) {
+    if !packages
+        .iter()
+        .any(|existing| existing.package_id == package.package_id)
+    {
+        packages.push(package);
+    }
+}
+
+#[cfg(target_os = "linux")]
 fn role_flags(roles: u64) -> PackageKitRoles {
     PackageKitRoles {
         get_packages: roles & PK_ROLE_GET_PACKAGES != 0,
@@ -166,7 +176,7 @@ async fn collect_transaction(
                     .deserialize()
                     .map_err(|error| format!("Could not read PackageKit package: {error}"))?;
                 if let Some(package) = PackageKitPackage::from_id(&package_id, summary) {
-                    packages.push(package);
+                    push_unique(&mut packages, package);
                 }
             }
             "ErrorCode" => {
@@ -292,7 +302,13 @@ pub async fn packagekit_roles() -> Result<PackageKitRoles, String> {
 #[tauri::command]
 pub async fn packagekit_resolve(identifier: String) -> Result<PackageKitTransactionOutcome, String> {
     validate_package_names(std::slice::from_ref(&identifier))?;
-    run_transaction("Resolve", &(PK_FILTER_NONE, vec![identifier])).await
+    let outcome = run_transaction("Resolve", &(PK_FILTER_NONE, vec![identifier.clone()])).await?;
+    if outcome.success && outcome.packages.is_empty() {
+        return Err(format!(
+            "No package named {identifier} was found in the configured sources."
+        ));
+    }
+    Ok(outcome)
 }
 
 #[cfg(target_os = "linux")]
@@ -301,7 +317,11 @@ pub async fn packagekit_installed_version(
     identifier: String,
 ) -> Result<PackageKitTransactionOutcome, String> {
     validate_package_names(std::slice::from_ref(&identifier))?;
-    run_transaction("Resolve", &(PK_FILTER_INSTALLED, vec![identifier])).await
+    let outcome = run_transaction("Resolve", &(PK_FILTER_INSTALLED, vec![identifier.clone()])).await?;
+    if outcome.success && outcome.packages.is_empty() {
+        return Err(format!("{identifier} is not installed."));
+    }
+    Ok(outcome)
 }
 
 #[cfg(target_os = "linux")]
@@ -484,5 +504,21 @@ mod tests {
         assert_eq!(package.arch, "amd64");
         assert!(PackageKitPackage::from_id("", String::new()).is_none());
         assert!(PackageKitPackage::from_id("rustdesk;1.5.5", String::new()).is_none());
+    }
+
+    #[test]
+    fn repeated_package_signals_are_listed_once() {
+        let mut packages = Vec::new();
+        for _ in 0..3 {
+            let package =
+                PackageKitPackage::from_id("tree;2.1.1;arm64;ubuntu", "Tree".to_owned()).unwrap();
+            push_unique(&mut packages, package);
+        }
+        let other =
+            PackageKitPackage::from_id("tree;2.1.1;amd64;ubuntu", "Tree".to_owned()).unwrap();
+        push_unique(&mut packages, other);
+        assert_eq!(packages.len(), 2);
+        assert_eq!(packages[0].arch, "arm64");
+        assert_eq!(packages[1].arch, "amd64");
     }
 }

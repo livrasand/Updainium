@@ -139,8 +139,12 @@ pub async fn open_host_file(path: String) -> Result<(), String> {
 
 #[cfg(target_os = "linux")]
 pub async fn open_file(path: &Path) -> Result<(), String> {
-    let file = std::fs::File::open(path)
-        .map_err(|error| format!("Could not open the file: {error}"))?;
+    let file = std::fs::File::open(path).map_err(|error| match error.kind() {
+        std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied => {
+            "The selected file is not accessible from inside Flatpak. Choose it again with the file picker.".to_owned()
+        }
+        _ => format!("Could not open the file: {error}"),
+    })?;
     open_through_portal("OpenFile", &file).await
 }
 
