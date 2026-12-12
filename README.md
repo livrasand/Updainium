@@ -54,18 +54,18 @@
 
 # [Updainium](https://github.com/livrasand/Updainium)
 
-Install and update desktop apps directly from their official releases.
+Open-source desktop app updater for Windows, macOS, and Linux — track and update software directly from official GitHub, GitLab, Gitea, Forgejo, and Codeberg releases.
 
-[![Downloads](https://img.shields.io/github/downloads/livrasand/Updainium/total)](https://github.com/livrasand/Updainium/releases) [![GitHub Sponsors](https://img.shields.io/github/sponsors/livrasand?style=flat&logo=githubsponsors&labelColor=white&color=white)](https://github.com/sponsors/livrasand) 
+[![GitHub Stars](https://img.shields.io/github/stars/livrasand/Updainium?style=flat&logo=github)](https://github.com/livrasand/Updainium/stargazers) [![Downloads](https://img.shields.io/github/downloads/livrasand/Updainium/total)](https://github.com/livrasand/Updainium/releases) [![GitHub Sponsors](https://img.shields.io/github/sponsors/livrasand?style=flat&logo=githubsponsors&labelColor=white&color=white)](https://github.com/sponsors/livrasand) 
 [![Docs](https://img.shields.io/badge/The%20Wiki-📖-brightgreen.svg)](https://github.com/livrasand/Updainium/wiki) [![Installation](https://img.shields.io/badge/Installation-Guide-blue.svg)](https://github.com/livrasand/Updainium/wiki/Installation) [![Limitations](https://img.shields.io/badge/Known-Limitations-orange.svg)](docs/limitations.md) [![#updainium:matrix.org](https://img.shields.io/matrix/updainium:matrix.org.svg?server_fqdn=matrix.org&label=%23updainium:matrix.org&logo=matrix)](https://matrix.to/#/#updainium:matrix.org)
 
 ## What is Updainium?
 
-**Updainium is a free, open-source desktop application updater for Windows, macOS, and Linux.** It watches the release pages of the apps you track, tells you when a new version is available, picks the installer that matches your OS and architecture, verifies the published SHA-256 checksum when the source provides one, and opens the installer — only after you approve it.
+**Updainium is a free, open-source GitHub release updater and desktop application manager for Windows, macOS, and Linux.** It monitors the release pages of the apps you track, notifies you when a new version is published, selects the installer matching your OS and CPU architecture (x64 or ARM64), verifies the SHA-256 checksum when provided, and opens the installer — only after you approve it.
 
-Inspired by [Obtainium](https://github.com/ImranR98/Obtainium), Updainium brings the same source-based update model to the desktop. It talks to the developer's release page directly: no middleman repository, no account, no telemetry, and no silent updates.
+Inspired by [Obtainium](https://github.com/ImranR98/Obtainium) for Android, Updainium brings the same **Obtainium-style direct-from-source update model** to the desktop. It connects straight to the developer's release page: no third-party repository, no account, no telemetry, and no silent background installs.
 
-**Updainium is not a package manager.** It does not replace apt, dnf, pacman, winget, or Homebrew. It is for apps that **aren't in your distro's repositories** — AppImages, standalone EXEs, DMGs, and other release assets published directly by developers on GitHub, GitLab, Gitea, Forgejo, or Codeberg.
+**Updainium is not a package manager.** It complements `apt`, `dnf`, `pacman`, `winget`, `Homebrew`, and `Flatpak` by handling apps that **aren't in your system repositories** — standalone `.exe` and `.msi` installers, portable `.zip` archives, macOS `.dmg` disk images, and Linux `.AppImage`, `.deb`, or `.rpm` packages published directly on GitHub, GitLab, Gitea, Forgejo, or Codeberg.
 
 ## Start in three steps
 
@@ -156,79 +156,79 @@ You can use GitHub Codespaces for online development:
 ## Frequently Asked Questions
 
 <details>
-<summary>What is Updainium?</summary>
+<summary>What is Updainium and how does it work?</summary>
 
-Updainium is an open-source desktop application updater for Linux, macOS, and Windows. It tracks software releases from supported Git hosting platforms and helps you download the appropriate installer directly from the developer.
-
-</details>
-
-<details>
-<summary>Can Updainium update applications from GitHub?</summary>
-
-Yes. Updainium can track public GitHub repositories, check their releases, and identify compatible downloadable assets. It also supports GitLab, Gitea, Forgejo, and compatible sources through local plugins.
+Updainium is a free, open-source desktop software updater for Windows, macOS, and Linux. You add a project's repository URL, and Updainium checks its official releases, selects the compatible installer for your OS and architecture, optionally verifies its SHA-256 checksum, and opens it for you to install.
 
 </details>
 
 <details>
-<summary>Is Updainium an alternative to Obtainium?</summary>
+<summary>Is Updainium an Obtainium alternative for desktop (Windows, macOS, and Linux)?</summary>
 
-Updainium is inspired by Obtainium and brings a similar source-based update approach to desktop operating systems. It is designed for Linux, macOS, and Windows, not Android, and is not affiliated with the Obtainium project.
-
-</details>
-
-<details>
-<summary>Does Updainium automatically install updates?</summary>
-
-No. Updainium does not force updates or install software without your approval. You remain in control of the download and installation process.
+Yes. Updainium is inspired by Obtainium (which targets Android) and brings the same direct-from-source app updater workflow to desktop operating systems: Windows, macOS, and Linux. Updainium is an independent open-source project and is not affiliated with Obtainium.
 
 </details>
 
 <details>
-<summary>Is Updainium free and open source?</summary>
+<summary>How do I update apps directly from GitHub, GitLab, Gitea, Forgejo, or Codeberg?</summary>
 
-Yes. Updainium is licensed under GPL-3.0. It does not require an account, subscription, or proprietary backend, and it does not collect telemetry.
+Paste any public repository URL from GitHub, GitLab, Gitea, Forgejo, or Codeberg (including self-hosted GitLab, Gitea, and Forgejo instances) into Updainium. It tracks new releases and matches downloadable assets for your platform. You can also support additional release sources using local plugins.
 
 </details>
 
 <details>
-<summary>Which operating systems does Updainium support?</summary>
+<summary>Which operating systems and installer formats does Updainium support?</summary>
 
-Updainium supports Windows, Linux, and macOS. Available installer formats depend on the operating system and the assets published by each software developer.
+Updainium runs on **Windows** (x64, ARM64), **macOS** (Apple Silicon, Intel, Universal), and **Linux** (x64, ARM64). It can track and download `.exe`, `.msi`, `.zip`, `.dmg`, `.pkg`, `.AppImage`, `.deb`, `.rpm`, and other release assets published by developers.
+
+</details>
+
+<details>
+<summary>Does Updainium replace winget, Homebrew, apt, or Flatpak?</summary>
+
+No. Updainium is a release tracker and updater, not a system package manager. It is designed to complement `winget`, `Homebrew`, `apt`, `dnf`, `pacman`, and `Flatpak` for desktop software that is only distributed via GitHub/GitLab/Gitea releases or standalone installers.
+
+</details>
+
+<details>
+<summary>Does Updainium automatically install updates in the background?</summary>
+
+No. Updainium never forces updates or installs software silently without your approval. It notifies you when a new release is available, downloads the asset you choose, and lets you review and run the installer yourself.
+
+</details>
+
+<details>
+<summary>Is Updainium free, open source, and privacy-respecting?</summary>
+
+Yes. Updainium is licensed under GPL-3.0. It requires no account, subscription, or proprietary backend, and collects zero telemetry or analytics.
 
 </details>
 
 <details>
 <summary>Where does Updainium download software from?</summary>
 
-Updainium downloads release assets directly from the supported source where the developer publishes them. It does not require a centralized proprietary software repository.
+Updainium downloads release assets directly from the official source where the developer publishes them (such as GitHub Releases, GitLab Releases, Gitea, Forgejo, or Codeberg), with no middleman server or repackaged binaries.
 
 </details>
 
 <details>
-<summary>Does Updainium support GitLab, Gitea, and Forgejo?</summary>
+<summary>Can I choose a specific installer or file extension like .exe, .msi, .dmg, .deb, .rpm, or .AppImage?</summary>
 
-Yes. GitLab, Gitea, and Forgejo are built-in providers, including self-hosted instances. Codeberg works through the Gitea/Forgejo provider. You can add other forges with a local plugin.
-
-</details>
-
-<details>
-<summary>Can I choose a specific file type, such as `.zip` or `.pkg`?</summary>
-
-Yes. Set a preferred extension per app. Updainium will filter release assets by that extension and still respect the architecture when the file name identifies one.
+Yes. You can set a preferred file extension per app (for example `.msi`, `.exe`, `.dmg`, `.AppImage`, `.deb`, `.rpm`, `.zip`, or `.pkg`). Updainium filters release assets by that extension while still matching your CPU architecture.
 
 </details>
 
 <details>
-<summary>Does Updainium work with private repositories?</summary>
+<summary>Does Updainium work with private GitHub repositories?</summary>
 
-Public release pages are the supported workflow. A GitHub token can raise API rate limits and is used for Gist backups, but private-repository access is not a documented feature.
+Public release pages are the primary supported workflow. Adding a GitHub personal access token increases API rate limits and enables encrypted/private GitHub Gist backups, but private-repository asset downloads are not a documented feature.
 
 </details>
 
 <details>
-<summary>Where are my settings and backups stored?</summary>
+<summary>Where are my app list, settings, and backups stored?</summary>
 
-Settings live in the app configuration directory:
+Settings and your tracked catalog live in your local app configuration directory:
 
 | System | Configuration directory |
 | --- | --- |
@@ -236,49 +236,49 @@ Settings live in the app configuration directory:
 | Linux | `~/.config/com.livrasand.updainium` |
 | Windows | `%APPDATA%\com.livrasand.updainium` |
 
-JSON backups and GitHub Gist backups are managed from **Settings → Import and export**. See [docs/backups.md](docs/backups.md).
+You can export/import JSON backups or sync via GitHub Gist from **Settings → Import and export**. See [docs/backups.md](docs/backups.md).
 
 </details>
 
 <details>
-<summary>How do I verify a download?</summary>
+<summary>How do I verify the SHA-256 checksum of an Updainium download?</summary>
 
-Download the [`SHA256SUMS`](https://github.com/livrasand/Updainium/releases/latest/download/SHA256SUMS) file from the same release and compare the hash for your asset using `shasum`, `sha256sum`, or `Get-FileHash`. See [Verify your download](#verify-your-download).
-
-</details>
-
-<details>
-<summary>Why does macOS warn about the app?</summary>
-
-The macOS build is ad-hoc signed but not notarized. Gatekeeper may show a warning on first launch. Use **System Settings → Privacy & Security → Open Anyway**, or build from source.
+Download the [`SHA256SUMS`](https://github.com/livrasand/Updainium/releases/latest/download/SHA256SUMS) file from the same GitHub release and compare the hash for your installer using `shasum -a 256` (macOS), `sha256sum` (Linux), or `Get-FileHash` (Windows PowerShell). Full steps are in the [wiki Installation page](https://github.com/livrasand/Updainium/wiki/Installation).
 
 </details>
 
 <details>
-<summary>Why does Windows SmartScreen warn?</summary>
+<summary>Why does macOS Gatekeeper warn about Updainium on first launch?</summary>
 
-The Windows installers are not Authenticode-signed. SmartScreen may show a warning for a new or low-reputation publisher. Verify the SHA-256 checksum before choosing **More info → Run anyway**.
+The macOS `.dmg` build is ad-hoc signed but not notarized with an Apple Developer ID, so Gatekeeper may block the first launch. Approve it in **System Settings → Privacy & Security → Open Anyway**, or build from source.
+
+</details>
+
+<details>
+<summary>Why does Windows SmartScreen show a warning?</summary>
+
+The Windows `.exe`, `.msi`, and portable `.zip` builds are not Authenticode-signed, so Microsoft Defender SmartScreen may warn about an unrecognized publisher. Always verify the SHA-256 checksum from `SHA256SUMS` before choosing **More info → Run anyway**.
 
 </details>
 
 <details>
 <summary>Can Updainium update itself?</summary>
 
-You can add `https://github.com/livrasand/Updainium` to your catalog and track new releases. Self-updates stay manual: close Updainium before running its installer so the files can be replaced.
+Yes. Add `https://github.com/livrasand/Updainium` to your tracked apps to get notified of new releases. Self-updates are manual: close Updainium before running the new installer so the application files can be replaced cleanly.
 
 </details>
 
 <details>
-<summary>Does Updainium collect telemetry?</summary>
+<summary>Does Updainium collect telemetry or track users?</summary>
 
-No. There is no analytics endpoint, no account system, and no proprietary backend. Network requests are limited to release checks, downloads, and the optional GitHub backup features you enable.
+No. There is no analytics endpoint, no crash telemetry, no account system, and no proprietary backend. Network requests are strictly limited to release checks, installer downloads, and the optional GitHub Gist backup features you enable.
 
 </details>
 
 <details>
 <summary>Can I use Updainium offline?</summary>
 
-Release checks and downloads require network access. Your catalog, settings, and already-downloaded installers remain available locally, so you can reopen a downloaded installer without checking again.
+Checking for new releases and downloading assets requires an internet connection. Your app catalog, settings, and previously downloaded installers remain stored locally so you can reopen any downloaded installer offline.
 
 </details>
 
