@@ -10,9 +10,6 @@ StartupWMClass=updainium
 MimeType=x-scheme-handler/updainium
 Actions=CheckForUpdates;
 
-[X-Action-Desktops]
-CheckForUpdates=X-GNOME-Commands.CheckUpdates
-
-[X-GNOME-Commands.CheckUpdates]
+[Desktop Action CheckForUpdates]
 Name=Check for updates
-```
+Exec=updainium --check-updates

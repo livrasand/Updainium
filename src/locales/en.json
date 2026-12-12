@@ -203,11 +203,11 @@
     "couldNotSendNotification": "Could not send notification: {error}",
     "couldNotUninstallApp": "Could not uninstall app: {error}",
     "couldNotUpdateAllApps": "Could not update all apps: {error}",
-    "couldNotUpdateSelf": "Could not update {appName}.",
     "couldNotUpdateTrayStatus": "Could not update tray status: {error}",
     "couldNotVerifyApp": "Could not verify app: {error}",
     "downloadError": "Download error: {error}",
     "downloadFailed": "Download failed.",
+    "packageKitInstallFailed": "Could not install {package} with PackageKit on the host: {error}",
     "invalidExtension": "Invalid extension.",
     "invalidAssetPattern": "Enter a valid regular expression.",
     "invalidLaunchEnvironment": "Enter environment variables as one NAME=value pair per line.",
@@ -243,8 +243,6 @@
     "notificationsRestored": "Update notifications restored for {appName}.",
     "versionSkipped": "Skipped {version} for {appName}.",
     "appReopened": "Reopened {appName} after the update.",
-    "updainiumSelfUpdate": "Updating Updainium itself stays manual: close Updainium before completing the installer.",
-    "updateSelfManual": "Updating Updainium itself stays manual: close Updainium before completing the installer.",
     "closedGracefully": "Closed {appName} gracefully; downloading the update…",
     "couldNotReopen": "The update completed, but reopening {appName} failed: {error}",
     "savePinnedError": "Could not save pinned apps: {error}",
@@ -493,6 +491,8 @@
     "installerCacheUsageOne": "{size} in 1 installer.",
     "installerCacheUsageMany": "{size} in {count} installers.",
     "clearInstallerCacheBtn": "Delete downloaded installers",
+    "openInstallerCacheFolder": "Open folder",
+    "openInstallerCacheFolderFailed": "Could not open the installer folder: {error}",
     "installerCacheClearing": "Deleting…",
     "installerCacheNothingToDelete": "There are no downloaded installers to delete.",
     "installerCacheClearedLeftovers": "Cleared leftover download data and freed {size}.",
@@ -509,7 +509,11 @@
     "urlHandler": "Open updainium:// links",
     "urlHandlerDesc": "Register Updainium as the handler for updainium:// links for your user account. Packaged .deb installs already do this.",
     "installDebWithCommand": "Install .deb packages with a command",
-    "installDebWithCommandDesc": "Run apt-get through pkexec to install downloaded .deb packages, asking for your password. When off, the package opens in your system installer."
+    "installDebWithCommandDesc": "Run apt-get through pkexec to install downloaded .deb packages, asking for your password. When off, the package opens in your system installer.",
+    "urlHandlerFlatpak": "updainium:// links are managed by the system",
+    "urlHandlerFlatpakDesc": "Flatpak registers Updainium for updainium:// links when it is installed. If links do not open Updainium, choose it under Default applications in your system settings.",
+    "debFlatpak": "Install .deb packages",
+    "debFlatpakDesc": "Inside Flatpak, downloaded .deb packages open in your system installer through the desktop portal."
   },
   "status": {
     "upToDate": "Everything is up to date",
@@ -706,7 +710,6 @@
     "invalidCatalogExport": "The local app catalog is invalid. Export a copy before replacing it."
   },
   "download": {
-    "selfUpdateManual": "Updating Updainium itself stays manual: close Updainium before completing the installer.",
     "noAsset": "This app has no downloadable release asset.",
     "cancelled": "Download cancelled"
   },
@@ -740,6 +743,30 @@
   "translation": {
     "workerCrashed": "Translation worker crashed",
     "notLoaded": "Translator not loaded"
+  },
+  "packagekit": {
+    "title": "Native packages",
+    "subtitle": "Install, update, and remove DEB/RPM packages through PackageKit",
+    "available": "PackageKit is available on this system.",
+    "notAvailable": "PackageKit is not available on this system.",
+    "notSupported": "This operation is not supported by the system package manager backend.",
+    "resolve": "Resolve package",
+    "installedVersion": "Installed version",
+    "installFiles": "Install package file",
+    "removePackages": "Remove packages",
+    "updatePackages": "Update packages",
+    "installing": "Installing packages…",
+    "removing": "Removing packages…",
+    "updating": "Updating packages…",
+    "completed": "Package operation completed.",
+    "failed": "Package operation failed.",
+    "cancelled": "Package operation cancelled.",
+    "timedOut": "Package operation timed out.",
+    "notAvailableAction": "PackageKit is not available. Use your system package manager instead.",
+    "packageNameLabel": "Package name",
+    "packageNamePlaceholder": "For example: tree",
+    "openedInInstaller": "Opened in the system installer. Updainium did not install the package itself.",
+    "useSystemPackageManager": "Use the system package manager for this operation."
   },
   "_locale": {
     "code": "en",

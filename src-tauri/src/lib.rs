@@ -4,7 +4,7 @@ use std::{
     collections::HashMap,
     fs,
     io::{Read, Write},
-    path::Path,
+    path::{Path, PathBuf},
     process::Command,
     sync::atomic::{AtomicBool, Ordering},
     sync::Arc,
@@ -14,6 +14,8 @@ mod backup;
 mod cache_permissions;
 mod deep_link;
 mod github;
+mod host;
+mod packagekit;
 mod process;
 use sha2::{Digest, Sha256};
 use tauri::{
@@ -30,6 +32,8 @@ use tokio::sync::Mutex;
 struct Platform {
     os: &'static str,
     arch: &'static str,
+    #[serde(rename = "packageFormat", skip_serializing_if = "Option::is_none")]
+    package_format: Option<String>,
 }
 
 #[derive(serde::Serialize)]
@@ -220,73 +224,90 @@ pub fn run() {
                 show_main_window(&open_url_handle);
             });
 
-            let status = MenuItem::with_id(
-                app,
-                "update-status",
-                "No update checks yet",
-                false,
-                None::<&str>,
-            )?;
-            let show_updates = MenuItem::with_id(
-                app,
-                "show-updates",
-                "Show available updates",
-                true,
-                None::<&str>,
-            )?;
-            let check_now = MenuItem::with_id(
-                app,
-                "check-now",
-                "Check for updates now",
-                true,
-                None::<&str>,
-            )?;
-            let open = MenuItem::with_id(app, "open", "Open Updainium", true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let separator = PredefinedMenuItem::separator(app)?;
-            let menu = Menu::with_items(
-                app,
-                &[&status, &show_updates, &check_now, &separator, &open, &quit],
-            )?;
-            app.manage(TrayStatusItem(status));
-            let icon = app
-                .default_window_icon()
-                .cloned()
-                .expect("default window icon is configured");
+            let tray =
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> tauri::Result<()> {
+                    let status = MenuItem::with_id(
+                        app,
+                        "update-status",
+                        "No update checks yet",
+                        false,
+                        None::<&str>,
+                    )?;
+                    let show_updates = MenuItem::with_id(
+                        app,
+                        "show-updates",
+                        "Show available updates",
+                        true,
+                        None::<&str>,
+                    )?;
+                    let check_now = MenuItem::with_id(
+                        app,
+                        "check-now",
+                        "Check for updates now",
+                        true,
+                        None::<&str>,
+                    )?;
+                    let open =
+                        MenuItem::with_id(app, "open", "Open Updainium", true, None::<&str>)?;
+                    let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+                    let separator = PredefinedMenuItem::separator(app)?;
+                    let menu = Menu::with_items(
+                        app,
+                        &[&status, &show_updates, &check_now, &separator, &open, &quit],
+                    )?;
+                    app.manage(TrayStatusItem(status));
+                    let icon = app
+                        .default_window_icon()
+                        .cloned()
+                        .expect("default window icon is configured");
 
-            TrayIconBuilder::with_id("main")
-                .icon(icon)
-                .menu(&menu)
-                .show_menu_on_left_click(false)
-                .on_menu_event(|app, event| match event.id().as_ref() {
-                    "open" => show_main_window(app),
-                    "show-updates" => {
-                        show_main_window(app);
-                        let _ = app.emit("tray-show-updates", ());
+                    let mut tray_builder = TrayIconBuilder::with_id("main");
+                    if let Some(icon_dir) = flatpak_tray_icon_dir(app) {
+                        tray_builder = tray_builder.temp_dir_path(icon_dir);
                     }
-                    "check-now" => {
-                        show_main_window(app);
-                        let _ = app.emit("tray-check-updates", ());
-                    }
-                    "quit" => app.exit(0),
-                    _ => {}
-                })
-                .on_tray_icon_event(|tray, event| {
-                    if let TrayIconEvent::Click {
-                        button: MouseButton::Left,
-                        button_state: MouseButtonState::Up,
-                        ..
-                    } = event
-                    {
-                        show_main_window(tray.app_handle());
-                    }
-                })
-                .build(app)?;
-            app.tray_by_id("main")
-                .expect("tray icon was just created")
-                .set_visible(false)?;
+                    tray_builder
+                        .icon(icon)
+                        .menu(&menu)
+                        .show_menu_on_left_click(false)
+                        .on_menu_event(|app, event| match event.id().as_ref() {
+                            "open" => show_main_window(app),
+                            "show-updates" => {
+                                show_main_window(app);
+                                let _ = app.emit("tray-show-updates", ());
+                            }
+                            "check-now" => {
+                                show_main_window(app);
+                                let _ = app.emit("tray-check-updates", ());
+                            }
+                            "quit" => app.exit(0),
+                            _ => {}
+                        })
+                        .on_tray_icon_event(|tray, event| {
+                            if let TrayIconEvent::Click {
+                                button: MouseButton::Left,
+                                button_state: MouseButtonState::Up,
+                                ..
+                            } = event
+                            {
+                                show_main_window(tray.app_handle());
+                            }
+                        })
+                        .build(app)?;
+                    app.tray_by_id("main")
+                        .expect("tray icon was just created")
+                        .set_visible(false)?;
+                    Ok(())
+                }));
+            match tray {
+                Ok(Ok(())) => {}
+                Ok(Err(error)) => eprintln!("The system tray is unavailable: {error}"),
+                Err(_) => eprintln!("The system tray is unavailable."),
+            }
             Ok(())
         })
+        .manage(StartupCheckUpdates(std::sync::atomic::AtomicBool::new(
+            std::env::args().any(|argument| argument == "--check-updates"),
+        )))
         .invoke_handler(tauri::generate_handler![
             deep_link::take_pending_deep_links,
             download_and_decompress_model,
@@ -306,6 +327,10 @@ pub fn run() {
             github::github_api_token_clear,
             github::github_api_token_validate,
             get_platform,
+            host::get_host_capabilities,
+            host::host_autostart_status,
+            host::host_set_autostart,
+            host::open_host_file,
             set_background_mode,
             set_tray_update_status,
             process::get_running_app_state,
@@ -316,6 +341,7 @@ pub fn run() {
             get_installed_app_version,
             get_installed_package_format,
             deep_link::get_url_handler_status,
+            take_check_updates_request,
             deep_link::set_url_handler,
             install_deb_package,
             uninstall_app,
@@ -332,7 +358,15 @@ pub fn run() {
             open_cached_installer,
             open_in_editor,
             get_installer_cache_info,
-            clear_installer_cache
+            open_installer_cache_folder,
+            clear_installer_cache,
+            packagekit::packagekit_available,
+            packagekit::packagekit_roles,
+            packagekit::packagekit_resolve,
+            packagekit::packagekit_installed_version,
+            packagekit::packagekit_install_files,
+            packagekit::packagekit_remove_packages,
+            packagekit::packagekit_update_packages
         ])
         .manage(DownloadsState::default())
         .run(tauri::generate_context!())
@@ -340,7 +374,7 @@ pub fn run() {
 }
 
 #[tauri::command]
-fn open_cached_installer(app: tauri::AppHandle, path: String) -> Result<(), String> {
+async fn open_cached_installer(app: tauri::AppHandle, path: String) -> Result<(), String> {
     let cache = fs::canonicalize(
         app.path()
             .app_cache_dir()
@@ -368,6 +402,12 @@ fn open_cached_installer(app: tauri::AppHandle, path: String) -> Result<(), Stri
     }
     #[cfg(target_os = "linux")]
     {
+        if host::is_flatpak() {
+            if has_appimage_extension(&installer) {
+                ensure_executable(&installer)?;
+            }
+            return host::open_file(&installer).await;
+        }
         if has_appimage_extension(&installer) || is_executable(&installer) {
             ensure_executable(&installer)?;
             return launch_executable(&installer);
@@ -444,6 +484,9 @@ fn install_appimage_file(
 async fn install_deb_package(app: tauri::AppHandle, path: String) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     {
+        if host::is_flatpak() {
+            return Err("Installing packages with a command is not available inside Flatpak.".into());
+        }
         let cache = fs::canonicalize(cache_directory(&app)?).map_err(|error| error.to_string())?;
         let package = fs::canonicalize(&path).map_err(|error| error.to_string())?;
         if !package.starts_with(&cache) {
@@ -489,6 +532,9 @@ fn install_appimage(
 ) -> Result<String, String> {
     #[cfg(target_os = "linux")]
     {
+        if host::is_flatpak() {
+            return Ok(path);
+        }
         return install_appimage_file(&app, &path, &source_id);
     }
     #[allow(unreachable_code)]
@@ -497,7 +543,16 @@ fn install_appimage(
 
 #[cfg(target_os = "linux")]
 fn remove_installed_appimage_file(app: &tauri::AppHandle, path: &str) -> Result<(), String> {
-    let root = fs::canonicalize(app_images_directory(app)?).map_err(|error| error.to_string())?;
+    let root = if host::is_flatpak() {
+        fs::canonicalize(
+            app.path()
+                .app_cache_dir()
+                .map_err(|error| error.to_string())?,
+        )
+        .map_err(|error| error.to_string())?
+    } else {
+        fs::canonicalize(app_images_directory(app)?).map_err(|error| error.to_string())?
+    };
     let target = std::path::PathBuf::from(path);
     let parent = fs::canonicalize(
         target
@@ -632,7 +687,11 @@ fn strip_appdir_environment(command: &mut Command) {
 }
 
 #[tauri::command]
-fn open_in_editor(path: String) -> Result<(), String> {
+async fn open_in_editor(path: String) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    if host::is_flatpak() {
+        return host::open_file(Path::new(&path)).await;
+    }
     #[cfg(target_os = "macos")]
     {
         let status = Command::new("open")
@@ -694,11 +753,25 @@ fn show_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
 
 struct TrayStatusItem(MenuItem<tauri::Wry>);
 
+fn flatpak_tray_icon_dir(app: &tauri::App) -> Option<PathBuf> {
+    if !host::is_flatpak() {
+        return None;
+    }
+    app.path()
+        .app_cache_dir()
+        .ok()
+        .map(|dir| dir.join("tray-icon"))
+}
+
 #[tauri::command]
 fn set_tray_update_status(
+    app: tauri::AppHandle,
     status: tauri::State<'_, TrayStatusItem>,
     count: usize,
 ) -> Result<(), String> {
+    if app.tray_by_id("main").is_none() {
+        return Ok(());
+    }
     let text = match count {
         0 => "Everything is up to date".to_string(),
         1 => "1 update available".to_string(),
@@ -870,16 +943,60 @@ async fn fetch_repository_icon(
     }
 }
 
+struct StartupCheckUpdates(std::sync::atomic::AtomicBool);
+
+#[tauri::command]
+fn take_check_updates_request(state: tauri::State<'_, StartupCheckUpdates>) -> bool {
+    state.0.swap(false, std::sync::atomic::Ordering::SeqCst)
+}
+
 #[tauri::command]
 fn get_platform() -> Platform {
     Platform {
         os: std::env::consts::OS,
         arch: std::env::consts::ARCH,
+        package_format: linux_package_format(),
     }
 }
 
+fn linux_package_format() -> Option<String> {
+    #[cfg(not(target_os = "linux"))]
+    return None;
+    #[cfg(target_os = "linux")]
+    {
+        let content = std::fs::read_to_string("/run/host/os-release")
+            .or_else(|_| std::fs::read_to_string("/etc/os-release"))
+            .ok()?;
+        let ids = content
+            .lines()
+            .filter_map(|line| {
+                let value = line
+                    .strip_prefix("ID=")
+                    .or_else(|| line.strip_prefix("ID_LIKE="))?;
+                Some(value.trim_matches('"').to_lowercase())
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+        let matches_any = |families: &[&str]| families.iter().any(|family| ids.contains(family));
+        if matches_any(&[
+            "debian", "ubuntu", "mint", "apt", "pop", "elementary", "zorin", "deepin", "kali",
+            "mx", "antix", "voyager", "pardus", "trisquel",
+        ]) {
+            return Some(".deb".to_owned());
+        }
+        if matches_any(&[
+            "fedora", "rhel", "redhat", "centos", "rocky", "alma", "suse", "mageia", "mandriva",
+            "amzn", "azurelinux", "nobara", "ultramarine",
+        ]) {
+            return Some(".rpm".to_owned());
+        }
+        None
+    }
+}
+
+
 #[tauri::command]
-fn identify_installed_app_identifier(app_name: String) -> Result<Option<String>, String> {
+async fn identify_installed_app_identifier(app_name: String) -> Result<Option<String>, String> {
     let normalized_name = normalized_app_name(&app_name);
     if normalized_name.is_empty() {
         return Err("Enter a repository name to identify the installed app.".into());
@@ -895,6 +1012,9 @@ fn identify_installed_app_identifier(app_name: String) -> Result<Option<String>,
     }
     #[cfg(target_os = "linux")]
     {
+        if host::is_flatpak() {
+            return identify_linux_app_identifier_packagekit(&normalized_name).await;
+        }
         return identify_linux_app_identifier(&normalized_name);
     }
     #[allow(unreachable_code)]
@@ -1035,6 +1155,12 @@ fn normalized_windows_path(path: &str) -> String {
 
 #[cfg(target_os = "linux")]
 fn identify_linux_app_identifier_from_path(path: &std::path::Path) -> Result<String, String> {
+    if host::is_flatpak() {
+        return Err(
+            "Identifying an app from a file is not available inside Flatpak. Enter or identify the repository name instead."
+                .into(),
+        );
+    }
     let path = path
         .canonicalize()
         .map_err(|error| format!("Could not resolve the selected app file: {error}"))?;
@@ -1184,6 +1310,20 @@ fn identify_windows_app_identifier(app_name: &str) -> Result<Option<String>, Str
     Ok(unique_identifier(identifiers))
 }
 
+/// Identifies an installed package by name through PackageKit, which stays
+/// reachable from inside the Flatpak sandbox even though dpkg/rpm are not.
+#[cfg(target_os = "linux")]
+async fn identify_linux_app_identifier_packagekit(
+    app_name: &str,
+) -> Result<Option<String>, String> {
+    let names = crate::packagekit::installed_package_names().await?;
+    let identifiers: Vec<String> = names
+        .into_iter()
+        .filter(|name| normalized_app_name(name) == app_name)
+        .collect();
+    Ok(unique_identifier(identifiers))
+}
+
 #[cfg(target_os = "linux")]
 fn identify_linux_app_identifier(app_name: &str) -> Result<Option<String>, String> {
     let mut package_manager_found = false;
@@ -1236,7 +1376,7 @@ fn identify_linux_app_identifier(app_name: &str) -> Result<Option<String>, Strin
 }
 
 #[tauri::command]
-fn get_installed_app_version(identifier: String) -> Result<Option<String>, String> {
+async fn get_installed_app_version(identifier: String) -> Result<Option<String>, String> {
     validate_identifier(&identifier)?;
 
     #[cfg(target_os = "macos")]
@@ -1249,6 +1389,9 @@ fn get_installed_app_version(identifier: String) -> Result<Option<String>, Strin
     }
     #[cfg(target_os = "linux")]
     {
+        if host::is_flatpak() {
+            return crate::packagekit::installed_package_version(&identifier).await;
+        }
         return installed_linux_version(&identifier);
     }
     #[allow(unreachable_code)]
@@ -1272,6 +1415,11 @@ fn get_installed_package_format(identifier: String) -> Result<Option<String>, St
 
 #[cfg(target_os = "linux")]
 fn installed_linux_package_format(identifier: &str) -> Result<Option<String>, String> {
+    if host::is_flatpak() {
+        // dpkg/rpm are not reachable from the sandbox, but `/run/host/os-release`
+        // still tells us which native package format the host uses.
+        return Ok(linux_package_format().map(|format| format.trim_start_matches('.').to_owned()));
+    }
     match Command::new("dpkg-query")
         .args(["--show", "--showformat=${db:Status-Status}", "--", identifier])
         .output()
@@ -1310,7 +1458,7 @@ pub(crate) fn validate_identifier(identifier: &str) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn uninstall_app(identifier: String) -> Result<(), String> {
+async fn uninstall_app(identifier: String) -> Result<(), String> {
     validate_identifier(&identifier)?;
 
     #[cfg(target_os = "macos")]
@@ -1323,10 +1471,26 @@ fn uninstall_app(identifier: String) -> Result<(), String> {
     }
     #[cfg(target_os = "linux")]
     {
+        if host::is_flatpak() {
+            return uninstall_linux_app_packagekit(&identifier).await;
+        }
         return uninstall_linux_app(&identifier);
     }
     #[allow(unreachable_code)]
     Err("Uninstalling apps is not supported on this operating system.".into())
+}
+
+#[cfg(target_os = "linux")]
+async fn uninstall_linux_app_packagekit(identifier: &str) -> Result<(), String> {
+    let outcome =
+        crate::packagekit::packagekit_remove_packages(vec![identifier.to_owned()]).await?;
+    if outcome.success {
+        Ok(())
+    } else {
+        Err(outcome
+            .error
+            .unwrap_or_else(|| "The package manager could not remove the package.".to_owned()))
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -1421,6 +1585,9 @@ fn uninstall_windows_app(identifier: &str) -> Result<(), String> {
 
 #[cfg(target_os = "linux")]
 fn uninstall_linux_app(identifier: &str) -> Result<(), String> {
+    if host::is_flatpak() {
+        return Err("Package manager commands are not available inside Flatpak.".into());
+    }
     let dpkg = Command::new("dpkg-query")
         .args([
             "--show",
@@ -1545,6 +1712,9 @@ fn installed_windows_version(identifier: &str) -> Result<Option<String>, String>
 
 #[cfg(target_os = "linux")]
 fn installed_linux_version(identifier: &str) -> Result<Option<String>, String> {
+    if host::is_flatpak() {
+        return Ok(None);
+    }
     let mut package_manager_found = false;
     let dpkg = Command::new("dpkg-query")
         .args(["--show", "--showformat=${Version}", "--", identifier])
@@ -2145,6 +2315,24 @@ fn cleanup_previous_installers_for_source(
         freed_bytes += remove_cached_installer(directory, file_name).bytes;
     }
     freed_bytes
+}
+
+#[tauri::command]
+async fn open_installer_cache_folder(app: tauri::AppHandle) -> Result<(), String> {
+    let directory = app
+        .path()
+        .app_cache_dir()
+        .map_err(|error| error.to_string())?;
+    std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
+    #[cfg(target_os = "linux")]
+    if host::is_flatpak() {
+        return host::open_directory(&directory).await;
+    }
+    #[cfg(target_os = "linux")]
+    if running_as_appimage() {
+        return open_with_host_environment(&directory.to_string_lossy());
+    }
+    tauri_plugin_opener::open_path(&directory, None::<&str>).map_err(|error| error.to_string())
 }
 
 #[tauri::command]

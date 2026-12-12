@@ -10,7 +10,7 @@
   import DOMPurify from "dompurify";
   import "github-markdown-css";
   import { assetMatchesArchitecture, assetMatchesPattern, formats, isValidAssetPattern, type AssetPatternMode, type Platform } from "#lib/assets";
-  import { isAppImageAsset, isDebAsset, type TrackedSource } from "#lib/catalog";
+  import { isAppImageAsset, isDebAsset, isRpmAsset, type TrackedSource } from "#lib/catalog";
 import { translateReleaseNotes } from "#lib/releaseNotes";
   import { isIgnored, getUpdateChannel } from "#lib/updateChannels";
   import { pickRelease, selectReleaseAsset } from "#lib/releaseCheck";
@@ -47,6 +47,12 @@ import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
     launchPath?: string | null;
     isSelf: boolean;
   };
+  type HostCapabilities = {
+    flatpak: boolean;
+    tray: boolean;
+    autostart: boolean;
+    packages: boolean;
+  };
   type ResumeSession = {
     wasRunning: boolean;
     targetVersion: string;
@@ -70,6 +76,7 @@ import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
 
   let sources = $state<TrackedSource[]>([]);
   let platform = $state<Platform | null>(null);
+  let hostCapabilities = $state<HostCapabilities | null>(null);
   let ready = $state(false);
   let filter = $state("");
   let showAddSection = $state(false);
@@ -109,13 +116,38 @@ import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
     downloaded: { path: string; sha256: string; verified: boolean },
   ): Promise<string> => {
     if (platform?.os !== "linux" || !isAppImageAsset(source)) return downloaded.path;
+    if (hostCapabilities?.flatpak) return downloaded.path;
     return invoke<string>("install_appimage", { path: downloaded.path, sourceId: source.id });
   };
-  const installDeb = async (
+  const installPackage = async (
     source: TrackedSource,
     downloaded: { path: string; sha256: string; verified: boolean },
   ): Promise<boolean> => {
-    if (platform?.os !== "linux" || !isDebAsset(source) || !getSettings().installDebWithCommand) return false;
+    if (platform?.os !== "linux") return false;
+    if (hostCapabilities?.flatpak) {
+      if (!isDebAsset(source) && !isRpmAsset(source)) return false;
+      // Inside Flatpak dpkg/rpm and pkexec are unavailable, so hand the file to
+      // PackageKit on the host instead of asking the desktop to open it. When
+      // PackageKit cannot install files, opening the package is the only option.
+      const roles = await invoke<{ installFiles?: boolean } | null>("packagekit_roles").catch(
+        () => null,
+      );
+      if (!roles?.installFiles) return false;
+      const result = await invoke<{ success: boolean; error?: string | null }>(
+        "packagekit_install_files",
+        { files: [downloaded.path] },
+      );
+      if (!result.success) {
+        throw new Error(
+          t("errors.packageKitInstallFailed", {
+            package: source.assetName || source.repo,
+            error: result.error || t("packagekit.failed"),
+          }),
+        );
+      }
+      return true;
+    }
+    if (!isDebAsset(source) || !getSettings().installDebWithCommand) return false;
     await invoke("install_deb_package", { path: downloaded.path });
     return true;
   };
@@ -123,7 +155,7 @@ import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
     invoke,
     openPath: openInstaller,
     installAppImage,
-    installDeb,
+    installPackage,
     onProgress: (progress) => {
       downloadProgress = {
         downloadId: progress.downloadId,
@@ -477,6 +509,7 @@ const downloadStatusLabel = $derived(
     } catch (error) {
       showSnackbar(t("errors.couldNotDetectSystem", { error: messageOf(error) }), 6000, "error");
     }
+    hostCapabilities = await invoke<HostCapabilities>("get_host_capabilities").catch(() => null);
     ready = true;
     if (platform) {
       const activeSources = sources.filter((source) => source.disabled !== true);
@@ -596,6 +629,11 @@ const downloadStatusLabel = $derived(
       }),
     );
     register(listen("tray-check-updates", () => void runUpdateCheck({ notify: true })));
+    void invoke<boolean>("take_check_updates_request")
+      .then((requested) => {
+        if (requested) void runUpdateCheck({ notify: true });
+      })
+      .catch(() => {});
     return () => {
       disposed = true;
       unlisteners.forEach((stopListening) => stopListening());
@@ -763,56 +801,6 @@ const downloadStatusLabel = $derived(
     if (resumeSessions[sourceId] === undefined) return;
     delete resumeSessions[sourceId];
     resumeSessions = { ...resumeSessions };
-  }
-
-  async function prepareUpdateSession(
-    source: TrackedSource,
-  ): Promise<{ ok: true; session: ResumeSession | null } | { ok: false; message: string }> {
-    const appName = appNameFor(source);
-    const baseSession: ResumeSession = {
-      wasRunning: false,
-      targetVersion: source.version,
-      savedAt: Date.now(),
-    };
-    if (!source.appIdentifier) return { ok: true, session: null };
-    try {
-      const state = await invoke<RunningAppStateEvent>("get_running_app_state", {
-        appName,
-        appIdentifier: source.appIdentifier,
-      });
-      if (state.isSelf) {
-        showSnackbar(
-          t("snackbar.updateSelfManual"),
-          7000,
-        );
-        return { ok: true, session: null };
-      }
-      if (!state.running) return { ok: true, session: null };
-      const exited = await invoke<boolean>("quit_running_app", {
-        appName,
-        appIdentifier: source.appIdentifier,
-      });
-      if (!exited) {
-        return {
-          ok: false,
-          message: t("errors.couldNotUpdateSelf", { appName }),
-        };
-      }
-      showSnackbar(t("snackbar.closedGracefully", { appName }), 4000);
-      return {
-        ok: true,
-        session: {
-          ...baseSession,
-          wasRunning: true,
-          launchPath: state.launchPath ?? undefined,
-        },
-      };
-    } catch (error) {
-      return {
-        ok: false,
-        message: t("errors.couldNotCheckAppRunning", { appName, error: messageOf(error) }),
-      };
-    }
   }
 
   async function maybeResumeApp(source: TrackedSource): Promise<void> {
@@ -1259,7 +1247,7 @@ const downloadStatusLabel = $derived(
         invoke,
         openPath: openInstaller,
         installAppImage,
-        installDeb,
+        installPackage,
         installedVersions,
         saveResumeSession: (source, session) => saveResumeSession(source, session as ResumeSession),
         deleteResumeSession,

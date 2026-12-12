@@ -1,6 +1,6 @@
 [package]
 name = "updainium"
-version = "1.6.5"
+version = "1.7.0-beta.1"
 description = "Get desktop app updates straight from the source"
 authors = ["livrasand"]
 edition = "2021"
@@ -57,6 +57,7 @@ keyring = { version = "3.6", features = ["windows-native"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring = { version = "3.6", features = ["sync-secret-service", "crypto-rust", "vendored"] }
+zbus = "4"
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

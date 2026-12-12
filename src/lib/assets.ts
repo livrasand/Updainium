@@ -1,4 +1,4 @@
-export type Platform = { os: string; arch: string };
+export type Platform = { os: string; arch: string; packageFormat?: string };
 export type Architecture = "auto" | "x86_64" | "aarch64" | "x86" | "arm";
 export type AssetPatternMode = "exact" | "regex";
 export type ReleaseAsset = { name: string; browser_download_url: string; sha256?: string | null };

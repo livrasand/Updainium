@@ -171,6 +171,13 @@ pub async fn get_running_app_state(
     app_name: String,
     app_identifier: Option<String>,
 ) -> Result<RunningAppState, String> {
+    if crate::host::is_flatpak() {
+        return Ok(RunningAppState {
+            running: false,
+            launch_path: None,
+            is_self: false,
+        });
+    }
     let own_identifier = app.config().identifier.clone();
     let own_name = app.package_info().name.clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -202,6 +209,9 @@ pub async fn quit_running_app(
     app_name: String,
     app_identifier: Option<String>,
 ) -> Result<bool, String> {
+    if crate::host::is_flatpak() {
+        return Ok(true);
+    }
     let own_identifier = app.config().identifier.clone();
     let own_name = app.package_info().name.clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -276,10 +286,10 @@ pub async fn open_installed_app(
     .map_err(|error| error.to_string())?
 }
 
-fn running_state(app_name: &str, app_identifier: Option<&str>) -> Result<RunningAppState, String> {
+fn running_state(app_name: &str, _app_identifier: Option<&str>) -> Result<RunningAppState, String> {
     #[cfg(target_os = "macos")]
     {
-        return running_macos(app_name, app_identifier);
+        return running_macos(app_name, _app_identifier);
     }
     #[cfg(target_os = "windows")]
     {
@@ -293,10 +303,10 @@ fn running_state(app_name: &str, app_identifier: Option<&str>) -> Result<Running
     Err("App state detection is not supported on this operating system.".into())
 }
 
-fn quit_app(app_name: &str, app_identifier: Option<&str>) -> Result<bool, String> {
+fn quit_app(app_name: &str, _app_identifier: Option<&str>) -> Result<bool, String> {
     #[cfg(target_os = "macos")]
     {
-        return quit_macos(app_name, app_identifier);
+        return quit_macos(app_name, _app_identifier);
     }
     #[cfg(target_os = "windows")]
     {
@@ -1049,6 +1059,9 @@ mod platform {
     }
 
     fn terminate(state: &LinuxState) {
+        if crate::host::is_flatpak() {
+            return;
+        }
         let pids = state
             .pids
             .iter()
@@ -1088,6 +1101,9 @@ mod platform {
     }
 
     fn which_launch_path(process_name: &str) -> Option<String> {
+        if crate::host::is_flatpak() {
+            return None;
+        }
         let output = Command::new("which").arg(process_name).output().ok()?;
         if !output.status.success() {
             return None;

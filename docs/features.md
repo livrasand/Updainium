@@ -1,6 +1,6 @@
 # Features
 
-Updainium is an open-source update manager for tracked applications. It is built with **Tauri v2 (Rust)** for the native backend and **SvelteKit 5 + Vite + TypeScript** for the frontend. Project version: `1.6.5` (GPL-3.0-only).
+Updainium is an open-source update manager for tracked applications. It is built with **Tauri v2 (Rust)** for the native backend and **SvelteKit 5 + Vite + TypeScript** for the frontend. Project version: `1.7.0-beta.1` (GPL-3.0-only).
 
 ## Release tracking
 
@@ -24,7 +24,7 @@ Provider definitions live in `src/lib/providers/` and are registered in `src/lib
 - **Installed-version detection** — resolved locally so Updainium can compare the installed version against the latest release:
   - **macOS:** locates app bundles via `mdfind` by `CFBundleIdentifier`, reads `Contents/Info.plist`, and resolves `CFBundleIdentifier`, `CFBundleShortVersionString`, and `CFBundleVersion` with `defaults read` (plus `pkgutil` as a fallback). Path-based identification uses `identify_app_identifier_from_path`.
   - **Windows:** queries the uninstall registry roots `HKLM` and `HKCU` under `...\Uninstall` (including `WOW6432Node`) via `reg query` and reads `DisplayVersion`.
-  - **Linux:** reads package metadata with `dpkg-query` (deb) and `rpm` (rpm).
+  - **Linux:** reads package metadata with `dpkg-query` (deb) and `rpm` (rpm). Inside the Flatpak sandbox those commands are unavailable, so identification and version detection go through PackageKit on the host system bus instead.
   - You can also **manually set an older installed version** to preview an available update.
 
 ### Update checking behavior
@@ -53,6 +53,7 @@ Provider definitions live in `src/lib/providers/` and are registered in `src/lib
 ### Installation policy
 
 - **No silent installs.** Updainium opens the downloaded installer; it never runs an unattended/unattended installation.
+- **Flatpak builds** cannot run `dpkg`/`rpm`/`pkexec`, so downloaded `.deb`/`.rpm` files are installed through PackageKit `InstallFiles`. Transactions are marked interactive, so the host's polkit agent shows its authorization prompt before PackageKit touches the system.
 - **Graceful update flow** — if the tracked app is running, Updainium can close it before the download and reopen it after the update.
 - **Updating Updainium itself stays manual** (it is not self-updating).
 - **Reopen downloaded installers** without re-downloading them.
@@ -63,7 +64,7 @@ Command `uninstall_app` (`src-tauri/src/lib.rs`) dispatches to platform-specific
 
 - **macOS** (`uninstall_macos_app`) — finds the bundle via `mdfind` by `CFBundleIdentifier` and moves it to the Trash using AppleScript (`Finder delete`).
 - **Windows** — reads `UninstallString` from the app's uninstall registry entry and runs it via `cmd /C`.
-- **Linux** — `pkexec apt-get remove -y` (deb) or `pkexec rpm -e` (rpm).
+- **Linux** — `pkexec apt-get remove -y` (deb) or `pkexec rpm -e` (rpm). Inside the Flatpak sandbox removal goes through PackageKit `RemovePackages` instead.
 
 ## Library and desktop integration
 

@@ -8,6 +8,8 @@
     "core:app:allow-set-dock-visibility",
     "core:window:allow-hide",
     "core:window:allow-destroy",
+    "core:window:allow-set-background-color",
+    "core:window:allow-set-theme",
     "autostart:allow-enable",
     "autostart:allow-disable",
     "autostart:allow-is-enabled",

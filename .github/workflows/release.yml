@@ -90,6 +90,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.rustTargets }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: ${{ matrix.target }}
       - name: Install Linux build dependencies (x64)
         if: runner.os == 'Linux' && matrix.target == 'x86_64-unknown-linux-gnu'
         run: |
@@ -208,8 +212,59 @@ jobs:
           path: src-tauri/target/${{ matrix.target }}/release/bundle
           if-no-files-found: error
 
+  flatpak:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            target: x86_64-unknown-linux-gnu
+            runner: ubuntu-latest
+          - arch: aarch64
+            target: aarch64-unknown-linux-gnu
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-48
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve app version
+        id: version
+        run: |
+          version="$(sed -n 's/^  "version": "\(.*\)",$/\1/p' src-tauri/tauri.conf.json | head -n1)"
+          test -n "$version"
+          echo "value=$version" >> "$GITHUB_OUTPUT"
+      - name: Build Flatpak bundle
+        uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          arch: ${{ matrix.arch }}
+          bundle: Updainium_${{ steps.version.outputs.value }}_${{ matrix.arch }}.flatpak
+          manifest-path: packaging/flatpak/com.livrasand.updainium.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flatpak-bundle-${{ matrix.arch }}
+          path: "*.flatpak"
+          if-no-files-found: error
+
+  flatpak-lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install linters
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak-builder appstream gir1.2-appstream-1.0 gir1.2-ostree-1.0 gir1.2-glib-2.0 python3-gi libgirepository-2.0-dev libcairo2-dev pkg-config
+          python3 -m pip install --break-system-packages "git+https://github.com/flathub/flatpak-builder-lint.git"
+      - name: Lint Flatpak manifest
+        run: flatpak-builder-lint manifest packaging/flatpak/com.livrasand.updainium.json
+      - name: Validate AppStream metadata
+        run: |
+          appstreamcli validate --no-net --pedantic src-tauri/linux/com.livrasand.updainium.metainfo.xml
+          flatpak-builder-lint appstream src-tauri/linux/com.livrasand.updainium.metainfo.xml
+
   publish:
-    needs: build
+    needs: [build, flatpak]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -248,7 +303,7 @@ jobs:
       - name: Prepare release assets and checksums
         run: |
           mkdir release
-          find dist -type f \( -iname '*.appimage' -o -iname '*.deb' -o -iname '*.dmg' -o -iname '*.exe' -o -iname '*.msi' -o -iname '*.rpm' -o -iname '*.zip' \) -exec cp {} release/ \;
+          find dist -type f \( -iname '*.appimage' -o -iname '*.deb' -o -iname '*.dmg' -o -iname '*.exe' -o -iname '*.msi' -o -iname '*.rpm' -o -iname '*.zip' -o -iname '*.flatpak' \) -exec cp {} release/ \;
           test -n "$(find release -type f -print -quit)"
           (cd release && sha256sum * > SHA256SUMS)
       - name: Publish GitHub release

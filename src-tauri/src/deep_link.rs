@@ -223,6 +223,9 @@ fn remove_url_handler_association() -> Result<(), String> {
 pub fn get_url_handler_status() -> Result<bool, String> {
     #[cfg(target_os = "linux")]
     {
+        if crate::host::is_flatpak() {
+            return Ok(false);
+        }
         return Ok(url_handler_desktop_path()?.exists());
     }
     #[allow(unreachable_code)]
@@ -234,6 +237,10 @@ pub fn set_url_handler(enabled: bool) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     {
         use std::process::Command;
+
+        if crate::host::is_flatpak() {
+            return Err("The app's links are registered by Flatpak and cannot be changed here.".into());
+        }
 
         let desktop_path = url_handler_desktop_path()?;
         let directory = desktop_path

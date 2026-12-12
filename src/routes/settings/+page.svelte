@@ -1,20 +1,23 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import { beforeNavigate, goto } from "$app/navigation";
-  import { enable, disable, isEnabled } from "@tauri-apps/plugin-autostart";
   import { invoke } from "@tauri-apps/api/core";
-  import { openUrl } from "@tauri-apps/plugin-opener";
+  import { openUrl, openPath } from "@tauri-apps/plugin-opener";
+  import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
   import { createBackup, parseBackup, parseGistId, restoreSources, type Backup } from "#lib/backup";
   import { registerCommand } from "#lib/commands";
   import { cacheGists, clearCachedGists, readCachedGists, chooseMainBackup, type Gist, type GistRevision } from "#lib/gists";
   import { getSetting, getSettings, loadSettings, setSetting, updateSettings, type Settings } from "#lib/settings.svelte";
   import { normalizeUpdateCheckInterval, updateCheckIntervals, type UpdateCheckInterval } from "#lib/updateSchedule";
   import { showSnackbar } from "#lib/snackbar.svelte";
+  import type { PackageKitRoles } from "#lib/packagekit";
   import { clearReleaseNotesTranslationCache, preloadTranslationModel } from "#lib/releaseNotes";
 import { locale, locales, t } from "#lib/i18n";
 
   let backgroundEnabled = $state(false);
   let startOnLogin = $state(false);
+  type HostCapabilities = { flatpak: boolean; tray: boolean; autostart: boolean; packages: boolean };
+  let hostCapabilities = $state<HostCapabilities | null>(null);
   let linuxPlatform = $state(false);
   let urlHandlerEnabled = $state(false);
   let installDebWithCommand = $state(false);
@@ -33,6 +36,32 @@ import { locale, locales, t } from "#lib/i18n";
   let installerCacheCount = $state(0);
   let installerCacheBusy = $state(false);
   let installerCacheStatus = $state("");
+
+  type PackageKitOutcome = {
+    success: boolean;
+    status: string;
+    packages?: { packageId: string; name: string; version: string; arch: string; summary: string }[];
+    error?: string | null;
+  };
+  type PackageKitState = {
+    available: boolean | null;
+    roles: PackageKitRoles | null;
+    busy: boolean;
+    operation: string | null;
+    status: "idle" | "in-progress" | "success" | "failed" | "cancelled" | "timed-out" | "unsupported" | "opened";
+    message: string;
+    packages: { packageId: string; name: string; version: string; arch: string; summary: string }[];
+  };
+  let packagekit = $state<PackageKitState>({
+    available: null,
+    roles: null,
+    busy: false,
+    operation: null,
+    status: "idle",
+    message: "",
+    packages: [],
+  });
+  let packageQuery = $state("");
 
   function clearTranslationCache(): void {
     const removed = clearReleaseNotesTranslationCache();
@@ -54,6 +83,138 @@ import { locale, locales, t } from "#lib/i18n";
       installerCacheCount = info.installers.length;
     } catch {
       // The cache summary is informational; downloads still work if it cannot be read.
+    }
+  }
+
+  async function checkPackageKitAvailability(): Promise<void> {
+    if (hostCapabilities?.packages === false) {
+      packagekit.available = false;
+      return;
+    }
+    try {
+      packagekit.available = await invoke<boolean>("packagekit_available");
+      if (packagekit.available) {
+        packagekit.roles = await invoke<PackageKitRoles>("packagekit_roles");
+      }
+    } catch (cause) {
+      packagekit.available = false;
+      packagekit.message = messageOf(cause);
+      showSnackbar(messageOf(cause), 6000, "error");
+    }
+  }
+
+  async function runPackageKitOperation(
+    operation: string,
+    command: string,
+    args: Record<string, unknown>,
+  ): Promise<void> {
+    if (packagekit.busy) return;
+    if (!packagekit.available) {
+      showSnackbar(t("packagekit.notAvailableAction"), 6000, "error");
+      return;
+    }
+    packagekit.busy = true;
+    packagekit.operation = operation;
+    packagekit.status = "in-progress";
+    packagekit.message = "";
+    packagekit.packages = [];
+    try {
+      const result = await invoke<PackageKitOutcome>(command, args as Record<string, unknown>);
+      packagekit.packages = result.packages ?? [];
+      const [first] = result.packages ?? [];
+      const detail = first ? `${first.name} ${first.version}` : "";
+      packagekit.status = result.success ? "success" : "failed";
+      packagekit.message = result.success
+        ? detail || t("packagekit.completed")
+        : result.error || t("packagekit.failed");
+      showSnackbar(packagekit.message, 6000, result.success ? "info" : "error");
+    } catch (cause) {
+      const errorMessage = messageOf(cause);
+      packagekit.status = "failed";
+      packagekit.message = errorMessage;
+      showSnackbar(errorMessage, 6000, "error");
+    } finally {
+      packagekit.busy = false;
+      packagekit.operation = null;
+    }
+  }
+
+  async function resolvePackage(identifier: string): Promise<void> {
+    await runPackageKitOperation(t("packagekit.resolve"), "packagekit_resolve", { identifier });
+  }
+
+  async function checkInstalledVersion(identifier: string): Promise<void> {
+    await runPackageKitOperation(t("packagekit.installedVersion"), "packagekit_installed_version", { identifier });
+  }
+
+  async function installPackageFiles(files: string[]): Promise<void> {
+    if (files.length === 0) return;
+    if (!packagekit.roles?.installFiles) {
+      await openFileFallback(files[0]);
+      return;
+    }
+    await runPackageKitOperation(t("packagekit.installing"), "packagekit_install_files", { files });
+  }
+
+  async function selectAndInstallPackageFiles(): Promise<void> {
+    const selected = await openFileDialog({
+      multiple: false,
+      filters: [{ name: "DEB/RPM packages", extensions: ["deb", "rpm"] }],
+    });
+    if (!selected || Array.isArray(selected)) return;
+    void installPackageFiles([selected]);
+  }
+
+  async function removePackages(packages: string[]): Promise<void> {
+    if (packages.length === 0) return;
+    if (!packagekit.roles?.removePackages) {
+      showSnackbar(t("packagekit.notSupported"), 6000, "error");
+      return;
+    }
+    await runPackageKitOperation(t("packagekit.removing"), "packagekit_remove_packages", { packages });
+  }
+
+  async function updatePackages(packages: string[]): Promise<void> {
+    if (packages.length === 0) return;
+    if (!packagekit.roles?.updatePackages) {
+      showSnackbar(t("packagekit.notSupported"), 6000, "error");
+      return;
+    }
+    await runPackageKitOperation(t("packagekit.updating"), "packagekit_update_packages", { packages });
+  }
+
+  async function openFileFallback(filePath: string): Promise<void> {
+    packagekit.packages = [];
+    packagekit.message = "";
+    try {
+      if (hostCapabilities?.flatpak) {
+        await invoke("open_host_file", { path: filePath });
+      } else {
+        await openPath(filePath);
+      }
+      packagekit.status = "opened";
+      packagekit.message = t("packagekit.openedInInstaller");
+    } catch (cause) {
+      const errorMessage = messageOf(cause);
+      packagekit.status = "failed";
+      packagekit.message = errorMessage;
+      showSnackbar(errorMessage, 6000, "error");
+    }
+  }
+
+  function clearPackageKitStatus(): void {
+    packagekit.status = "idle";
+    packagekit.message = "";
+    packagekit.operation = null;
+    packagekit.packages = [];
+  }
+
+  async function openInstallerCacheFolder(): Promise<void> {
+    installerCacheStatus = "";
+    try {
+      await invoke("open_installer_cache_folder");
+    } catch (cause) {
+      installerCacheStatus = t("settingsPage.openInstallerCacheFolderFailed", { error: messageOf(cause) });
     }
   }
 
@@ -278,7 +439,7 @@ import { locale, locales, t } from "#lib/i18n";
       backgroundEnabled: getSettings().backgroundEnabled,
       mainBackups: getSettings().mainBackups,
       plugins: getSettings().plugins,
-    }, await isEnabled()), null, 2);
+    }, await invoke<boolean>("host_autostart_status")), null, 2);
   }
 
   async function exportJson(): Promise<void> {
@@ -302,20 +463,26 @@ import { locale, locales, t } from "#lib/i18n";
     if (!pendingBackup) return;
     const backup = pendingBackup;
     const oldSettings = JSON.parse(JSON.stringify(getSettings())) as Settings;
-    const previousAutostart = await isEnabled();
+    const previousAutostart = await invoke<boolean>("host_autostart_status");
     const previousBackground = getSettings().backgroundEnabled;
+    const autostartAvailable = hostCapabilities?.autostart !== false;
+    const trayAvailable = hostCapabilities?.tray !== false;
     const current = importMode === "merge" ? getSettings().sources : [];
     const nextSources = restoreSources(backup, current, importMode);
     try {
       if (applyPreferences) {
-        if (backup.settings.startOnLogin) await enable(); else await disable();
-        await invoke("set_background_mode", { enabled: backup.settings.backgroundEnabled });
+        if (autostartAvailable) {
+          if (backup.settings.startOnLogin) await invoke("host_set_autostart", { enabled: true }); else await invoke("host_set_autostart", { enabled: false });
+        }
+        if (trayAvailable) {
+          await invoke("set_background_mode", { enabled: backup.settings.backgroundEnabled });
+        }
       }
       await updateSettings((current) => ({
         ...current,
         sources: nextSources,
-        backgroundEnabled: applyPreferences ? backup.settings.backgroundEnabled : current.backgroundEnabled,
-        startOnLogin: applyPreferences ? backup.settings.startOnLogin : current.startOnLogin,
+        backgroundEnabled: applyPreferences && trayAvailable ? backup.settings.backgroundEnabled : current.backgroundEnabled,
+        startOnLogin: applyPreferences && autostartAvailable ? backup.settings.startOnLogin : current.startOnLogin,
         mainBackups: backup.settings.mainBackups ? { ...current.mainBackups, ...backup.settings.mainBackups } : current.mainBackups,
         plugins: backup.settings.plugins ? { ...current.plugins, ...backup.settings.plugins } : current.plugins,
       }));
@@ -324,8 +491,8 @@ import { locale, locales, t } from "#lib/i18n";
       try { await updateSettings(() => oldSettings); } catch (rollback) { rollbackErrors.push(messageOf(rollback)); }
       if (applyPreferences) {
         for (const restore of [
-          () => previousAutostart ? enable() : disable(),
-          () => invoke("set_background_mode", { enabled: previousBackground }),
+          ...(autostartAvailable ? [() => previousAutostart ? invoke("host_set_autostart", { enabled: true }) : invoke("host_set_autostart", { enabled: false })] : []),
+          ...(trayAvailable ? [() => invoke("set_background_mode", { enabled: previousBackground })] : []),
         ]) {
           try { await restore(); } catch (rollback) { rollbackErrors.push(messageOf(rollback)); }
         }
@@ -333,8 +500,8 @@ import { locale, locales, t } from "#lib/i18n";
       throw new Error(t("settingsPage.importFailed", { cause: messageOf(cause), rollbackErrors: rollbackErrors.length ? ` Some settings could not be restored: ${rollbackErrors.join("; ")}` : " Your previous settings were restored." }));
     }
     if (applyPreferences) {
-      backgroundEnabled = backup.settings.backgroundEnabled;
-      startOnLogin = backup.settings.startOnLogin;
+      if (trayAvailable) backgroundEnabled = backup.settings.backgroundEnabled;
+      if (autostartAvailable) startOnLogin = backup.settings.startOnLogin;
     }
     pendingBackup = null;
     showSnackbar(t("settingsPage.importComplete", { count: nextSources.length }));
@@ -482,12 +649,14 @@ import { locale, locales, t } from "#lib/i18n";
   onMount(async () => {
     await loadSettings();
     void refreshInstallerCache();
+    hostCapabilities = await invoke<HostCapabilities>("get_host_capabilities").catch(() => null);
+    void checkPackageKitAvailability();
     backgroundEnabled = getSettings().backgroundEnabled;
     updateCheckInterval = normalizeUpdateCheckInterval(getSetting("plugins.updateChecks.interval"));
     releaseNotesTranslationEnabled = getSetting("plugins.releaseNotes.enabled") === true;
     releaseNotesTranslationLanguage = (getSetting("plugins.releaseNotes.language") as string) || "en";
     try {
-      startOnLogin = await isEnabled();
+      startOnLogin = await invoke<boolean>("host_autostart_status");
     } catch (cause) {
       showSnackbar(messageOf(cause), 6000, "error");
     }
@@ -528,8 +697,7 @@ import { locale, locales, t } from "#lib/i18n";
 
   async function setStartOnLogin(enabled: boolean): Promise<void> {
     try {
-      if (enabled) await enable();
-      else await disable();
+      await invoke("host_set_autostart", { enabled });
       startOnLogin = enabled;
     } catch (cause) {
       showSnackbar(messageOf(cause), 6000, "error");
@@ -640,7 +808,7 @@ import { locale, locales, t } from "#lib/i18n";
             <input
               type="checkbox"
               checked={backgroundEnabled}
-              disabled={!ready || busy}
+              disabled={!ready || busy || hostCapabilities?.tray === false}
               onchange={(event) => run(() => setBackgroundEnabled(event.currentTarget.checked))}
             />
             <span class="switch-track"></span>
@@ -655,13 +823,26 @@ import { locale, locales, t } from "#lib/i18n";
             <input
               type="checkbox"
               checked={startOnLogin}
-              disabled={!ready || busy}
+              disabled={!ready || busy || hostCapabilities?.autostart === false}
               onchange={(event) => run(() => setStartOnLogin(event.currentTarget.checked))}
             />
             <span class="switch-track"></span>
           </span>
         </label>
-        {#if linuxPlatform}
+        {#if linuxPlatform && hostCapabilities?.flatpak === true}
+          <div class="setting-row">
+            <span class="setting-copy">
+              <strong>{t("settingsPage.urlHandlerFlatpak")}</strong>
+              <span>{t("settingsPage.urlHandlerFlatpakDesc")}</span>
+            </span>
+          </div>
+          <div class="setting-row">
+            <span class="setting-copy">
+              <strong>{t("settingsPage.debFlatpak")}</strong>
+              <span>{t("settingsPage.debFlatpakDesc")}</span>
+            </span>
+          </div>
+        {:else if linuxPlatform}
           <label class="setting-row">
             <span class="setting-copy">
               <strong>{t("settingsPage.urlHandler")}</strong>
@@ -841,6 +1022,7 @@ import { locale, locales, t } from "#lib/i18n";
             <p class="installer-cache-path">{installerCacheDirectory}</p>
           {/if}
           <div class="actions">
+            <button class="secondary" type="button" disabled={!ready || installerCacheBusy} onclick={() => void openInstallerCacheFolder()}>{t("settingsPage.openInstallerCacheFolder")}</button>
             <button class="secondary" type="button" disabled={!ready || installerCacheBusy} onclick={() => void clearInstallerCache()}>
               {installerCacheBusy ? t("settingsPage.installerCacheClearing") : t("settingsPage.clearInstallerCacheBtn")}
             </button>
@@ -850,6 +1032,79 @@ import { locale, locales, t } from "#lib/i18n";
           {/if}
         </div>
       </section>
+      {#if linuxPlatform}
+      <section class="settings-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="packagekit-heading" style="margin-top: 24px;">
+        <h2 id="packagekit-heading">{t("packagekit.title")}</h2>
+        <div class="group-body">
+          <p>{t("packagekit.subtitle")}</p>
+          {#if packagekit.available === null}
+            <p role="status" aria-live="polite">{t("settingsPage.working")}</p>
+          {:else if !packagekit.available}
+            <p role="status" aria-live="polite">{t("packagekit.notAvailable")}</p>
+            {#if hostCapabilities?.flatpak}
+              <div class="actions" style="margin-top: 12px;">
+                <button type="button" disabled={packagekit.busy} onclick={selectAndInstallPackageFiles}>
+                  {t("packagekit.installFiles")}
+                </button>
+              </div>
+            {:else}
+              <p class="warning">{t("packagekit.notAvailableAction")}</p>
+            {/if}
+          {:else if packagekit.roles}
+            <p role="status" aria-live="polite">{t("packagekit.available")}</p>
+            <ul style="margin: 12px 0 0; padding-left: 22px; color: var(--muted); font-size: 13px;">
+              <li>{packagekit.roles.resolve ? t("packagekit.resolve") : t("packagekit.notSupported")}</li>
+              <li>{packagekit.roles.installFiles ? t("packagekit.installFiles") : t("packagekit.notSupported")}</li>
+              <li>{packagekit.roles.removePackages ? t("packagekit.removePackages") : t("packagekit.notSupported")}</li>
+              <li>{packagekit.roles.updatePackages ? t("packagekit.updatePackages") : t("packagekit.notSupported")}</li>
+            </ul>
+            <label class="field" style="margin-top: 16px;">{t("packagekit.packageNameLabel")}<input bind:value={packageQuery} disabled={packagekit.busy} placeholder={t("packagekit.packageNamePlaceholder")} autocomplete="off" spellcheck="false" /></label>
+            <div class="actions" style="margin-top: 16px;">
+              <button type="button" disabled={packagekit.busy || !packagekit.roles?.resolve || !packageQuery.trim()} onclick={() => void resolvePackage(packageQuery.trim())}>
+                {t("packagekit.resolve")}
+              </button>
+              <button type="button" disabled={packagekit.busy || !packagekit.roles?.resolve || !packageQuery.trim()} onclick={() => void checkInstalledVersion(packageQuery.trim())}>
+                {t("packagekit.installedVersion")}
+              </button>
+              <button type="button" disabled={packagekit.busy || !packagekit.roles?.installFiles} onclick={selectAndInstallPackageFiles}>
+                {t("packagekit.installFiles")}
+              </button>
+              <button type="button" disabled={packagekit.busy || !packagekit.roles?.removePackages || !packageQuery.trim()} onclick={() => void removePackages([packageQuery.trim()])}>
+                {t("packagekit.removePackages")}
+              </button>
+              <button type="button" disabled={packagekit.busy || !packagekit.roles?.updatePackages || !packageQuery.trim()} onclick={() => void updatePackages([packageQuery.trim()])}>
+                {t("packagekit.updatePackages")}
+              </button>
+            </div>
+          {/if}
+          {#if packagekit.status === "in-progress"}
+            <p role="status" aria-live="polite" style="margin-top: 12px;">{packagekit.operation}</p>
+          {:else if packagekit.status === "success"}
+            <p role="status" aria-live="polite" style="margin-top: 12px; color: var(--accent);">{packagekit.message}</p>
+          {:else if packagekit.status === "failed"}
+            <p role="status" aria-live="polite" style="margin-top: 12px; color: #b45309;">{packagekit.message}</p>
+          {:else if packagekit.status === "cancelled"}
+            <p role="status" aria-live="polite" style="margin-top: 12px;">{t("packagekit.cancelled")}</p>
+          {:else if packagekit.status === "timed-out"}
+            <p role="status" aria-live="polite" style="margin-top: 12px; color: #b45309;">{t("packagekit.timedOut")}</p>
+          {:else if packagekit.status === "unsupported"}
+            <p role="status" aria-live="polite" style="margin-top: 12px; color: #b45309;">{t("packagekit.useSystemPackageManager")}</p>
+          {:else if packagekit.status === "opened"}
+            <p role="status" aria-live="polite" style="margin-top: 12px;">{packagekit.message}</p>
+          {/if}
+          {#if packagekit.packages.length > 0}
+            <ul style="margin: 12px 0 0; padding: 0; list-style: none; display: grid; gap: 8px;">
+              {#each packagekit.packages as item (item.packageId)}
+                <li style="font-size: 13px;">
+                  <strong>{item.name}</strong> {item.version} <span style="color: var(--muted);">({item.arch})</span>
+                  {#if item.summary}<br /><span style="color: var(--muted);">{item.summary}</span>{/if}
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        </div>
+      </section>
+      {/if}
       <section class="settings-group backup-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="backup-heading">
         <h2 id="backup-heading">{t("settingsPage.backups")}</h2>
         <div class="group-body">

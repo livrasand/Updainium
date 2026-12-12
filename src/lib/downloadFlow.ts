@@ -1,4 +1,4 @@
-import { isAppImageAsset, isDebAsset, type TrackedSource } from "./catalog.ts";
+import { isAppImageAsset, isNativePackageAsset, type TrackedSource } from "./catalog.ts";
 import { t } from "./i18n.ts";
 
 export type DownloadProgress = {
@@ -35,7 +35,7 @@ export type DownloadDependencies = {
     sha256: string;
     verified: boolean;
   }) => Promise<string>;
-  installDeb?: (source: TrackedSource, downloaded: {
+  installPackage?: (source: TrackedSource, downloaded: {
     path: string;
     sha256: string;
     verified: boolean;
@@ -114,12 +114,7 @@ export function createDownloadManager(dependencies: DownloadDependencies) {
         appName,
         appIdentifier: source.appIdentifier,
       });
-      if (state.isSelf) {
-        return {
-          ok: false,
-          message: t("download.selfUpdateManual"),
-        };
-      }
+      if (state.isSelf) return { ok: true, session: null };
       if (!state.running) return { ok: true, session: null };
       const exited = await dependencies.invoke<boolean>("quit_running_app", {
         appName,
@@ -251,9 +246,9 @@ export function createDownloadManager(dependencies: DownloadDependencies) {
         }
 
         let installedWithCommand = false;
-        if (dependencies.installDeb && isDebAsset(working)) {
+        if (dependencies.installPackage && isNativePackageAsset(working)) {
           try {
-            installedWithCommand = await dependencies.installDeb(working, downloaded);
+            installedWithCommand = await dependencies.installPackage(working, downloaded);
           } catch (installError) {
             const message = installError instanceof Error ? installError.message : String(installError);
             setState(source.id, { status: "error", error: message, received: 0, total: null });
