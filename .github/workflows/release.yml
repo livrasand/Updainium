@@ -170,11 +170,28 @@ jobs:
           echo "PKG_CONFIG_PATH=/usr/lib/aarch64-linux-gnu/pkgconfig" >> "$GITHUB_ENV"
           echo "PKG_CONFIG_SYSROOT_DIR=/" >> "$GITHUB_ENV"
       - run: npm ci
+      - run: node scripts/build-cli.mjs ${{ matrix.target }}
       - run: npm run tauri -- build --bundles ${{ matrix.bundles }} --target ${{ matrix.target }}
         env:
           # Let the macOS bundler lay out the DMG window (background and icon
           # positions) instead of skipping it because of the CI environment.
           TAURI_BUNDLER_DMG_IGNORE_CI: "true"
+      - name: Package upd CLI (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $version = (Get-Content src-tauri/tauri.conf.json | ConvertFrom-Json).version
+          $release = "src-tauri/target/${{ matrix.target }}/release"
+          if (-not (Test-Path "$release/upd.exe")) { throw "upd.exe was not built." }
+          Compress-Archive -Path "$release/upd.exe" -DestinationPath "$release/upd_${version}_${{ matrix.target }}.zip" -Force
+      - name: Package upd CLI (macOS and Linux)
+        if: runner.os != 'Windows'
+        run: |
+          version="$(node -p "require('./src-tauri/tauri.conf.json').version")"
+          target="${{ matrix.target }}"
+          release_dir="src-tauri/target/$target/release"
+          test -f "$release_dir/upd"
+          tar -czf "$release_dir/upd_${version}_${target}.tar.gz" -C "$release_dir" upd
       - name: Build portable Windows zip
         if: runner.os == 'Windows'
         run: |
@@ -183,7 +200,7 @@ jobs:
           $out = "src-tauri/target/${{ matrix.target }}/release/bundle/portable"
           New-Item -ItemType Directory -Force -Path $out | Out-Null
           $arch = if ("${{ matrix.target }}".StartsWith("aarch64")) { "arm64" } else { "x64" }
-          Compress-Archive -Path "src-tauri/target/${{ matrix.target }}/release/updainium.exe" -DestinationPath "$out/Updainium_${version}_${arch}_portable.zip" -Force
+          Compress-Archive -Path "src-tauri/target/${{ matrix.target }}/release/updainium.exe","src-tauri/target/${{ matrix.target }}/release/upd.exe" -DestinationPath "$out/Updainium_${version}_${arch}_portable.zip" -Force
       - name: Verify Linux glibc baseline
         if: runner.os == 'Linux'
         run: |
@@ -209,7 +226,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: bundles-${{ matrix.target }}
-          path: src-tauri/target/${{ matrix.target }}/release/bundle
+          path: |
+            src-tauri/target/${{ matrix.target }}/release/bundle
+            src-tauri/target/${{ matrix.target }}/release/upd_*
           if-no-files-found: error
 
   flatpak:
@@ -309,7 +328,7 @@ jobs:
       - name: Prepare release assets and checksums
         run: |
           mkdir release
-          find dist -type f \( -iname '*.appimage' -o -iname '*.deb' -o -iname '*.dmg' -o -iname '*.exe' -o -iname '*.msi' -o -iname '*.rpm' -o -iname '*.zip' -o -iname '*.flatpak' \) -exec cp {} release/ \;
+          find dist -type f \( -iname '*.appimage' -o -iname '*.deb' -o -iname '*.dmg' -o -iname '*.exe' -o -iname '*.msi' -o -iname '*.rpm' -o -iname '*.zip' -o -iname '*.flatpak' -o -iname 'upd_*' \) -exec cp {} release/ \;
           test -n "$(find release -type f -print -quit)"
           (cd release && sha256sum * > SHA256SUMS)
       - name: Publish GitHub release
