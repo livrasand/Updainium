@@ -1400,6 +1400,9 @@ fn identify_linux_app_identifier(app_name: &str) -> Result<Option<String>, Strin
 #[tauri::command]
 async fn get_installed_app_version(identifier: String) -> Result<Option<String>, String> {
     validate_identifier(&identifier)?;
+    if is_executable_path_identifier(&identifier) {
+        return Ok(None);
+    }
 
     #[cfg(target_os = "macos")]
     {
@@ -1423,6 +1426,9 @@ async fn get_installed_app_version(identifier: String) -> Result<Option<String>,
 #[tauri::command]
 fn get_installed_package_format(identifier: String) -> Result<Option<String>, String> {
     validate_identifier(&identifier)?;
+    if is_executable_path_identifier(&identifier) {
+        return Ok(None);
+    }
 
     #[cfg(target_os = "linux")]
     {
@@ -1472,12 +1478,38 @@ fn installed_linux_package_format(identifier: &str) -> Result<Option<String>, St
 }
 
 pub(crate) fn validate_identifier(identifier: &str) -> Result<(), String> {
-    if identifier.is_empty()
-        || !identifier
-            .chars()
-            .all(|character| character.is_ascii_alphanumeric() || " .-_{}+~:@".contains(character))
+    let identifier = identifier.trim();
+    if identifier.is_empty() {
+        return Err("The app/package identifier contains unsupported characters.".into());
+    }
+    if is_executable_path_identifier(identifier) {
+        return validate_executable_path_identifier(identifier);
+    }
+    if !identifier
+        .chars()
+        .all(|character| character.is_ascii_alphanumeric() || " .-_{}+~:@".contains(character))
     {
         return Err("The app/package identifier contains unsupported characters.".into());
+    }
+    Ok(())
+}
+
+/// True when the identifier is meant as an explicit executable path rather
+/// than a package name, so it can be validated and handled separately.
+pub(crate) fn is_executable_path_identifier(identifier: &str) -> bool {
+    identifier.trim().starts_with('/')
+}
+
+fn validate_executable_path_identifier(path: &str) -> Result<(), String> {
+    let rejects_shell_input = |character: char| {
+        character.is_control()
+            || matches!(
+                character,
+                ';' | '|' | '&' | '$' | '>' | '<' | '`' | '"' | '\'' | '\\'
+            )
+    };
+    if path.chars().any(rejects_shell_input) || path.split('/').any(|segment| segment == "..") {
+        return Err("The executable path contains unsupported characters.".into());
     }
     Ok(())
 }
@@ -1485,6 +1517,11 @@ pub(crate) fn validate_identifier(identifier: &str) -> Result<(), String> {
 #[tauri::command]
 async fn uninstall_app(identifier: String) -> Result<(), String> {
     validate_identifier(&identifier)?;
+    if is_executable_path_identifier(&identifier) {
+        return Err(
+            "Updainium cannot uninstall apps by executable path; remove them with your package manager instead.".into(),
+        );
+    }
 
     #[cfg(target_os = "macos")]
     {
@@ -2486,6 +2523,34 @@ mod tests {
             format!("{:x}", hasher.finalize()),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
+    }
+
+    #[test]
+    fn validate_identifier_accepts_package_names() {
+        assert!(validate_identifier("termix").is_ok());
+        assert!(validate_identifier("com.livrasand.updainium").is_ok());
+        assert!(validate_identifier("").is_err());
+        assert!(validate_identifier("a'b\"c").is_err());
+        assert!(validate_identifier("foo;bar").is_err());
+    }
+
+    #[test]
+    fn validate_identifier_accepts_executable_paths() {
+        assert!(validate_identifier("/usr/bin/termix").is_ok());
+        assert!(validate_identifier("/opt/Termix/termix").is_ok());
+        assert!(validate_identifier("  /usr/bin/termix  ").is_ok());
+        assert!(is_executable_path_identifier("/usr/bin/termix"));
+        assert!(!is_executable_path_identifier("termix"));
+    }
+
+    #[test]
+    fn validate_identifier_rejects_unsafe_executable_paths() {
+        assert!(validate_identifier("/usr/bin/termix; rm -rf /").is_err());
+        assert!(validate_identifier("/usr/bin/$(whoami)").is_err());
+        assert!(validate_identifier("/usr/bin/a`id`b").is_err());
+        assert!(validate_identifier("/usr/bin/app|cat").is_err());
+        assert!(validate_identifier("/usr/bin/../etc/passwd").is_err());
+        assert!(validate_identifier("/usr/bin/app\nrm").is_err());
     }
 
     #[test]

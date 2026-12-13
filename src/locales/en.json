@@ -114,7 +114,7 @@
     "sectionMatching": "Installer & asset matching",
     "sectionLaunch": "Launch configuration",
     "sectionUpdateRules": "Update behavior",
-    "appIdentifier": "Installed app/package identifier (optional)",
+    "appIdentifier": "Installed app/package identifier or executable path (optional)",
     "launchArguments": "Launch arguments (optional)",
     "launchEnvironment": "Environment variables (optional), one NAME=value per line",
     "launchEnvironmentHint": "These arguments and variables are used whenever Updainium opens the app, including after an update.",
