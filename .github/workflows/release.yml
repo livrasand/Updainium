@@ -239,9 +239,11 @@ jobs:
         uses: flatpak/flatpak-github-actions/flatpak-builder@v6
         with:
           arch: ${{ matrix.arch }}
-          # Must match the "branch" field in the manifest so every release
-          # (canary, beta, stable) replaces the previous install instead of
-          # adding a parallel branch of the same app ID.
+          # Pins the install branch because the manifest must not carry a
+          # toplevel "branch" (flatpak-builder-lint rejects it). Every release
+          # (canary, beta, stable) must build with this branch so new installs
+          # replace the previous one instead of adding a parallel branch of
+          # the same app ID.
           branch: stable
           bundle: Updainium_${{ steps.version.outputs.value }}_${{ matrix.arch }}.flatpak
           manifest-path: packaging/flatpak/com.livrasand.updainium.json

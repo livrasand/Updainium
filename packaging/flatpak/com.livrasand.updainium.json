@@ -8,7 +8,6 @@
     "org.freedesktop.Sdk.Extension.node22"
   ],
   "command": "updainium",
-  "branch": "stable",
   "finish-args": [
     "--share=network",
     "--share=ipc",
