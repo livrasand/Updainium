@@ -82,7 +82,6 @@ import { locale, locales, t } from "#lib/i18n";
       installerCacheSize = info.totalSize;
       installerCacheCount = info.installers.length;
     } catch {
-      // The cache summary is informational; downloads still work if it cannot be read.
     }
   }
 
@@ -756,6 +755,7 @@ import { locale, locales, t } from "#lib/i18n";
       showSnackbar(messageOf(cause), 6000, "error");
     }
   }
+  let showAdvancedSettings = $state(false);
 </script>
 
 <svelte:head>
@@ -764,12 +764,10 @@ import { locale, locales, t } from "#lib/i18n";
 </svelte:head>
 
 {#snippet backupVisibility()}
-  <label class="field">{t("settingsPage.backupVisibility")}
-    <select bind:value={gistVisibility} disabled={busy}>
-      <option value="secret">{t("settingsPage.secretOption")}</option>
-      <option value="public">{t("settingsPage.publicOption")}</option>
-    </select>
-  </label>
+  <md-outlined-select label={t("settingsPage.backupVisibility")} value={gistVisibility} disabled={busy} onchange={(event: Event) => { gistVisibility = (event.currentTarget as HTMLInputElement).value as typeof gistVisibility; }}>
+      <md-select-option value="secret"><div slot="headline">{t("settingsPage.secretOption")}</div></md-select-option>
+      <md-select-option value="public"><div slot="headline">{t("settingsPage.publicOption")}</div></md-select-option>
+    </md-outlined-select>
   {#if gistVisibility === "public"}<p class="warning">{t("settingsPage.publicWarning")}</p>{/if}
 {/snippet}
 
@@ -780,54 +778,40 @@ import { locale, locales, t } from "#lib/i18n";
         <svg xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px" fill="currentColor" aria-hidden="true"><path d="M640-80 240-480l400-400 71 71-329 329 329 329-71 71Z"/></svg>
       </a>
       <div>
-        <h1>{t("settingsPage.title")}</h1>
+        <h1 class="md-typescale-headline-medium">{t("settingsPage.title")}</h1>
         <p>{t("settingsPage.subtitle")}</p>
         </div>
       </div>
 
       <section class="settings-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="language-heading" style="margin-bottom: 24px;">
-        <h2 id="language-heading">{t("settingsPage.language")}</h2>
+        <h2 id="language-heading" class="md-typescale-title-medium"><span class="ms section-icon" aria-hidden="true">translate</span>{t("settingsPage.language")}</h2>
+        <p class="section-guide">{t("guide.language")}</p>
         <div class="group-body">
-          <label class="field">{t("settingsPage.interfaceLanguage")}
-            <select bind:value={$locale}>
+          <md-outlined-select label={t("settingsPage.interfaceLanguage")} value={$locale} onchange={(event: Event) => { $locale = (event.currentTarget as HTMLInputElement).value as typeof $locale; }}>
               {#each locales as item (item.value)}
-                <option value={item.value}>{item.label}</option>
+                <md-select-option value={item.value}><div slot="headline">{item.label}</div></md-select-option>
               {/each}
-            </select>
-          </label>
+            </md-outlined-select>
         </div>
       </section>
       <section class="settings-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="startup-heading">
-        <h2 id="startup-heading">{t("settingsPage.appBehavior")}</h2>
+        <h2 id="startup-heading" class="md-typescale-title-medium"><span class="ms section-icon" aria-hidden="true">tune</span>{t("settingsPage.appBehavior")}</h2>
+        <p class="section-guide">{t("guide.appBehavior")}</p>
+        <!-- svelte-ignore a11y_label_has_associated_control -->
         <label class="setting-row">
           <span class="setting-copy">
             <strong>{t("settingsPage.background")}</strong>
             <span>{t("settingsPage.backgroundDesc")}</span>
           </span>
-          <span class="material-switch">
-            <input
-              type="checkbox"
-              checked={backgroundEnabled}
-              disabled={!ready || busy || hostCapabilities?.tray === false}
-              onchange={(event) => run(() => setBackgroundEnabled(event.currentTarget.checked))}
-            />
-            <span class="switch-track"></span>
-          </span>
+          <md-switch selected={backgroundEnabled} disabled={!ready || busy || hostCapabilities?.tray === false} onchange={(event: Event) => run(() => setBackgroundEnabled((event.currentTarget as HTMLElement & { selected: boolean }).selected))} aria-label={t("settingsPage.background")}></md-switch>
         </label>
+        <!-- svelte-ignore a11y_label_has_associated_control -->
         <label class="setting-row">
           <span class="setting-copy">
             <strong>{t("settingsPage.startOnLogin")}</strong>
             <span>{t("settingsPage.startOnLoginDesc")}</span>
           </span>
-          <span class="material-switch">
-            <input
-              type="checkbox"
-              checked={startOnLogin}
-              disabled={!ready || busy || hostCapabilities?.autostart === false}
-              onchange={(event) => run(() => setStartOnLogin(event.currentTarget.checked))}
-            />
-            <span class="switch-track"></span>
-          </span>
+          <md-switch selected={startOnLogin} disabled={!ready || busy || hostCapabilities?.autostart === false} onchange={(event: Event) => run(() => setStartOnLogin((event.currentTarget as HTMLElement & { selected: boolean }).selected))} aria-label={t("settingsPage.startOnLogin")}></md-switch>
         </label>
         {#if linuxPlatform && hostCapabilities?.flatpak === true}
           <div class="setting-row">
@@ -843,40 +827,27 @@ import { locale, locales, t } from "#lib/i18n";
             </span>
           </div>
         {:else if linuxPlatform}
+          <!-- svelte-ignore a11y_label_has_associated_control -->
           <label class="setting-row">
             <span class="setting-copy">
               <strong>{t("settingsPage.urlHandler")}</strong>
               <span>{t("settingsPage.urlHandlerDesc")}</span>
             </span>
-            <span class="material-switch">
-              <input
-                type="checkbox"
-                checked={urlHandlerEnabled}
-                disabled={!ready || busy}
-                onchange={(event) => run(() => setUrlHandlerEnabled(event.currentTarget.checked))}
-              />
-              <span class="switch-track"></span>
-            </span>
+            <md-switch selected={urlHandlerEnabled} disabled={!ready || busy} onchange={(event: Event) => run(() => setUrlHandlerEnabled((event.currentTarget as HTMLElement & { selected: boolean }).selected))} aria-label={t("settingsPage.urlHandler")}></md-switch>
           </label>
+          <!-- svelte-ignore a11y_label_has_associated_control -->
           <label class="setting-row">
             <span class="setting-copy">
               <strong>{t("settingsPage.installDebWithCommand")}</strong>
               <span>{t("settingsPage.installDebWithCommandDesc")}</span>
             </span>
-            <span class="material-switch">
-              <input
-                type="checkbox"
-                checked={installDebWithCommand}
-                disabled={!ready || busy}
-                onchange={(event) => run(() => setInstallDebWithCommand(event.currentTarget.checked))}
-              />
-              <span class="switch-track"></span>
-            </span>
+            <md-switch selected={installDebWithCommand} disabled={!ready || busy} onchange={(event: Event) => run(() => setInstallDebWithCommand((event.currentTarget as HTMLElement & { selected: boolean }).selected))} aria-label={t("settingsPage.installDebWithCommand")}></md-switch>
           </label>
         {/if}
       </section>
       <section class="settings-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="update-checks-heading" style="margin-top: 24px;">
-        <h2 id="update-checks-heading">{t("settingsPage.updateChecks")}</h2>
+        <h2 id="update-checks-heading" class="md-typescale-title-medium"><span class="ms section-icon" aria-hidden="true">schedule</span>{t("settingsPage.updateChecks")}</h2>
+        <p class="section-guide">{t("guide.updateChecks")}</p>
         <div class="setting-row interval-row">
           <span class="setting-copy">
             <strong>{t("settingsPage.frequency")}: {updateCheckLabels[updateCheckInterval]}</strong>
@@ -916,91 +887,96 @@ import { locale, locales, t } from "#lib/i18n";
           </div>
         </div>
       </section>
+      <!-- Advanced settings toggle -->
+      <div class="advanced-settings-toggle-row" style="margin-top: 32px;">
+        <!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions -->
+        <md-outlined-button
+          class="adv-toggle"
+          type="button"
+          trailing-icon
+          aria-expanded={showAdvancedSettings}
+          onclick={() => (showAdvancedSettings = !showAdvancedSettings)}
+        >
+          {t("settingsPage.advancedSystemTitle")}
+          <md-icon slot="icon" class="adv-chevron" class:expanded={showAdvancedSettings}>expand_more</md-icon>
+        </md-outlined-button>
+        <p class="adv-settings-hint">{t("settingsPage.tabAdvancedDesc")}</p>
+      </div>
+
+      {#if showAdvancedSettings}
       <section class="settings-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="release-notes-translation-heading" style="margin-top: 24px;">
-        <h2 id="release-notes-translation-heading">{t("settingsPage.releaseNotesTranslation")}</h2>
+        <h2 id="release-notes-translation-heading" class="md-typescale-title-medium"><span class="ms section-icon" aria-hidden="true">notes</span>{t("settingsPage.releaseNotesTranslation")}</h2>
+        <p class="section-guide">{t("guide.releaseNotesTranslation")}</p>
         <div class="group-body">
+          <!-- svelte-ignore a11y_label_has_associated_control -->
           <label class="setting-row">
             <span class="setting-copy">
               <strong>{t("settingsPage.translateReleaseNotes")}</strong>
               <span>{t("settingsPage.translateReleaseNotesDesc")}</span>
             </span>
-            <span class="material-switch">
-              <input
-                type="checkbox"
-                checked={releaseNotesTranslationEnabled}
-                disabled={!ready || busy}
-                onchange={(event) => {
-                  const checked = event.currentTarget.checked;
-                  event.currentTarget.checked = releaseNotesTranslationEnabled;
-                  if (checked) run(() => requestReleaseNotesTranslationEnabled(true));
-                  else run(() => requestReleaseNotesTranslationEnabled(false));
-                }}
-              />
-              <span class="switch-track"></span>
-            </span>
+            <md-switch selected={releaseNotesTranslationEnabled} disabled={!ready || busy} onchange={(event: Event) => { const checked = (event.currentTarget as HTMLElement & { selected: boolean }).selected; (event.currentTarget as HTMLElement & { selected: boolean }).selected = releaseNotesTranslationEnabled; if (checked) run(() => requestReleaseNotesTranslationEnabled(true)); else run(() => requestReleaseNotesTranslationEnabled(false)); }} aria-label={t("settingsPage.translateReleaseNotes")}></md-switch>
           </label>
-          <label class="field">{t("settingsPage.preferredLanguage")}
-            <select
-              bind:value={releaseNotesTranslationLanguage}
+          <md-outlined-select label={t("settingsPage.preferredLanguage")}
+              value={releaseNotesTranslationLanguage}
               disabled={!ready || busy || !releaseNotesTranslationEnabled}
-              onchange={() => run(() => setReleaseNotesTranslationLanguage(releaseNotesTranslationLanguage))}
+              onchange={(event: Event) => { releaseNotesTranslationLanguage = (event.currentTarget as HTMLInputElement).value as typeof releaseNotesTranslationLanguage; run(() => setReleaseNotesTranslationLanguage(releaseNotesTranslationLanguage)); }}
             >
-              <option value="sq">Shqip (Albanian)</option>
-              <option value="ar">العربية (Arabic)</option>
-              <option value="az">Azərbaycan (Azerbaijani)</option>
-              <option value="bn">বাংলা (Bengali)</option>
-              <option value="eu">Euskara (Basque)</option>
-              <option value="bs">Bosanski (Bosnian)</option>
-              <option value="bg">Български (Bulgarian)</option>
-              <option value="ca">Català (Catalan)</option>
-              <option value="zh-CN">简体中文 (Chinese Simplified)</option>
-              <option value="zh-TW">繁體中文 (Chinese Traditional)</option>
-              <option value="hr">Hrvatski (Croatian)</option>
-              <option value="cs">Čeština (Czech)</option>
-              <option value="da">Dansk (Danish)</option>
-              <option value="nl">Nederlands (Dutch)</option>
-              <option value="en">English</option>
-              <option value="et">Eesti (Estonian)</option>
-              <option value="fi">Suomi (Finnish)</option>
-              <option value="fr">Français (French)</option>
-              <option value="gl">Galego (Galician)</option>
-              <option value="de">Deutsch (German)</option>
-              <option value="el">Ελληνικά (Greek)</option>
-              <option value="gu">ગુજરાતી (Gujarati)</option>
-              <option value="he">עברית (Hebrew)</option>
-              <option value="hi">हिन्दी (Hindi)</option>
-              <option value="hu">Magyar (Hungarian)</option>
-              <option value="is">Íslenska (Icelandic)</option>
-              <option value="id">Bahasa Indonesia (Indonesian)</option>
-              <option value="it">Italiano (Italian)</option>
-              <option value="ja">日本語 (Japanese)</option>
-              <option value="kn">ಕನ್ನಡ (Kannada)</option>
-              <option value="ko">한국어 (Korean)</option>
-              <option value="lv">Latviešu (Latvian)</option>
-              <option value="lt">Lietuvių (Lithuanian)</option>
-              <option value="ms">Bahasa Melayu (Malay)</option>
-              <option value="ml">മലയാളം (Malayalam)</option>
-              <option value="nb">Norsk bokmål (Norwegian Bokmål)</option>
-              <option value="fa">فارسی (Persian)</option>
-              <option value="pl">Polski (Polish)</option>
-              <option value="pt">Português (Portuguese)</option>
-              <option value="ro">Română (Romanian)</option>
-              <option value="ru">Русский (Russian)</option>
-              <option value="sr">Српски (Serbian)</option>
-              <option value="sk">Slovenčina (Slovak)</option>
-              <option value="sl">Slovenščina (Slovenian)</option>
-              <option value="es">Español (Spanish)</option>
-              <option value="sv">Svenska (Swedish)</option>
-              <option value="ta">தமிழ் (Tamil)</option>
-              <option value="te">తెలుగు (Telugu)</option>
-              <option value="th">ไทย (Thai)</option>
-              <option value="tr">Türkçe (Turkish)</option>
-              <option value="uk">Українська (Ukrainian)</option>
-              <option value="vi">Tiếng Việt (Vietnamese)</option>
-            </select>
-          </label>
+              <md-select-option value="sq"><div slot="headline">Shqip (Albanian)</div></md-select-option>
+              <md-select-option value="ar"><div slot="headline">العربية (Arabic)</div></md-select-option>
+              <md-select-option value="az"><div slot="headline">Azərbaycan (Azerbaijani)</div></md-select-option>
+              <md-select-option value="bn"><div slot="headline">বাংলা (Bengali)</div></md-select-option>
+              <md-select-option value="eu"><div slot="headline">Euskara (Basque)</div></md-select-option>
+              <md-select-option value="bs"><div slot="headline">Bosanski (Bosnian)</div></md-select-option>
+              <md-select-option value="bg"><div slot="headline">Български (Bulgarian)</div></md-select-option>
+              <md-select-option value="ca"><div slot="headline">Català (Catalan)</div></md-select-option>
+              <md-select-option value="zh-CN"><div slot="headline">简体中文 (Chinese Simplified)</div></md-select-option>
+              <md-select-option value="zh-TW"><div slot="headline">繁體中文 (Chinese Traditional)</div></md-select-option>
+              <md-select-option value="hr"><div slot="headline">Hrvatski (Croatian)</div></md-select-option>
+              <md-select-option value="cs"><div slot="headline">Čeština (Czech)</div></md-select-option>
+              <md-select-option value="da"><div slot="headline">Dansk (Danish)</div></md-select-option>
+              <md-select-option value="nl"><div slot="headline">Nederlands (Dutch)</div></md-select-option>
+              <md-select-option value="en"><div slot="headline">English</div></md-select-option>
+              <md-select-option value="et"><div slot="headline">Eesti (Estonian)</div></md-select-option>
+              <md-select-option value="fi"><div slot="headline">Suomi (Finnish)</div></md-select-option>
+              <md-select-option value="fr"><div slot="headline">Français (French)</div></md-select-option>
+              <md-select-option value="gl"><div slot="headline">Galego (Galician)</div></md-select-option>
+              <md-select-option value="de"><div slot="headline">Deutsch (German)</div></md-select-option>
+              <md-select-option value="el"><div slot="headline">Ελληνικά (Greek)</div></md-select-option>
+              <md-select-option value="gu"><div slot="headline">ગુજરાતી (Gujarati)</div></md-select-option>
+              <md-select-option value="he"><div slot="headline">עברית (Hebrew)</div></md-select-option>
+              <md-select-option value="hi"><div slot="headline">हिन्दी (Hindi)</div></md-select-option>
+              <md-select-option value="hu"><div slot="headline">Magyar (Hungarian)</div></md-select-option>
+              <md-select-option value="is"><div slot="headline">Íslenska (Icelandic)</div></md-select-option>
+              <md-select-option value="id"><div slot="headline">Bahasa Indonesia (Indonesian)</div></md-select-option>
+              <md-select-option value="it"><div slot="headline">Italiano (Italian)</div></md-select-option>
+              <md-select-option value="ja"><div slot="headline">日本語 (Japanese)</div></md-select-option>
+              <md-select-option value="kn"><div slot="headline">ಕನ್ನಡ (Kannada)</div></md-select-option>
+              <md-select-option value="ko"><div slot="headline">한국어 (Korean)</div></md-select-option>
+              <md-select-option value="lv"><div slot="headline">Latviešu (Latvian)</div></md-select-option>
+              <md-select-option value="lt"><div slot="headline">Lietuvių (Lithuanian)</div></md-select-option>
+              <md-select-option value="ms"><div slot="headline">Bahasa Melayu (Malay)</div></md-select-option>
+              <md-select-option value="ml"><div slot="headline">മലയാളം (Malayalam)</div></md-select-option>
+              <md-select-option value="nb"><div slot="headline">Norsk bokmål (Norwegian Bokmål)</div></md-select-option>
+              <md-select-option value="fa"><div slot="headline">فارسی (Persian)</div></md-select-option>
+              <md-select-option value="pl"><div slot="headline">Polski (Polish)</div></md-select-option>
+              <md-select-option value="pt"><div slot="headline">Português (Portuguese)</div></md-select-option>
+              <md-select-option value="ro"><div slot="headline">Română (Romanian)</div></md-select-option>
+              <md-select-option value="ru"><div slot="headline">Русский (Russian)</div></md-select-option>
+              <md-select-option value="sr"><div slot="headline">Српски (Serbian)</div></md-select-option>
+              <md-select-option value="sk"><div slot="headline">Slovenčina (Slovak)</div></md-select-option>
+              <md-select-option value="sl"><div slot="headline">Slovenščina (Slovenian)</div></md-select-option>
+              <md-select-option value="es"><div slot="headline">Español (Spanish)</div></md-select-option>
+              <md-select-option value="sv"><div slot="headline">Svenska (Swedish)</div></md-select-option>
+              <md-select-option value="ta"><div slot="headline">தமிழ் (Tamil)</div></md-select-option>
+              <md-select-option value="te"><div slot="headline">తెలుగు (Telugu)</div></md-select-option>
+              <md-select-option value="th"><div slot="headline">ไทย (Thai)</div></md-select-option>
+              <md-select-option value="tr"><div slot="headline">Türkçe (Turkish)</div></md-select-option>
+              <md-select-option value="uk"><div slot="headline">Українська (Ukrainian)</div></md-select-option>
+              <md-select-option value="vi"><div slot="headline">Tiếng Việt (Vietnamese)</div></md-select-option>
+            </md-outlined-select>
           <div class="actions">
-            <button class="secondary" type="button" disabled={busy} onclick={clearTranslationCache}>{t("settingsPage.clearTranslationCacheBtn")}</button>
+            <!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions -->
+            <md-outlined-button type="button" disabled={busy} onclick={clearTranslationCache}>{t("settingsPage.clearTranslationCacheBtn")}</md-outlined-button>
           </div>
           {#if translationCacheStatus}
             <p style="margin: 0 26px 18px; font-size: 13px;">{translationCacheStatus}</p>
@@ -1008,7 +984,7 @@ import { locale, locales, t } from "#lib/i18n";
         </div>
       </section>
       <section class="settings-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="installer-cache-heading" style="margin-top: 24px;">
-        <h2 id="installer-cache-heading">{t("settingsPage.installerCache")}</h2>
+        <h2 id="installer-cache-heading" class="md-typescale-title-medium"><span class="ms section-icon" aria-hidden="true">download</span>{t("settingsPage.installerCache")}</h2>
         <div class="group-body">
           <p>{t("settingsPage.installerCacheDesc")}</p>
           <p class="installer-cache-summary">
@@ -1022,10 +998,12 @@ import { locale, locales, t } from "#lib/i18n";
             <p class="installer-cache-path">{installerCacheDirectory}</p>
           {/if}
           <div class="actions">
-            <button class="secondary" type="button" disabled={!ready || installerCacheBusy} onclick={() => void openInstallerCacheFolder()}>{t("settingsPage.openInstallerCacheFolder")}</button>
-            <button class="secondary" type="button" disabled={!ready || installerCacheBusy} onclick={() => void clearInstallerCache()}>
+            <!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions -->
+            <md-outlined-button type="button" disabled={!ready || installerCacheBusy} onclick={() => void openInstallerCacheFolder()}>{t("settingsPage.openInstallerCacheFolder")}</md-outlined-button>
+            <!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions -->
+            <md-outlined-button type="button" disabled={!ready || installerCacheBusy} onclick={() => void clearInstallerCache()}>
               {installerCacheBusy ? t("settingsPage.installerCacheClearing") : t("settingsPage.clearInstallerCacheBtn")}
-            </button>
+            </md-outlined-button>
           </div>
           {#if installerCacheStatus}
             <p role="status" aria-live="polite" style="font-size: 13px;">{installerCacheStatus}</p>
@@ -1034,7 +1012,7 @@ import { locale, locales, t } from "#lib/i18n";
       </section>
       {#if linuxPlatform}
       <section class="settings-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="packagekit-heading" style="margin-top: 24px;">
-        <h2 id="packagekit-heading">{t("packagekit.title")}</h2>
+        <h2 id="packagekit-heading" class="md-typescale-title-medium"><span class="ms section-icon" aria-hidden="true">package_2</span>{t("packagekit.title")}</h2>
         <div class="group-body">
           <p>{t("packagekit.subtitle")}</p>
           {#if packagekit.available === null}
@@ -1043,9 +1021,10 @@ import { locale, locales, t } from "#lib/i18n";
             <p role="status" aria-live="polite">{t("packagekit.notAvailable")}</p>
             {#if hostCapabilities?.flatpak}
               <div class="actions" style="margin-top: 12px;">
-                <button type="button" disabled={packagekit.busy} onclick={selectAndInstallPackageFiles}>
+                <!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions -->
+                <md-filled-tonal-button type="button" disabled={packagekit.busy} onclick={selectAndInstallPackageFiles}>
                   {t("packagekit.installFiles")}
-                </button>
+                </md-filled-tonal-button>
               </div>
             {:else}
               <p class="warning">{t("packagekit.notAvailableAction")}</p>
@@ -1058,23 +1037,28 @@ import { locale, locales, t } from "#lib/i18n";
               <li>{packagekit.roles.removePackages ? t("packagekit.removePackages") : t("packagekit.notSupported")}</li>
               <li>{packagekit.roles.updatePackages ? t("packagekit.updatePackages") : t("packagekit.notSupported")}</li>
             </ul>
-            <label class="field" style="margin-top: 16px;">{t("packagekit.packageNameLabel")}<input bind:value={packageQuery} disabled={packagekit.busy} placeholder={t("packagekit.packageNamePlaceholder")} autocomplete="off" spellcheck="false" /></label>
+            <md-outlined-text-field label={t("packagekit.packageNameLabel")} disabled={packagekit.busy} autocomplete="off" spellcheck="false" value={packageQuery} oninput={(event: Event) => { packageQuery = (event.currentTarget as HTMLInputElement).value as typeof packageQuery; }}></md-outlined-text-field>
             <div class="actions" style="margin-top: 16px;">
-              <button type="button" disabled={packagekit.busy || !packagekit.roles?.resolve || !packageQuery.trim()} onclick={() => void resolvePackage(packageQuery.trim())}>
+              <!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions -->
+              <md-filled-tonal-button type="button" disabled={packagekit.busy || !packagekit.roles?.resolve || !packageQuery.trim()} onclick={() => void resolvePackage(packageQuery.trim())}>
                 {t("packagekit.resolve")}
-              </button>
-              <button type="button" disabled={packagekit.busy || !packagekit.roles?.resolve || !packageQuery.trim()} onclick={() => void checkInstalledVersion(packageQuery.trim())}>
+              </md-filled-tonal-button>
+              <!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions -->
+              <md-filled-tonal-button type="button" disabled={packagekit.busy || !packagekit.roles?.resolve || !packageQuery.trim()} onclick={() => void checkInstalledVersion(packageQuery.trim())}>
                 {t("packagekit.installedVersion")}
-              </button>
-              <button type="button" disabled={packagekit.busy || !packagekit.roles?.installFiles} onclick={selectAndInstallPackageFiles}>
+              </md-filled-tonal-button>
+              <!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions -->
+              <md-filled-tonal-button type="button" disabled={packagekit.busy || !packagekit.roles?.installFiles} onclick={selectAndInstallPackageFiles}>
                 {t("packagekit.installFiles")}
-              </button>
-              <button type="button" disabled={packagekit.busy || !packagekit.roles?.removePackages || !packageQuery.trim()} onclick={() => void removePackages([packageQuery.trim()])}>
+              </md-filled-tonal-button>
+              <!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions -->
+              <md-filled-tonal-button type="button" disabled={packagekit.busy || !packagekit.roles?.removePackages || !packageQuery.trim()} onclick={() => void removePackages([packageQuery.trim()])}>
                 {t("packagekit.removePackages")}
-              </button>
-              <button type="button" disabled={packagekit.busy || !packagekit.roles?.updatePackages || !packageQuery.trim()} onclick={() => void updatePackages([packageQuery.trim()])}>
+              </md-filled-tonal-button>
+              <!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions -->
+              <md-filled-tonal-button type="button" disabled={packagekit.busy || !packagekit.roles?.updatePackages || !packageQuery.trim()} onclick={() => void updatePackages([packageQuery.trim()])}>
                 {t("packagekit.updatePackages")}
-              </button>
+              </md-filled-tonal-button>
             </div>
           {/if}
           {#if packagekit.status === "in-progress"}
@@ -1106,74 +1090,75 @@ import { locale, locales, t } from "#lib/i18n";
       </section>
       {/if}
       <section class="settings-group backup-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="backup-heading">
-        <h2 id="backup-heading">{t("settingsPage.backups")}</h2>
+        <h2 id="backup-heading" class="md-typescale-title-medium"><span class="ms section-icon" aria-hidden="true">backup</span>{t("settingsPage.backups")}</h2>
         <div class="group-body">
           <p>{t("settingsPage.backupDesc")}</p>
           <div class="actions">
-            <button disabled={!ready || busy} onclick={() => run(exportJson)}>{t("settingsPage.export")}</button>
-            <button disabled={!ready || busy} onclick={() => run(importJson)}>{t("settingsPage.import")}</button>
+            <!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions -->
+            <md-filled-tonal-button disabled={!ready || busy} onclick={() => run(exportJson)}>{t("settingsPage.export")}</md-filled-tonal-button>
+            <!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions -->
+            <md-filled-tonal-button disabled={!ready || busy} onclick={() => run(importJson)}>{t("settingsPage.import")}</md-filled-tonal-button>
           </div>
-          <label class="field">{t("settingsPage.importFromSharedGist")}
-            <input bind:value={sharedGist} disabled={busy} placeholder={t("settingsPage.sharedGistPlaceholder")} />
-          </label>
+          <md-outlined-text-field label={t("settingsPage.importFromSharedGist")} disabled={busy} value={sharedGist} oninput={(event: Event) => { sharedGist = (event.currentTarget as HTMLInputElement).value as typeof sharedGist; }}></md-outlined-text-field>
           <p>{t("settingsPage.importSharedDesc")}</p>
-          <div class="actions"><button class="secondary" disabled={!ready || busy || !sharedGist.trim()} onclick={() => runGithub(importSharedGist)}>{t("settingsPage.previewGistImport")}</button></div>
+          <div class="actions"><!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions --><md-outlined-button disabled={!ready || busy || !sharedGist.trim()} onclick={() => runGithub(importSharedGist)}>{t("settingsPage.previewGistImport")}</md-outlined-button></div>
         </div>
       </section>
 
 {#if pendingBackup}
       <section class="settings-group backup-group review-panel" aria-labelledby="preview-heading">
-        <h2 id="preview-heading">{t("settingsPage.reviewBackup")}</h2>
+        <h2 id="preview-heading" class="md-typescale-title-small">{t("settingsPage.reviewBackup")}</h2>
         <div class="group-body">
           <p>{t("settingsPage.appsExported", { count: pendingBackup.sources.length, date: pendingBackup.exportedAt })}</p>
           {#if pendingBackup.sources.length}
             <ul>{#each pendingBackup.sources.slice(0, 8) as source}<li>{source.repo}</li>{/each}</ul>
             {#if pendingBackup.sources.length > 8}<p>{t("settingsPage.andMoreApps", { count: pendingBackup.sources.length - 8 })}</p>{/if}
           {/if}
-          <label class="field">{t("settingsPage.importBehavior")}
-            <select bind:value={importMode} disabled={busy}>
-              <option value="merge">{t("settingsPage.mergeOption")}</option>
-              <option value="replace">{t("settingsPage.replaceOption")}</option>
-            </select>
-          </label>
+          <md-outlined-select label={t("settingsPage.importBehavior")} value={importMode} disabled={busy} onchange={(event: Event) => { importMode = (event.currentTarget as HTMLInputElement).value as typeof importMode; }}>
+              <md-select-option value="merge"><div slot="headline">{t("settingsPage.mergeOption")}</div></md-select-option>
+              <md-select-option value="replace"><div slot="headline">{t("settingsPage.replaceOption")}</div></md-select-option>
+            </md-outlined-select>
           {#if importMode === "replace"}<p class="warning">{t("settingsPage.replaceWarning")}</p>{/if}
-          <label class="check-field"><input type="checkbox" bind:checked={applyPreferences} disabled={busy} />{t("settingsPage.applyPreferences")}</label>
+          <!-- svelte-ignore a11y_label_has_associated_control -->
+          <label class="check-field"><md-switch selected={applyPreferences} disabled={busy} onchange={(event: Event) => { applyPreferences = (event.currentTarget as HTMLElement & { selected: boolean }).selected; }} aria-label={t("settingsPage.applyPreferences")}></md-switch>{t("settingsPage.applyPreferences")}</label>
           <p>{t("settingsPage.backupPrefs", { background: pendingBackup.settings.backgroundEnabled ? "on" : "off", startOnLogin: pendingBackup.settings.startOnLogin ? "on" : "off" })}</p>
           <p>{t("settingsPage.identifiersPreserved")}</p>
           <div class="actions">
-            <button disabled={busy} onclick={() => run(applyImport)}>{t("settingsPage.confirmImport")}</button>
-            <button class="secondary" disabled={busy} onclick={() => pendingBackup = null}>{t("settingsPage.cancel")}</button>
+            <!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions -->
+            <md-filled-button disabled={busy} onclick={() => run(applyImport)}>{t("settingsPage.confirmImport")}</md-filled-button>
+            <!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions -->
+            <md-text-button disabled={busy} onclick={() => pendingBackup = null}>{t("settingsPage.cancel")}</md-text-button>
           </div>
         </div>
       </section>
     {/if}
 
 <section class="settings-group backup-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="github-heading">
-        <h2 id="github-heading">{t("settingsPage.githubBackups")}</h2>
+        <h2 id="github-heading" class="md-typescale-title-medium"><span class="ms section-icon" aria-hidden="true">cloud</span>{t("settingsPage.githubBackups")}</h2>
         <div class="group-body">
           <p>{t("settingsPage.githubDesc")}</p>
           {#if githubBusy}<p role="status" aria-live="polite">{connectionStatus || t("settingsPage.working")}</p>{/if}
           {#if login}
-            <div class="account-row"><strong>{t("settingsPage.connectedAs", { login })}</strong><button class="secondary" disabled={busy} onclick={() => runGithub(disconnect)}>{t("settingsPage.disconnect")}</button></div>
+            <div class="account-row"><strong>{t("settingsPage.connectedAs", { login })}</strong><!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions --><md-outlined-button disabled={busy} onclick={() => runGithub(disconnect)}>{t("settingsPage.disconnect")}</md-outlined-button></div>
             <p>{t("settingsPage.signInStored")}</p>
             {#if !backupsLoaded}
               <p>{t("settingsPage.loadBackupsDesc")}</p>
-              <div class="actions"><button disabled={busy} onclick={() => runGithub(loadGists)}>{t("settingsPage.loadBackups")}</button></div>
+              <div class="actions"><!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions --><md-filled-tonal-button disabled={busy} onclick={() => runGithub(loadGists)}>{t("settingsPage.loadBackups")}</md-filled-tonal-button></div>
             {:else if !gists.length}
               <p>{t("settingsPage.createBackupDesc")}</p>
               {@render backupVisibility()}
               <div class="actions">
-                <button disabled={!ready || busy} onclick={() => runGithub(() => uploadGist(null))}>{t("settingsPage.createBackup")}</button>
-                <button class="secondary" disabled={busy} onclick={() => runGithub(loadGists)}>{t("settingsPage.refresh")}</button>
+                <!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions -->
+                <md-filled-tonal-button disabled={!ready || busy} onclick={() => runGithub(() => uploadGist(null))}>{t("settingsPage.createBackup")}</md-filled-tonal-button>
+                <!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions -->
+                <md-outlined-button disabled={busy} onclick={() => runGithub(loadGists)}>{t("settingsPage.refresh")}</md-outlined-button>
               </div>
             {:else}
               {#if gists.length > 1}
-                <label class="field">{t("settingsPage.mainBackup")}
-                  <select value={selectedGist} disabled={busy} onchange={(event) => selectMainBackup(event.currentTarget.value)}>
-                    <option value="">{t("settingsPage.chooseMainBackup")}</option>
-                    {#each gists as gist}<option value={gist.id}>{t("settingsPage.backupDescription", { description: gist.description || t("settingsPage.updainiumBackup"), date: new Date(gist.updated_at).toLocaleString(), id: gist.id.slice(0, 8), visibility: gist.public ? t("settingsPage.public") : t("settingsPage.secret") })}</option>{/each}
-                  </select>
-                </label>
+                <md-outlined-select label={t("settingsPage.mainBackup")} value={selectedGist} disabled={busy} onchange={(event: Event) => selectMainBackup((event.currentTarget as HTMLInputElement).value)}>
+                    <md-select-option value=""><div slot="headline">{t("settingsPage.chooseMainBackup")}</div></md-select-option>
+                    {#each gists as gist}<md-select-option value={gist.id}><div slot="headline">{t("settingsPage.backupDescription", { description: gist.description || t("settingsPage.updainiumBackup"), date: new Date(gist.updated_at).toLocaleString(), id: gist.id.slice(0, 8), visibility: gist.public ? t("settingsPage.public") : t("settingsPage.secret") })}</div></md-select-option>{/each}
+                  </md-outlined-select>
                 <p>{t("settingsPage.backupChoiceRemembered")}</p>
               {/if}
               {#if mainBackup}
@@ -1183,33 +1168,39 @@ import { locale, locales, t } from "#lib/i18n";
                 <p>{t("settingsPage.selectGistToUpdate")}</p>
               {/if}
               <div class="actions">
-                <button disabled={!ready || busy || !mainBackup} onclick={() => runGithub(prepareUpdate)}>{t("settingsPage.updateBackup")}</button>
-                <button class="secondary" disabled={!ready || busy || !mainBackup} onclick={() => runGithub(prepareRestore)}>{t("settingsPage.restoreBackup")}</button>
-                <button class="secondary" disabled={busy || !mainBackup} onclick={() => runGithub(() => openGist(selectedGist))}>{t("settingsPage.openGist")}</button>
-                <button class="secondary" disabled={busy} onclick={() => runGithub(loadGists)}>{t("settingsPage.refresh")}</button>
+                <!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions -->
+                <md-filled-tonal-button disabled={!ready || busy || !mainBackup} onclick={() => runGithub(prepareUpdate)}>{t("settingsPage.updateBackup")}</md-filled-tonal-button>
+                <!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions -->
+                <md-outlined-button disabled={!ready || busy || !mainBackup} onclick={() => runGithub(prepareRestore)}>{t("settingsPage.restoreBackup")}</md-outlined-button>
+                <!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions -->
+                <md-outlined-button disabled={busy || !mainBackup} onclick={() => runGithub(() => openGist(selectedGist))}>{t("settingsPage.openGist")}</md-outlined-button>
+                <!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions -->
+                <md-outlined-button disabled={busy} onclick={() => runGithub(loadGists)}>{t("settingsPage.refresh")}</md-outlined-button>
               </div>
               {#if confirmUpload && mainBackup}
                 <div class="upload-confirm">
                   <p>{t("settingsPage.latestBackupUpdated", { date: new Date(mainBackup.updated_at).toLocaleString() })}</p>
                   <p>{t("settingsPage.uploadCurrentAsRevision")}</p>
                   <div class="actions">
-                    <button disabled={busy} onclick={() => runGithub(() => uploadGist(selectedGist))}>{t("settingsPage.confirmUpdate")}</button>
-                    <button class="secondary" disabled={busy} onclick={() => confirmUpload = false}>{t("settingsPage.cancel")}</button>
+                    <!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions -->
+                    <md-filled-button disabled={busy} onclick={() => runGithub(() => uploadGist(selectedGist))}>{t("settingsPage.confirmUpdate")}</md-filled-button>
+                    <!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions -->
+                    <md-text-button disabled={busy} onclick={() => confirmUpload = false}>{t("settingsPage.cancel")}</md-text-button>
                   </div>
                 </div>
               {/if}
               {#if showRestore}
                 <div class="upload-confirm">
-                  <label class="field">{t("settingsPage.versionToRestore")}
-                    <select bind:value={selectedRevision} disabled={busy}>
-                      <option value="">{t("settingsPage.latestVersion")}</option>
-                      {#each revisions.slice(1) as revision}<option value={revision.version}>{t("settingsPage.revisionOption", { date: new Date(revision.committed_at).toLocaleString(), id: revision.version.slice(0, 8) })}</option>{/each}
-                    </select>
-                  </label>
+                  <md-outlined-select label={t("settingsPage.versionToRestore")} value={selectedRevision} disabled={busy} onchange={(event: Event) => { selectedRevision = (event.currentTarget as HTMLInputElement).value as typeof selectedRevision; }}>
+                      <md-select-option value=""><div slot="headline">{t("settingsPage.latestVersion")}</div></md-select-option>
+                      {#each revisions.slice(1) as revision}<md-select-option value={revision.version}><div slot="headline">{t("settingsPage.revisionOption", { date: new Date(revision.committed_at).toLocaleString(), id: revision.version.slice(0, 8) })}</div></md-select-option>{/each}
+                    </md-outlined-select>
                   <p>{t("settingsPage.chooseLatestOrOlder")}</p>
                   <div class="actions">
-                    <button disabled={busy} onclick={() => runGithub(downloadGist)}>{t("settingsPage.previewRestore")}</button>
-                    <button class="secondary" disabled={busy} onclick={() => showRestore = false}>{t("settingsPage.cancel")}</button>
+                    <!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions -->
+                    <md-filled-tonal-button disabled={busy} onclick={() => runGithub(downloadGist)}>{t("settingsPage.previewRestore")}</md-filled-tonal-button>
+                    <!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions -->
+                    <md-text-button disabled={busy} onclick={() => showRestore = false}>{t("settingsPage.cancel")}</md-text-button>
                   </div>
                 </div>
               {/if}
@@ -1217,44 +1208,48 @@ import { locale, locales, t } from "#lib/i18n";
                 <summary>{t("settingsPage.createSeparateBackup")}</summary>
                 <p>{t("settingsPage.separateBackupDesc")}</p>
                 {@render backupVisibility()}
-                <div class="actions"><button class="secondary" disabled={!ready || busy} onclick={() => runGithub(() => uploadGist(null))}>{t("settingsPage.createSeparateBackupBtn")}</button></div>
+                <div class="actions"><!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions --><md-outlined-button disabled={!ready || busy} onclick={() => runGithub(() => uploadGist(null))}>{t("settingsPage.createSeparateBackupBtn")}</md-outlined-button></div>
               </details>
             {/if}
           {:else}
             <p>{t("settingsPage.createTokenDesc")}</p>
             <div class="actions">
-              <button type="button" class="secondary" disabled={busy} onclick={() => runGithub(() => openUrl("https://github.com/settings/tokens/new?scopes=gist&description=Updainium"))}>{t("settingsPage.createGithubToken")}</button>
+              <!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions -->
+              <md-outlined-button type="button" disabled={busy} onclick={() => runGithub(() => openUrl("https://github.com/settings/tokens/new?scopes=gist&description=Updainium"))}>{t("settingsPage.createGithubToken")}</md-outlined-button>
             </div>
             <form onsubmit={(event) => { event.preventDefault(); if (accessToken.trim()) void runGithub(connectToken); }}>
-              <label class="field">{t("settingsPage.githubTokenLabel")}<input type="password" bind:value={accessToken} disabled={busy} autocomplete="off" spellcheck="false" /></label>
-              <div class="actions"><button type="submit" disabled={busy || !accessToken.trim()}>{githubBusy ? t("settingsPage.connecting") : t("settingsPage.connectToken")}</button></div>
+              <md-outlined-text-field label={t("settingsPage.githubTokenLabel")} type="password" disabled={busy} autocomplete="off" spellcheck="false" value={accessToken} oninput={(event: Event) => { accessToken = (event.currentTarget as HTMLInputElement).value as typeof accessToken; }}></md-outlined-text-field>
+              <div class="actions"><md-filled-button type="submit" disabled={busy || !accessToken.trim()}>{githubBusy ? t("settingsPage.connecting") : t("settingsPage.connectToken")}</md-filled-button></div>
             </form>
           {/if}
         </div>
       </section>
 
 <section class="settings-group backup-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="api-token-heading">
-        <h2 id="api-token-heading">{t("settingsPage.apiToken")}</h2>
+        <h2 id="api-token-heading" class="md-typescale-title-medium"><span class="ms section-icon" aria-hidden="true">key</span>{t("settingsPage.apiToken")}</h2>
         <div class="group-body">
           <p>{t("settingsPage.apiTokenDesc")}</p>
           {#if apiTokenSaved}
             <div class="account-row">
               <strong>{t("settingsPage.apiTokenSaved")}</strong>
-              <button class="secondary" disabled={busy} onclick={clearApiToken}>{apiTokenBusy ? t("settingsPage.removing") : t("settingsPage.removeToken")}</button>
+              <!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions -->
+              <md-outlined-button disabled={busy} onclick={clearApiToken}>{apiTokenBusy ? t("settingsPage.removing") : t("settingsPage.removeToken")}</md-outlined-button>
             </div>
             <p>{t("settingsPage.apiTokenStored")}</p>
           {:else}
             <p>{t("settingsPage.createTokenNoScopes")}</p>
             <div class="actions">
-              <button type="button" class="secondary" disabled={busy} onclick={() => void openUrl("https://github.com/settings/tokens/new?description=Updainium")}>{t("settingsPage.createGithubTokenAlt")}</button>
+              <!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions -->
+              <md-outlined-button type="button" disabled={busy} onclick={() => void openUrl("https://github.com/settings/tokens/new?description=Updainium")}>{t("settingsPage.createGithubTokenAlt")}</md-outlined-button>
             </div>
             <form onsubmit={(event) => { event.preventDefault(); if (apiToken.trim()) void saveApiToken(); }}>
-              <label class="field">{t("settingsPage.githubTokenLabel2")}<input type="password" bind:value={apiToken} disabled={busy} autocomplete="off" spellcheck="false" /></label>
-              <div class="actions"><button type="submit" disabled={busy || !apiToken.trim()}>{apiTokenBusy ? t("settingsPage.verifying") : t("settingsPage.saveToken")}</button></div>
+              <md-outlined-text-field label={t("settingsPage.githubTokenLabel2")} type="password" disabled={busy} autocomplete="off" spellcheck="false" value={apiToken} oninput={(event: Event) => { apiToken = (event.currentTarget as HTMLInputElement).value as typeof apiToken; }}></md-outlined-text-field>
+              <div class="actions"><md-filled-button type="submit" disabled={busy || !apiToken.trim()}>{apiTokenBusy ? t("settingsPage.verifying") : t("settingsPage.saveToken")}</md-filled-button></div>
             </form>
           {/if}
         </div>
       </section>
+      {/if}<!-- end showAdvancedSettings -->
       {#if busy}<p role="status" class="busy-status">{t("settingsPage.working")}</p>{/if}
   </section>
 </main>
@@ -1264,7 +1259,7 @@ import { locale, locales, t } from "#lib/i18n";
   <div class="group-body">
     <div class="progress-track" aria-hidden="true"><span></span></div>
     <p role="status" aria-live="polite">{connectionStatus || t("settingsPage.waitingForGithub")}</p>
-    <div class="actions"><button class="secondary" disabled={cancellingGithub} onclick={cancelGithub}>{cancellingGithub ? t("settingsPage.cancelling") : t("settingsPage.cancel")}</button></div>
+    <div class="actions"><!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions --><md-text-button disabled={cancellingGithub} onclick={cancelGithub}>{cancellingGithub ? t("settingsPage.cancelling") : t("settingsPage.cancel")}</md-text-button></div>
   </div>
 </dialog>
 {#if releaseNotesTranslationConfirmOpen}
@@ -1280,10 +1275,12 @@ import { locale, locales, t } from "#lib/i18n";
         </div>
       {/if}
       <div class="actions">
-        <button class="secondary" type="button" disabled={releaseNotesTranslationPending} onclick={cancelReleaseNotesTranslation}>{t("settingsPage.cancel")}</button>
-        <button type="button" disabled={releaseNotesTranslationPending} onclick={confirmReleaseNotesTranslation}>
+        <!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions -->
+        <md-text-button type="button" disabled={releaseNotesTranslationPending} onclick={cancelReleaseNotesTranslation}>{t("settingsPage.cancel")}</md-text-button>
+        <!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions -->
+        <md-filled-tonal-button type="button" disabled={releaseNotesTranslationPending} onclick={confirmReleaseNotesTranslation}>
           {releaseNotesTranslationPending ? t("settingsPage.downloading") : t("settingsPage.downloadAndEnable")}
-        </button>
+        </md-filled-tonal-button>
       </div>
     </div>
   </dialog>
@@ -1291,8 +1288,7 @@ import { locale, locales, t } from "#lib/i18n";
 
 <style>
   :global(*) { box-sizing: border-box; }
-  :global(:root) { --page: #fff8ff; --surface: #f7f0f8; --surface-raised: #fffaff; --surface-muted: #eee7f0; --text: #24212a; --muted: #56515d; --subtle: #817b87; --border: #e9e0ec; --accent: #705394; }
-  :global(body) { margin: 0; color: var(--text); background: var(--page); font-family: "Roboto", "Segoe UI", sans-serif; font-size: 14px; -webkit-font-smoothing: antialiased; }
+  :global(body) { margin: 0; color: var(--text); background: var(--page); font-family: "Roboto", sans-serif; font-size: 14px; -webkit-font-smoothing: antialiased; }
   .settings-page { min-height: 100vh; }
   .github-progress { width: min(440px, calc(100vw - 40px)); padding: 0; border: 1px solid var(--border); border-radius: 24px; color: var(--text); background: var(--surface-raised); box-shadow: 0 16px 64px #0004; }
   .github-progress::backdrop { background: #0006; }
@@ -1308,18 +1304,8 @@ import { locale, locales, t } from "#lib/i18n";
   .group-body .installer-cache-path { margin: 6px 0 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow-wrap: anywhere; }
   .group-body ul { padding-left: 22px; line-height: 1.7; overflow-wrap: anywhere; }
   .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
-  button { border: 1px solid transparent; border-radius: 22px; padding: 11px 18px; background: var(--accent); color: var(--page); font: inherit; font-weight: 500; cursor: pointer; }
-  button.secondary { color: var(--text); border-color: var(--border); background: var(--surface-raised); }
-  button:disabled { opacity: .5; cursor: default; }
-  button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-  .field { display: grid; gap: 8px; margin: 16px 0; font-weight: 500; }
-  .field input, .field select { width: 100%; min-width: 0; padding: 12px 16px; border: 1px solid var(--border); border-radius: 12px; color: var(--text); background: var(--surface-raised); font: inherit; transition: border-color .16s ease, box-shadow .16s ease; }
-  .field select { appearance: none; -webkit-appearance: none; -moz-appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='%2356515d' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; background-size: 20px; padding-right: 40px; cursor: pointer; }
-  .field select:hover:not(:disabled) { border-color: var(--accent); }
-  .field select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent); }
-  .field select:disabled { opacity: .5; cursor: default; }
+  input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
   .check-field { display: flex; align-items: center; gap: 10px; margin: 20px 0 0; }
-  .check-field input { accent-color: var(--accent); }
   .account-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; }
   .additional-backup { margin-top: 24px; }
   .additional-backup summary { cursor: pointer; color: var(--muted); }
@@ -1337,7 +1323,6 @@ import { locale, locales, t } from "#lib/i18n";
   .settings-group { max-width: 760px; overflow: hidden; border: 1px solid transparent; border-radius: 24px; background: var(--surface); }
   .settings-group { transition: opacity .2s ease; }
   .release-notes-translation-legend { margin: 12px 0 0; padding: 0; color: var(--muted, #56515d); font-size: 13px; line-height: 1.5; }
-  .settings-group .field { margin-top: 12px; }
   .release-notes-translation-dialog { width: min(480px, calc(100vw - 40px)); padding: 0; border: 1px solid var(--border); border-radius: 24px; color: var(--text); background: var(--surface-raised); box-shadow: 0 16px 64px #0004; }
   .release-notes-translation-dialog::backdrop { background: #0006; }
   .release-notes-translation-dialog h2 { margin: 0; padding: 22px 26px 12px; color: var(--text); font-size: 20px; font-weight: 500; }
@@ -1373,21 +1358,12 @@ import { locale, locales, t } from "#lib/i18n";
   .setting-copy { display: grid; gap: 6px; }
   .setting-copy strong { color: var(--text); font-size: 15px; font-weight: 500; }
   .setting-copy span { color: var(--muted); font-size: 13px; line-height: 1.45; }
-  .material-switch { position: relative; display: grid; width: 52px; height: 32px; flex: 0 0 auto; place-items: center; }
-  .material-switch input { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-  .switch-track { display: flex; width: 52px; height: 32px; align-items: center; padding: 0 4px; border: 2px solid var(--muted); border-radius: 16px; background: transparent; transition: background .16s ease, border-color .16s ease; }
-  .switch-track::before { width: 16px; height: 16px; border-radius: 50%; background: var(--muted); content: ""; transition: width .16s ease, height .16s ease, transform .16s ease, background .16s ease; }
-  .material-switch input:checked + .switch-track { border-color: var(--accent); background: var(--accent); }
-  .material-switch input:checked + .switch-track::before { width: 24px; height: 24px; transform: translateX(18px); background: var(--surface-raised); }
-  .material-switch input:focus-visible + .switch-track { outline: 3px solid color-mix(in srgb, var(--accent) 35%, transparent); outline-offset: 3px; }
-  .material-switch input:disabled { cursor: wait; }
-  .material-switch input:disabled + .switch-track { opacity: .55; }
   @media (max-width: 760px) {
     .content { padding: 48px 20px 40px; }
     .page-heading { margin-bottom: 24px; }
     .back-button { width: 34px; height: 34px; }
     h1 { font-size: 30px; }
-    .settings-group { border-radius: 22px; }
+    .settings-group { border-radius: 24px; }
     h2 { padding: 19px 20px 10px; }
     .setting-row { min-height: 78px; gap: 14px; padding: 15px 20px; }
   }
@@ -1397,6 +1373,33 @@ import { locale, locales, t } from "#lib/i18n";
     .setting-copy span { max-width: 250px; }
   }
   @media (prefers-color-scheme: dark) {
-    :global(:root) { --page: #151217; --surface: #201d23; --surface-raised: #252128; --surface-muted: #302b34; --text: #f0eaf3; --muted: #c4bbc9; --subtle: #a29aa8; --border: #39333d; --accent: #d2b7ff; }
   }
+
+  .advanced-settings-toggle-row {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .advanced-settings-toggle-row .adv-toggle {
+    width: 100%;
+  }
+  .adv-chevron {
+    transition: transform .2s ease;
+    flex: 0 0 auto;
+    fill: currentColor;
+  }
+  .adv-chevron.expanded { transform: rotate(180deg); }
+  .adv-settings-hint {
+    margin: 0 2px;
+    color: var(--subtle);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  .section-icon { display: inline-flex; vertical-align: -5px; margin-right: 8px; font-size: 22px; color: var(--accent); }
+  .section-guide { margin: 0 0 14px; padding: 0 26px; color: var(--muted); font-size: 14px; line-height: 1.55; }
+  md-icon.adv-chevron { display: inline-block; transition: transform .2s ease; }
+  md-icon.adv-chevron.expanded { transform: rotate(180deg); }
+  .group-body :global(md-outlined-text-field), .group-body :global(md-outlined-select) { display: flex; margin: 16px 0; }
 </style>

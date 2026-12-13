@@ -485,7 +485,9 @@ async fn install_deb_package(app: tauri::AppHandle, path: String) -> Result<(), 
     #[cfg(target_os = "linux")]
     {
         if host::is_flatpak() {
-            return Err("Installing packages with a command is not available inside Flatpak.".into());
+            return Err(
+                "Installing packages with a command is not available inside Flatpak.".into(),
+            );
         }
         let cache = fs::canonicalize(cache_directory(&app)?).map_err(|error| error.to_string())?;
         let package = fs::canonicalize(&path).map_err(|error| error.to_string())?;
@@ -979,21 +981,43 @@ fn linux_package_format() -> Option<String> {
             .join(" ");
         let matches_any = |families: &[&str]| families.iter().any(|family| ids.contains(family));
         if matches_any(&[
-            "debian", "ubuntu", "mint", "apt", "pop", "elementary", "zorin", "deepin", "kali",
-            "mx", "antix", "voyager", "pardus", "trisquel",
+            "debian",
+            "ubuntu",
+            "mint",
+            "apt",
+            "pop",
+            "elementary",
+            "zorin",
+            "deepin",
+            "kali",
+            "mx",
+            "antix",
+            "voyager",
+            "pardus",
+            "trisquel",
         ]) {
             return Some(".deb".to_owned());
         }
         if matches_any(&[
-            "fedora", "rhel", "redhat", "centos", "rocky", "alma", "suse", "mageia", "mandriva",
-            "amzn", "azurelinux", "nobara", "ultramarine",
+            "fedora",
+            "rhel",
+            "redhat",
+            "centos",
+            "rocky",
+            "alma",
+            "suse",
+            "mageia",
+            "mandriva",
+            "amzn",
+            "azurelinux",
+            "nobara",
+            "ultramarine",
         ]) {
             return Some(".rpm".to_owned());
         }
         None
     }
 }
-
 
 #[tauri::command]
 async fn identify_installed_app_identifier(app_name: String) -> Result<Option<String>, String> {
@@ -1310,8 +1334,6 @@ fn identify_windows_app_identifier(app_name: &str) -> Result<Option<String>, Str
     Ok(unique_identifier(identifiers))
 }
 
-/// Identifies an installed package by name through PackageKit, which stays
-/// reachable from inside the Flatpak sandbox even though dpkg/rpm are not.
 #[cfg(target_os = "linux")]
 async fn identify_linux_app_identifier_packagekit(
     app_name: &str,
@@ -1416,12 +1438,15 @@ fn get_installed_package_format(identifier: String) -> Result<Option<String>, St
 #[cfg(target_os = "linux")]
 fn installed_linux_package_format(identifier: &str) -> Result<Option<String>, String> {
     if host::is_flatpak() {
-        // dpkg/rpm are not reachable from the sandbox, but `/run/host/os-release`
-        // still tells us which native package format the host uses.
         return Ok(linux_package_format().map(|format| format.trim_start_matches('.').to_owned()));
     }
     match Command::new("dpkg-query")
-        .args(["--show", "--showformat=${db:Status-Status}", "--", identifier])
+        .args([
+            "--show",
+            "--showformat=${db:Status-Status}",
+            "--",
+            identifier,
+        ])
         .output()
     {
         Ok(output) => {
@@ -1935,8 +1960,6 @@ async fn resume_download(app: tauri::AppHandle, download_id: String) -> Result<(
 }
 
 #[tauri::command]
-// Tauri exposes command arguments as a flat object, so this boundary keeps the
-// frontend call sites direct instead of nesting options in a struct.
 #[allow(clippy::too_many_arguments)]
 async fn download_release_asset_resilient(
     app: tauri::AppHandle,
@@ -2419,7 +2442,6 @@ fn clear_installer_cache(app: tauri::AppHandle) -> Result<InstallerCacheCleanup,
         freed_bytes += removed.bytes;
     }
 
-    // Remove partial downloads and orphaned metadata left behind by interrupted downloads.
     for entry in fs::read_dir(&directory).map_err(|error| error.to_string())? {
         let entry = entry.map_err(|error| error.to_string())?;
         let path = entry.path();

@@ -28,7 +28,7 @@
   <img src="./static/os/linux.png"> Linux (DEB x64)
 </a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium-1.6.5-1.x86_64.rpm">
   <img src="./static/os/linux.png"> Linux (RPM x64)
-</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/download/v1.7.0-beta.1/Updainium_1.7.0-beta.1_x86_64.flatpak">
+</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/download/v1.7.0-beta.2/Updainium_1.7.0-beta.2_x86_64.flatpak">
   <img src="./static/os/linux.png"> Linux (Flatpak x64) <img src="./static/beta.png" alt="Beta" title="Beta: Flatpak still needs detailed testing" width="16" height="16">
 </a>
 <br>
@@ -36,7 +36,7 @@
   <img src="./static/os/linux.png"> Linux (DEB ARM64)
 </a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium-1.6.5-1.aarch64.rpm">
   <img src="./static/os/linux.png"> Linux (RPM ARM64)
-</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/download/v1.7.0-beta.1/Updainium_1.7.0-beta.1_aarch64.flatpak">
+</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/download/v1.7.0-beta.2/Updainium_1.7.0-beta.2_aarch64.flatpak">
   <img src="./static/os/linux.png"> Linux (Flatpak ARM64) <img src="./static/beta.png" alt="Beta" title="Beta: Flatpak still needs detailed testing" width="16" height="16">
 </a>
 <br>
@@ -56,7 +56,7 @@
 
 Open-source desktop app updater for Windows, macOS, and Linux — track and update software directly from official GitHub, GitLab, Gitea, Forgejo, and Codeberg releases.
 
-[![GitHub Stars](https://img.shields.io/github/stars/livrasand/Updainium?style=flat&logo=github)](https://github.com/livrasand/Updainium/stargazers) [![Downloads](https://img.shields.io/github/downloads/livrasand/Updainium/total)](https://github.com/livrasand/Updainium/releases) [![GitHub Sponsors](https://img.shields.io/github/sponsors/livrasand?style=flat&logo=githubsponsors&labelColor=white&color=white)](https://github.com/sponsors/livrasand) 
+[![Downloads](https://img.shields.io/github/downloads/livrasand/Updainium/total)](https://github.com/livrasand/Updainium/releases) [![GitHub Sponsors](https://img.shields.io/github/sponsors/livrasand?style=flat&logo=githubsponsors&labelColor=white&color=white)](https://github.com/sponsors/livrasand) 
 [![Docs](https://img.shields.io/badge/The%20Wiki-📖-brightgreen.svg)](https://github.com/livrasand/Updainium/wiki) [![Installation](https://img.shields.io/badge/Installation-Guide-blue.svg)](https://github.com/livrasand/Updainium/wiki/Installation) [![Limitations](https://img.shields.io/badge/Known-Limitations-orange.svg)](docs/limitations.md) [![#updainium:matrix.org](https://img.shields.io/matrix/updainium:matrix.org.svg?server_fqdn=matrix.org&label=%23updainium:matrix.org&logo=matrix)](https://matrix.to/#/#updainium:matrix.org)
 
 ## What is Updainium?
