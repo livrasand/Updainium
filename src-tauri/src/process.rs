@@ -13,6 +13,163 @@ pub struct RunningAppState {
 const QUIT_TIMEOUT: Duration = Duration::from_secs(15);
 const QUIT_POLL_INTERVAL: Duration = Duration::from_millis(500);
 
+/// Pure helpers for resolving an installed app's launch command. They live
+/// outside the Linux platform module so the unit tests also run on
+/// non-Linux development machines.
+#[cfg(any(target_os = "linux", test))]
+mod launch_resolution {
+    /// Executable names to try when resolving an app: the process name,
+    /// its lowercase form, then the package identifier and its lowercase
+    /// form. Linux filesystems are case-sensitive, and the process name
+    /// often comes from a repository or display name whose capitalization
+    /// differs from the actual binary.
+    pub(crate) fn executable_candidates(
+        process_name: &str,
+        app_identifier: Option<&str>,
+    ) -> Vec<String> {
+        let mut candidates: Vec<String> = Vec::new();
+        let mut push = |candidate: Option<String>| {
+            if let Some(candidate) = candidate {
+                if !candidate.is_empty() && !candidates.contains(&candidate) {
+                    candidates.push(candidate);
+                }
+            }
+        };
+        push(Some(process_name.to_owned()));
+        push(Some(process_name.to_ascii_lowercase()));
+        if let Some(identifier) = app_identifier.map(str::trim).filter(|id| !id.is_empty()) {
+            push(Some(identifier.to_owned()));
+            push(Some(identifier.to_ascii_lowercase()));
+        }
+        candidates
+    }
+
+    /// Returns the first token of a desktop entry Exec value, honouring
+    /// the quoting rules of the Desktop Entry Specification.
+    pub(crate) fn first_exec_token(exec: &str) -> Option<String> {
+        let mut token = String::new();
+        let mut quote: Option<char> = None;
+        let mut started = false;
+        let mut characters = exec.chars();
+        while let Some(character) = characters.next() {
+            match quote {
+                Some(delimiter) => {
+                    if character == '\\' && delimiter == '"' {
+                        match characters.next() {
+                            Some(escaped) => {
+                                if !matches!(escaped, '"' | '\\' | '$' | '`') {
+                                    token.push('\\');
+                                }
+                                token.push(escaped);
+                            }
+                            None => return None,
+                        }
+                    } else if character == delimiter {
+                        quote = None;
+                    } else {
+                        token.push(character);
+                    }
+                    started = true;
+                }
+                None => {
+                    if character == '"' || character == '\'' {
+                        quote = Some(character);
+                        started = true;
+                    } else if character.is_whitespace() {
+                        if started {
+                            break;
+                        }
+                    } else {
+                        token.push(character);
+                        started = true;
+                    }
+                }
+            }
+        }
+        (!token.is_empty() && !is_field_code(&token)).then_some(token)
+    }
+
+    /// Converts a desktop entry Exec value into a launchable command: the
+    /// first token with any trailing launch field code removed.
+    pub(crate) fn desktop_exec_command(exec: &str) -> Option<String> {
+        let token = first_exec_token(exec)?;
+        let stripped = strip_trailing_field_code(&token);
+        (!stripped.is_empty()).then_some(stripped)
+    }
+
+    fn is_field_code(token: &str) -> bool {
+        let mut characters = token.chars();
+        matches!(characters.next(), Some('%'))
+            && matches!(
+                characters.next(),
+                Some('f' | 'F' | 'u' | 'U' | 'i' | 'c' | 'k')
+            )
+            && characters.next().is_none()
+    }
+
+    fn strip_trailing_field_code(token: &str) -> String {
+        let bytes = token.as_bytes();
+        if bytes.len() > 2 && bytes[bytes.len() - 2] == b'%' {
+            if matches!(
+                bytes[bytes.len() - 1],
+                b'f' | b'F' | b'u' | b'U' | b'i' | b'c' | b'k'
+            ) {
+                return token[..token.len() - 2].to_owned();
+            }
+        }
+        token.to_owned()
+    }
+
+    /// Reads a key from the [Desktop Entry] section of a .desktop file.
+    pub(crate) fn desktop_entry_field(content: &str, field: &str) -> Option<String> {
+        let mut in_section = false;
+        for line in content.lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            if line.starts_with('[') {
+                in_section = line == "[Desktop Entry]";
+                continue;
+            }
+            if !in_section {
+                continue;
+            }
+            let Some((key, value)) = line.split_once('=') else {
+                continue;
+            };
+            let key = key.trim();
+            if key.eq_ignore_ascii_case(field) && !key.contains('[') {
+                return Some(value.trim().to_owned());
+            }
+        }
+        None
+    }
+
+    /// Decides whether a .desktop file belongs to the app being resolved,
+    /// by desktop file stem or by its Name key, ignoring case.
+    pub(crate) fn desktop_entry_matches(
+        content: &str,
+        file_stem: &str,
+        process_name: &str,
+        app_identifier: Option<&str>,
+    ) -> bool {
+        if process_name.eq_ignore_ascii_case(file_stem)
+            || app_identifier.is_some_and(|identifier| {
+                identifier.eq_ignore_ascii_case(file_stem)
+            })
+        {
+            return true;
+        }
+        desktop_entry_field(content, "Name").is_some_and(|name| {
+            name.eq_ignore_ascii_case(process_name)
+                || app_identifier.is_some_and(|identifier| {
+                    name.eq_ignore_ascii_case(identifier)
+                })
+        })
+    }
+}
+
 pub fn validate_process_name(app_name: &str) -> Result<String, String> {
     let name = app_name.trim();
     if name.is_empty()
@@ -338,7 +495,7 @@ fn reopen_app(
     }
     #[cfg(target_os = "linux")]
     {
-        return open_linux(app_name, launch_path, arguments, environment);
+        return open_linux(app_name, app_identifier, launch_path, arguments, environment);
     }
     #[allow(unreachable_code)]
     Err("Relaunching apps is not supported on this operating system.".into())
@@ -398,6 +555,99 @@ fn windows_exe_basename(path: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn executable_candidates_cover_case_and_identifier() {
+        assert_eq!(
+            launch_resolution::executable_candidates("Termix", Some("termix")),
+            vec!["Termix".to_owned(), "termix".to_owned()]
+        );
+        assert_eq!(
+            launch_resolution::executable_candidates("Foo Bar", None),
+            vec!["Foo Bar".to_owned(), "foo bar".to_owned()]
+        );
+        assert_eq!(
+            launch_resolution::executable_candidates("termix", Some(" Termix-Pkg ")),
+            vec![
+                "termix".to_owned(),
+                "Termix-Pkg".to_owned(),
+                "termix-pkg".to_owned()
+            ]
+        );
+        assert_eq!(
+            launch_resolution::executable_candidates("termix", Some("  ")),
+            vec!["termix".to_owned()]
+        );
+    }
+
+    #[test]
+    fn desktop_exec_command_takes_first_token() {
+        assert_eq!(
+            launch_resolution::desktop_exec_command("/opt/Termix/termix %U").unwrap(),
+            "/opt/Termix/termix"
+        );
+        assert_eq!(
+            launch_resolution::desktop_exec_command("code --new-window %F").unwrap(),
+            "code"
+        );
+        assert_eq!(
+            launch_resolution::desktop_exec_command(r#""my app" --flag"#).unwrap(),
+            "my app"
+        );
+        assert_eq!(
+            launch_resolution::desktop_exec_command("  ").is_none(),
+            true
+        );
+        assert_eq!(launch_resolution::desktop_exec_command("%U").is_none(), true);
+    }
+
+    #[test]
+    fn desktop_entry_field_reads_only_desktop_entry_section() {
+        let content = "[Other Section]\nName=Wrong\n\n[Desktop Entry]\n# a comment\nName=Termix\nName[de]=Termixx\nExec=/opt/Termix/termix %U\nTryExec=termix\nHidden=false\n";
+        assert_eq!(
+            launch_resolution::desktop_entry_field(content, "Name").unwrap(),
+            "Termix"
+        );
+        assert_eq!(
+            launch_resolution::desktop_entry_field(content, "Exec").unwrap(),
+            "/opt/Termix/termix %U"
+        );
+        assert_eq!(
+            launch_resolution::desktop_entry_field(content, "TryExec").unwrap(),
+            "termix"
+        );
+        assert_eq!(
+            launch_resolution::desktop_entry_field(content, "Hidden").unwrap(),
+            "false"
+        );
+        assert_eq!(launch_resolution::desktop_entry_field(content, "Icon"), None);
+    }
+
+    #[test]
+    fn desktop_entry_matches_ignores_case() {
+        let content = "[Desktop Entry]\nName=Termix\nExec=/opt/Termix/termix %U\n";
+        assert!(launch_resolution::desktop_entry_matches(
+            content, "termix", "Termix", None
+        ));
+        assert!(launch_resolution::desktop_entry_matches(
+            content,
+            "unrelated",
+            "TERMIX",
+            None
+        ));
+        assert!(launch_resolution::desktop_entry_matches(
+            content,
+            "unrelated",
+            "Something Else",
+            Some("termix")
+        ));
+        assert!(!launch_resolution::desktop_entry_matches(
+            content,
+            "unrelated",
+            "Other App",
+            Some("other")
+        ));
+    }
 
     #[test]
     fn validate_process_name_accepts_display_names() {
@@ -1100,11 +1350,26 @@ mod platform {
         }
     }
 
-    fn which_launch_path(process_name: &str) -> Option<String> {
+    fn which_launch_path(process_name: &str, app_identifier: Option<&str>) -> Option<String> {
+        let candidates =
+            super::launch_resolution::executable_candidates(process_name, app_identifier);
         if crate::host::is_flatpak() {
-            return host_which_launch_path(process_name);
+            return host_launch_path(&candidates);
         }
-        let output = Command::new("which").arg(process_name).output().ok()?;
+        for candidate in &candidates {
+            if let Some(path) = which_candidate(candidate) {
+                return Some(path);
+            }
+        }
+        // A desktop entry's Exec line names the actual launch command, so it
+        // resolves apps whose executable differs from the repository or
+        // display name. A case-insensitive PATH scan is the last resort.
+        desktop_entry_launch_path(process_name, app_identifier)
+            .or_else(|| scan_path_case_insensitive(&candidates))
+    }
+
+    fn which_candidate(candidate: &str) -> Option<String> {
+        let output = Command::new("which").arg(candidate).output().ok()?;
         if !output.status.success() {
             return None;
         }
@@ -1112,23 +1377,185 @@ mod platform {
         (!path.is_empty()).then_some(path)
     }
 
-    fn host_which_launch_path(process_name: &str) -> Option<String> {
-        let mut candidates = vec![process_name.to_owned()];
-        let lowercase = process_name.to_ascii_lowercase();
-        if lowercase != process_name {
-            candidates.push(lowercase);
-        }
+    fn host_launch_path(candidates: &[String]) -> Option<String> {
         for candidate in candidates {
-            let output = Command::new("flatpak-spawn")
-                .arg("--host")
-                .arg("which")
-                .arg(&candidate)
-                .stdin(Stdio::null())
-                .output()
-                .ok()?;
-            let path = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-            if !path.is_empty() {
+            if let Some(path) = host_which(candidate) {
                 return Some(path);
+            }
+        }
+        let exec = host_desktop_entry_exec(candidates)?;
+        let command = super::launch_resolution::desktop_exec_command(&exec)?;
+        if Path::new(&command).is_absolute() {
+            return Some(command);
+        }
+        host_which(&command)
+    }
+
+    fn host_which(candidate: &str) -> Option<String> {
+        let output = Command::new("flatpak-spawn")
+            .arg("--host")
+            .arg("which")
+            .arg(candidate)
+            .stdin(Stdio::null())
+            .output()
+            .ok()?;
+        let path = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+        (!path.is_empty()).then_some(path)
+    }
+
+    // Prints the Exec line of the first .desktop file whose file name
+    // matches one of the candidate names, ignoring case. Candidates are
+    // passed as positional arguments so the script never evaluates them.
+    const HOST_DESKTOP_ENTRY_SCRIPT: &str = r#"for name in "$@"; do
+    [ -n "$name" ] || continue
+    lower=$(printf "%s" "$name" | tr "[:upper:]" "[:lower:]")
+    for base in "${XDG_DATA_HOME:-$HOME/.local/share}" $(printf "%s" "${XDG_DATA_DIRS:-/usr/local/share:/usr/share}" | tr ":" "
+"); do
+        d="$base/applications"
+        [ -d "$d" ] || continue
+        for f in "$d"/*.desktop; do
+            [ -f "$f" ] || continue
+            stem=${f##*/}
+            stem=${stem%.desktop}
+            stem=$(printf "%s" "$stem" | tr "[:upper:]" "[:lower:]")
+            if [ "$stem" = "$lower" ]; then
+                sed -n "s/^Exec=//p" "$f" | head -n 1
+                exit 0
+            fi
+        done
+    done
+done
+exit 1
+"#;
+
+    fn host_desktop_entry_exec(candidates: &[String]) -> Option<String> {
+        let output = Command::new("flatpak-spawn")
+            .arg("--host")
+            .arg("sh")
+            .arg("-c")
+            .arg(HOST_DESKTOP_ENTRY_SCRIPT)
+            .arg("sh")
+            .args(candidates)
+            .stdin(Stdio::null())
+            .output()
+            .ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        let exec = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+        (!exec.is_empty()).then_some(exec)
+    }
+
+    fn desktop_entry_launch_path(
+        process_name: &str,
+        app_identifier: Option<&str>,
+    ) -> Option<String> {
+        for directory in application_directories() {
+            let Ok(entries) = std::fs::read_dir(directory) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let is_desktop = path
+                    .extension()
+                    .and_then(|extension| extension.to_str())
+                    .is_some_and(|extension| extension.eq_ignore_ascii_case("desktop"));
+                if !is_desktop {
+                    continue;
+                }
+                let Ok(content) = std::fs::read_to_string(&path) else {
+                    continue;
+                };
+                let stem = path
+                    .file_stem()
+                    .and_then(|stem| stem.to_str())
+                    .unwrap_or_default();
+                if !super::launch_resolution::desktop_entry_matches(
+                    &content,
+                    stem,
+                    process_name,
+                    app_identifier,
+                ) {
+                    continue;
+                }
+                if let Some(resolved) = desktop_entry_launch_command(&content) {
+                    return Some(resolved);
+                }
+            }
+        }
+        None
+    }
+
+    fn desktop_entry_launch_command(content: &str) -> Option<String> {
+        for field in ["Hidden", "NoDisplay"] {
+            if super::launch_resolution::desktop_entry_field(content, field)
+                .is_some_and(|value| value.eq_ignore_ascii_case("true"))
+            {
+                return None;
+            }
+        }
+        let exec = super::launch_resolution::desktop_entry_field(content, "Exec")?;
+        let command = super::launch_resolution::desktop_exec_command(&exec);
+        if let Some(command) = command.as_deref() {
+            if Path::new(command).is_absolute() {
+                return Path::new(command)
+                    .is_file()
+                    .then(|| command.to_owned());
+            }
+        }
+        if let Some(try_exec) = super::launch_resolution::desktop_entry_field(content, "TryExec") {
+            if Path::new(&try_exec).is_absolute() {
+                if Path::new(&try_exec).is_file() {
+                    return Some(try_exec);
+                }
+            } else if let Some(path) = which_candidate(&try_exec) {
+                return Some(path);
+            }
+        }
+        let command = command?;
+        which_candidate(&command)
+            .or_else(|| scan_path_case_insensitive(std::slice::from_ref(&command)))
+    }
+
+    fn application_directories() -> Vec<std::path::PathBuf> {
+        let mut directories = Vec::new();
+        if let Some(data_home) = std::env::var_os("XDG_DATA_HOME") {
+            directories.push(std::path::PathBuf::from(data_home).join("applications"));
+        } else if let Some(home) = std::env::var_os("HOME") {
+            directories.push(std::path::PathBuf::from(home).join(".local/share/applications"));
+        }
+        let data_dirs = std::env::var("XDG_DATA_DIRS")
+            .unwrap_or_else(|_| "/usr/local/share:/usr/share".to_owned());
+        for directory in data_dirs.split(':').filter(|directory| !directory.is_empty()) {
+            directories.push(std::path::PathBuf::from(directory).join("applications"));
+        }
+        directories
+    }
+
+    fn scan_path_case_insensitive(candidates: &[String]) -> Option<String> {
+        use std::os::unix::fs::PermissionsExt;
+        let search_path = std::env::var_os("PATH")?;
+        for directory in std::env::split_paths(&search_path) {
+            let Ok(entries) = std::fs::read_dir(directory) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let file_name = entry.file_name();
+                let Some(name) = file_name.to_str() else {
+                    continue;
+                };
+                if !candidates
+                    .iter()
+                    .any(|candidate| candidate.eq_ignore_ascii_case(name))
+                {
+                    continue;
+                }
+                let Ok(metadata) = entry.metadata() else {
+                    continue;
+                };
+                if metadata.is_file() && metadata.permissions().mode() & 0o111 != 0 {
+                    return Some(entry.path().to_string_lossy().into_owned());
+                }
             }
         }
         None
@@ -1189,14 +1616,18 @@ mod platform {
 
     pub(super) fn open(
         process_name: &str,
+        app_identifier: Option<&str>,
         launch_path: Option<&str>,
         arguments: &[String],
         environment: &[(String, String)],
     ) -> Result<bool, String> {
+        // Inside Flatpak the sandbox cannot stat host paths such as
+        // /usr/bin/... , so a remembered launch path is passed to
+        // flatpak-spawn --host without a local existence check.
         let path = launch_path
             .map(str::to_owned)
             .filter(|path| Path::new(path).is_file() || crate::host::is_flatpak())
-            .or_else(|| which_launch_path(process_name))
+            .or_else(|| which_launch_path(process_name, app_identifier))
             .ok_or_else(|| {
                 "The app executable could not be found, so it could not be opened. If this is an AppImage, make sure it is on PATH.".to_owned()
             })?;
