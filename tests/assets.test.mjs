@@ -8,6 +8,7 @@ import {
   assetMatchesPattern,
   formats,
   isValidAssetPattern,
+  matchingPatternAssets,
 } from "../src/lib/assets.ts";
 
 const linux = { os: "linux", arch: "x86_64" };
@@ -211,6 +212,37 @@ test("double-escaped regex patterns are collapsed when nothing else matches", ()
   assert.equal(
     assetForPattern(assets, "^rustdesk-[0-9]+\\.[0-9]+\\.[0-9]+-x86_64\\.deb$", "regex", "x86_64", linux),
     assets[0],
+  );
+});
+
+test("previews every asset selected by a pattern", () => {
+  const assets = [
+    asset("termix_linux_x64_deb.deb"),
+    asset("termix_linux_x64_full_deb.deb"),
+    asset("termix_linux_arm64_deb.deb"),
+    asset("termix_linux_x64_appimage.AppImage"),
+  ];
+  const pattern = "^termix_linux_x64_.*\\.deb$";
+  assert.deepEqual(
+    matchingPatternAssets(assets, pattern, "regex", "x86_64", linux).map(nameOf),
+    ["termix_linux_x64_deb.deb", "termix_linux_x64_full_deb.deb"],
+  );
+  assert.deepEqual(
+    matchingPatternAssets(assets, pattern, "regex", "x86_64", linux, ".deb").map(nameOf),
+    ["termix_linux_x64_deb.deb", "termix_linux_x64_full_deb.deb"],
+  );
+  assert.deepEqual(matchingPatternAssets(assets, pattern, "regex", "aarch64", linux), []);
+});
+
+test("previews recover a regex saved with the exact match type", () => {
+  const assets = [
+    asset("rustdesk-1.5.5-x86_64.deb"),
+    asset("rustdesk-1.5.5-aarch64.deb"),
+  ];
+  const pattern = "^rustdesk-[0-9]+\\.[0-9]+\\.[0-9]+-x86_64\\.deb$";
+  assert.deepEqual(
+    matchingPatternAssets(assets, pattern, "exact", "x86_64", linux).map(nameOf),
+    ["rustdesk-1.5.5-x86_64.deb"],
   );
 });
 
