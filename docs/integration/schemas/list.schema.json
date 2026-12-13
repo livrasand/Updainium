@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://updainium.dev/schemas/v1/list.schema.json",
+  "title": "Updainium list response (list.v1)",
+  "description": "Data payload of list, search, check and review.",
+  "type": "object",
+  "required": ["apps", "page", "pageSize", "total", "hasMore"],
+  "properties": {
+    "query": {
+      "type": "string",
+      "description": "The search query; present only for search."
+    },
+    "apps": {
+      "type": "array",
+      "items": { "$ref": "app.schema.json" }
+    },
+    "page": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 1
+    },
+    "pageSize": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 500,
+      "default": 100
+    },
+    "total": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Number of matches across all pages."
+    },
+    "hasMore": {
+      "type": "boolean",
+      "description": "page * pageSize < total."
+    }
+  },
+  "additionalProperties": true
+}

@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://updainium.dev/schemas/v1/status.schema.json",
+  "title": "Updainium status response (status.v1)",
+  "description": "Data payload of the status command.",
+  "type": "object",
+  "required": ["instance", "appVersion", "contractVersion", "catalogSize", "pendingUpdates", "distribution"],
+  "properties": {
+    "instance": {
+      "type": "boolean",
+      "description": "Whether a running instance was reachable. False only when launched with --no-launch and nothing is running."
+    },
+    "appVersion": {
+      "type": "string",
+      "description": "Updainium application version.",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+"
+    },
+    "contractVersion": {
+      "type": "string",
+      "description": "Integration contract version implemented by the instance.",
+      "pattern": "^[0-9]+\\.[0-9]+$"
+    },
+    "catalogSize": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Number of tracked applications."
+    },
+    "pendingUpdates": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Number of applications with an update available."
+    },
+    "distribution": {
+      "type": "string",
+      "enum": ["installed", "portable"]
+    }
+  },
+  "additionalProperties": true
+}

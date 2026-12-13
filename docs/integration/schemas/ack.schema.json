@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://updainium.dev/schemas/v1/ack.schema.json",
+  "title": "Updainium acknowledgement response (ack.v1)",
+  "description": "Data payload of add: the request was queued and waits for user confirmation in the GUI.",
+  "type": "object",
+  "required": ["status", "id", "deepLink"],
+  "properties": {
+    "status": {
+      "type": "string",
+      "enum": ["queued"],
+      "description": "queued: accepted by the instance, waiting for user confirmation."
+    },
+    "id": {
+      "type": ["string", "null"],
+      "description": "Identifier of the added source when already known, else null."
+    },
+    "deepLink": {
+      "type": "string",
+      "description": "Equivalent updainium:// deep link, percent-encoded."
+    }
+  },
+  "additionalProperties": true
+}
