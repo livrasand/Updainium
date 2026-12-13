@@ -5163,7 +5163,9 @@ name = "updainium"
 version = "1.8.0"
 dependencies = [
  "futures-util",
+ "getrandom 0.3.4",
  "keyring",
+ "libc",
  "reqwest",
  "serde",
  "serde_json",

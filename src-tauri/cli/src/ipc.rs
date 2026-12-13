@@ -5,12 +5,16 @@ use crate::contract::{Envelope, ErrorBody, ErrorCode};
 use crate::state;
 
 /// A single newline-delimited JSON request sent over the local IPC channel.
+/// The instance rejects every request whose token does not match its session
+/// token (`ipc.token` next to the socket) with `IPC_FORBIDDEN`.
 #[derive(Debug, serde::Serialize)]
-pub struct IpcRequest<'a> {
+pub struct IpcRequest {
     pub id: String,
-    pub command: &'a str,
+    pub command: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub args: Option<serde_json::Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
 }
 
 /// Sends a request to the running instance and waits for its envelope reply.
@@ -24,10 +28,17 @@ pub fn request(
 ) -> Result<Envelope, ErrorBody> {
     let deadline = Instant::now() + timeout;
     let mut socket = connect_with_launch(deadline, launch)?;
-    let request = IpcRequest {
+    let Some(mut token) = wait_for_token(deadline, launch) else {
+        return Err(ErrorBody::new(
+            ErrorCode::IpcForbidden,
+            "Updainium is running but did not publish an access token to authenticate with.",
+        ));
+    };
+    let mut request = IpcRequest {
         id: next_request_id(),
-        command,
-        args,
+        command: command.to_string(),
+        args: args.clone(),
+        token: Some(token.clone()),
     };
     let mut line = serde_json::to_string(&request)
         .map_err(|error| ErrorBody::new(ErrorCode::InternalError, error.to_string()))?;
@@ -42,12 +53,59 @@ pub fn request(
         }
         let remaining = deadline.saturating_duration_since(Instant::now());
         match read_envelope(&mut socket, remaining) {
-            Ok(envelope) => return Ok(envelope),
+            Ok(envelope) => {
+                // The instance rotates its token on every start; a rejection
+                // right after a restart is worth one refresh-and-retry. The
+                // `fresh != token` check keeps this to a single extra attempt
+                // unless someone keeps rotating the token file.
+                let rejected = !envelope.ok
+                    && envelope
+                        .error
+                        .as_ref()
+                        .is_some_and(|error| error.code == ErrorCode::IpcForbidden);
+                let fresh = if rejected { state::load_token() } else { None };
+                match fresh {
+                    Some(refreshed) if refreshed != token => {
+                        token = refreshed;
+                        request = IpcRequest {
+                            id: next_request_id(),
+                            command: command.to_string(),
+                            args: args.clone(),
+                            token: Some(token.clone()),
+                        };
+                        line = serde_json::to_string(&request).map_err(|error| {
+                            ErrorBody::new(ErrorCode::InternalError, error.to_string())
+                        })?;
+                        line.push('\n');
+                        socket = connect_with_launch(deadline, launch)?;
+                        continue;
+                    }
+                    _ => return Ok(envelope),
+                }
+            }
             Err(error) if error.code == ErrorCode::IpcUnavailable => {
                 socket = connect_with_launch(deadline, launch)?;
             }
             Err(error) => return Err(error),
         }
+    }
+}
+
+/// Waits for the session token file to appear. When `launch` is set the
+/// instance is started first (if needed) and the token appears shortly after
+/// its IPC server comes up. `None` means no usable token within the deadline.
+fn wait_for_token(deadline: Instant, launch: bool) -> Option<String> {
+    let mut launched = false;
+    loop {
+        if let Some(token) = state::load_token() {
+            return Some(token);
+        }
+        if !launch || launched || Instant::now() >= deadline {
+            return None;
+        }
+        launch_instance().ok();
+        launched = true;
+        std::thread::sleep(Duration::from_millis(200));
     }
 }
 
@@ -310,8 +368,9 @@ mod tests {
             Connection(std::os::unix::net::UnixStream::connect(&socket).expect("connects"));
         let line = serde_json::to_string(&IpcRequest {
             id: next_request_id(),
-            command: "status",
+            command: "status".to_string(),
             args: None,
+            token: Some("session-token".to_string()),
         })
         .expect("serializes")
             + "\n";
@@ -322,6 +381,33 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
         assert!(envelope.ok);
         assert_eq!(envelope.kind, "status.v1");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn requests_carry_the_session_token() {
+        let request = IpcRequest {
+            id: "id".into(),
+            command: "status".to_string(),
+            args: None,
+            token: Some("session-token".to_string()),
+        };
+        let value: serde_json::Value =
+            serde_json::from_str(&serde_json::to_string(&request).expect("serializes"))
+                .expect("parses");
+
+        assert_eq!(value["token"], "session-token");
+        let anonymous: serde_json::Value = serde_json::from_str(
+            &serde_json::to_string(&IpcRequest {
+                id: "id".into(),
+                command: "status".to_string(),
+                args: None,
+                token: None,
+            })
+            .expect("serializes"),
+        )
+        .expect("parses");
+        assert!(anonymous.get("token").is_none());
     }
 
     #[cfg(unix)]

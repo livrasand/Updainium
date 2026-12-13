@@ -32,14 +32,15 @@ Every integration surface inherits the project principles stated in
    at the contract level.
 5. **Security.** Local communication is restricted to the current user,
    requires no elevated privileges and exposes no arbitrary operations. See
-   issue #241 for the transport design.
+   [The local IPC transport](#the-local-ipc-transport) and
+   [security.md](security.md).
 
 ## Integration surfaces
 
 | Surface | Entry point | Direction | Notes |
 | --- | --- | --- | --- |
 | CLI | `upd` (alias: `updainium`) | Request/response | Primary interface for launchers and scripts. |
-| Local IPC | Named socket / local IPC channel | Request/response | Used by the CLI and third-party tools; defined in issue #241. |
+| Local IPC | Unix socket / Windows named pipe | Request/response | Used by the CLI and third-party tools; see [The local IPC transport](#the-local-ipc-transport). |
 | Deep links | `updainium://` URLs | One-way, fire and forget | Already registered; opens the GUI. Extended in issue #242. |
 
 Deep links cannot return data, so they exist only for operations whose result
@@ -235,7 +236,8 @@ Conventions:
   fields describe the local catalog (`catalogSize`, `pendingUpdates`) or keep
   their zero value.
 - `distribution` is `installed` or `portable`. Discovery of a running
-  instance across distributions is specified in issue #241.
+  instance across distributions follows
+  [The local IPC transport](#the-local-ipc-transport).
 
 ### `app` object
 
@@ -352,7 +354,7 @@ Errors use the same envelope with `ok: false`:
 | `APP_NOT_FOUND` | No tracked application matches the identifier. | No |
 | `INSTANCE_NOT_RUNNING` | No running instance and launching is disabled or failed. | Yes |
 | `IPC_UNAVAILABLE` | The local IPC channel could not be opened (permissions, socket missing). | Yes |
-| `IPC_FORBIDDEN` | The IPC peer was rejected by the security checks of issue #241. | No |
+| `IPC_FORBIDDEN` | The IPC peer was rejected by the security checks (missing or wrong session token). | No |
 | `TIMEOUT` | The instance did not answer within `--timeout`. | Yes |
 | `PAYLOAD_TOO_LARGE` | A request payload exceeded the size limit (2 MiB, as deep links). | No |
 | `SCHEMA_UNSUPPORTED` | The consumer requires a contract major version the instance does not support. | No |
@@ -375,6 +377,43 @@ Errors use the same envelope with `ok: false`:
 
 In JSON mode the exit code always matches the envelope, so scripts can rely on
 either. `--help` and `--version` exit with `0`.
+
+## The local IPC transport
+
+Third-party tools that need the running instance (the CLI's `add` and
+`check`, or integrations of their own) use a lightweight local channel, not a
+network server.
+
+| Platform | Endpoint |
+| --- | --- |
+| macOS / Linux | `<config dir>/ipc.sock`, a Unix domain socket inside a `0700` directory |
+| Windows | `\\.\pipe\com.livrasand.updainium-<user>`, a named pipe scoped to the user's session |
+
+Rules, normative for every client and server implementation:
+
+- **Protocol.** One JSON request object per line, one envelope per line back.
+  Requests carry `id`, `command`, optional `args` and the `token` described
+  below; the 2 MiB payload limit of the deep links applies.
+- **Authentication.** The instance generates a fresh 256-bit random session
+  token at every start and stores it in `<config dir>/ipc.token` (`0600` on
+  Unix). Every request must carry it in its `token` field; a missing or wrong
+  token is answered with `IPC_FORBIDDEN` and is never dispatched. The token
+  rotates at every start, so clients must re-read the file after a rejection.
+- **Same-user restriction.** On Unix the server verifies the peer's kernel
+  credentials (`SO_PEERCRED` / `getpeereid`) and drops foreign-uid
+  connections before reading from them. On Windows the token plus the
+  per-user pipe name play that role.
+- **Fail closed.** An instance that cannot prepare its token file does not
+  start its IPC server at all.
+- **Lifecycle.** Clients may launch the instance through `updainium://open`
+  for mutating operations only; read-only queries must degrade gracefully
+  (`instance: false`) or fail cleanly (`INSTANCE_NOT_RUNNING`) without
+  starting the GUI or generating network traffic. When the channel is
+  unusable, clients surface `IPC_UNAVAILABLE` or `IPC_FORBIDDEN` instead of
+  hanging.
+
+The full threat model and its limits are specified in
+[security.md](security.md).
 
 ## Compatibility and versioning
 
@@ -412,8 +451,10 @@ this contract:
 4. No command exposes download, install, update, remove or settings-mutation
    functionality. Adding one would be a breaking change of the trust model,
    not an additive change.
-5. IPC security requirements (same-user restriction, no arbitrary command
-   execution, payload limits) are normative and specified in issue #241.
+5. IPC security requirements (same-user restriction, token authentication,
+   no arbitrary command execution, payload limits) are normative; they are
+   specified in [The local IPC transport](#the-local-ipc-transport) and
+   [security.md](security.md).
 
 ## JSON Schemas
 

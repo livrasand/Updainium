@@ -16,7 +16,7 @@ pub mod cli_tool;
 mod deep_link;
 mod github;
 mod host;
-mod ipc;
+pub mod ipc;
 mod packagekit;
 mod process;
 use sha2::{Digest, Sha256};

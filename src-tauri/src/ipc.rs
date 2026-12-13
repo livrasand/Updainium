@@ -5,6 +5,7 @@
 //! extends this channel; the protocol follows docs/integration/contract.md.
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -14,6 +15,9 @@ use tauri::{Emitter, Manager, Runtime};
 const MAX_REQUEST_BYTES: usize = 2 * 1024 * 1024;
 /// Upper bound for waiting on the frontend; the CLI enforces its own deadline.
 const RESPONSE_TIMEOUT: Duration = Duration::from_secs(3600);
+/// Session token written next to the socket; clients must present it on every
+/// request. Rotated at every application start.
+const TOKEN_FILE: &str = "ipc.token";
 
 #[derive(serde::Deserialize, serde::Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -22,13 +26,27 @@ pub struct IpcRequest {
     pub command: String,
     #[serde(default)]
     pub args: Option<Value>,
+    #[serde(default)]
+    pub token: Option<String>,
 }
 
 struct PendingResponses(Mutex<HashMap<String, tokio::sync::oneshot::Sender<Value>>>);
 
+/// The session token the instance expects on every IPC request.
+struct IpcAuth {
+    token: String,
+}
+
 /// Registers the IPC server and the `ipc_respond` command. Called from setup.
+/// The channel fails closed: if the session token cannot be prepared, the
+/// server is not started at all.
 pub fn install<R: Runtime>(app: &tauri::AppHandle<R>) {
     app.manage(PendingResponses(Mutex::new(HashMap::new())));
+    let Some(auth) = prepare_auth(app) else {
+        eprintln!("The local IPC channel stays disabled: the access token could not be prepared.");
+        return;
+    };
+    app.manage(auth);
     #[cfg(unix)]
     std::thread::spawn({
         let app = app.clone();
@@ -36,6 +54,34 @@ pub fn install<R: Runtime>(app: &tauri::AppHandle<R>) {
     });
     #[cfg(windows)]
     tauri::async_runtime::spawn(windows::serve(app.clone()));
+}
+
+/// Prepares the data directory and the 0600 session token file.
+fn prepare_auth<R: Runtime>(app: &tauri::AppHandle<R>) -> Option<IpcAuth> {
+    let directory = socket_directory(app)?;
+    let token = write_token_file(&directory)?;
+    Some(IpcAuth { token })
+}
+
+/// Generates a fresh random token and stores it in `directory` with
+/// user-only permissions. Returns `None` when the token or the file could not
+/// be created; callers must treat that as "IPC disabled".
+fn write_token_file(directory: &Path) -> Option<String> {
+    let token = generate_token()?;
+    let path = directory.join(TOKEN_FILE);
+    std::fs::write(&path, format!("{token}\n")).ok()?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+    }
+    Some(token)
+}
+
+fn generate_token() -> Option<String> {
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).ok()?;
+    Some(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
 /// Delivers the frontend's answer for a request id.
@@ -81,6 +127,45 @@ fn envelope(kind: &str, ok: bool, data: Value, code: Option<&str>, message: Opti
         "error": error,
         "generatedAt": crate::rfc3339_now(),
     })
+}
+
+/// Request pipeline shared by both transports and exercised directly by the
+/// integration tests: size limit, JSON syntax, token authorization, then
+/// dispatch. Returns the envelope to write back to the peer.
+#[doc(hidden)]
+pub fn respond_to_line(
+    line: &str,
+    expected_token: &str,
+    dispatch: impl FnOnce(&IpcRequest) -> Value,
+) -> Value {
+    if line.len() > MAX_REQUEST_BYTES {
+        return envelope(
+            "error.v1",
+            false,
+            Value::Null,
+            Some("PAYLOAD_TOO_LARGE"),
+            Some("The request payload is too large."),
+        );
+    }
+    let Ok(request) = serde_json::from_str::<IpcRequest>(line.trim()) else {
+        return envelope(
+            "error.v1",
+            false,
+            Value::Null,
+            Some("USAGE_ERROR"),
+            Some("The request is not a valid IPC request."),
+        );
+    };
+    if request.token.as_deref() != Some(expected_token) {
+        return envelope(
+            "error.v1",
+            false,
+            Value::Null,
+            Some("IPC_FORBIDDEN"),
+            Some("The request was rejected: a valid access token is required."),
+        );
+    }
+    dispatch(&request)
 }
 
 /// Handles a request: `add` is queued here through the existing deep-link
@@ -258,6 +343,14 @@ mod unix {
 
         for stream in listener.incoming() {
             let Ok(stream) = stream else { continue };
+            // Kernel-level same-user check: drop foreign connections before
+            // reading a single byte from them.
+            if !connection_is_local_user(&stream) {
+                continue;
+            }
+            let Some(token) = app.try_state::<IpcAuth>().map(|auth| auth.token.clone()) else {
+                continue;
+            };
             let app = app.clone();
             std::thread::spawn(move || {
                 let mut writer = match stream.try_clone() {
@@ -270,29 +363,42 @@ mod unix {
                     Ok(0) | Err(_) => return,
                     Ok(_) => {}
                 }
-                let response = if line.len() > MAX_REQUEST_BYTES {
-                    envelope(
-                        "error.v1",
-                        false,
-                        Value::Null,
-                        Some("PAYLOAD_TOO_LARGE"),
-                        Some("The request payload is too large."),
-                    )
-                } else {
-                    match serde_json::from_str::<IpcRequest>(line.trim()) {
-                        Ok(request) => handle_request(&app, &request),
-                        Err(_) => envelope(
-                            "error.v1",
-                            false,
-                            Value::Null,
-                            Some("USAGE_ERROR"),
-                            Some("The request is not a valid IPC request."),
-                        ),
-                    }
-                };
+                let response =
+                    respond_to_line(&line, &token, |request| handle_request(&app, request));
                 let _ = writer.write_all(response.to_string().as_bytes());
                 let _ = writer.write_all(b"\n");
             });
+        }
+    }
+
+    /// Verifies through the kernel that the connected peer runs as the same
+    /// user as this process. SO_PEERCRED on Linux, getpeereid elsewhere.
+    #[cfg(unix)]
+    fn connection_is_local_user(stream: &std::os::unix::net::UnixStream) -> bool {
+        use std::os::unix::io::AsRawFd;
+        let fd = stream.as_raw_fd();
+        #[cfg(target_os = "linux")]
+        unsafe {
+            let mut cred = libc::ucred {
+                pid: 0,
+                uid: 0,
+                gid: 0,
+            };
+            let mut length = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+            libc::getsockopt(
+                fd,
+                libc::SOL_SOCKET,
+                libc::SO_PEERCRED,
+                &mut cred as *mut libc::ucred as *mut libc::c_void,
+                &mut length,
+            ) == 0
+                && cred.uid == libc::geteuid()
+        }
+        #[cfg(not(target_os = "linux"))]
+        unsafe {
+            let mut uid: libc::uid_t = 0;
+            let mut gid: libc::gid_t = 0;
+            libc::getpeereid(fd, &mut uid, &mut gid) == 0 && uid == libc::geteuid()
         }
     }
 }
@@ -301,13 +407,33 @@ mod unix {
 mod windows {
     use super::*;
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+    use tokio::net::windows::named_pipe::ServerOptions;
+
+    const PIPE_NAME_PREFIX: &str = r"\\.\pipe\com.livrasand.updainium";
+
+    /// Named pipes live in a machine-wide namespace; the user name suffix
+    /// keeps sessions of different users from colliding. The session token
+    /// remains the actual authorization control.
+    pub fn pipe_name() -> String {
+        let user = std::env::var("USERNAME").unwrap_or_default();
+        let suffix: String = user
+            .chars()
+            .filter(|character| character.is_ascii_alphanumeric())
+            .take(32)
+            .collect();
+        if suffix.is_empty() {
+            PIPE_NAME_PREFIX.to_string()
+        } else {
+            format!("{PIPE_NAME_PREFIX}-{suffix}")
+        }
+    }
 
     pub async fn serve<R: Runtime>(app: tauri::AppHandle<R>) {
-        use tokio::net::windows::named_pipe::ServerOptions;
-        const PIPE_NAME: &str = r"\\.\pipe\com.livrasand.updainium";
-
+        let Some(token) = app.try_state::<IpcAuth>().map(|auth| auth.token.clone()) else {
+            return;
+        };
         loop {
-            let server = match ServerOptions::new().create(PIPE_NAME) {
+            let server = match ServerOptions::new().create(&pipe_name()) {
                 Ok(server) => server,
                 Err(error) => {
                     eprintln!("The IPC pipe could not be opened: {error}");
@@ -318,32 +444,15 @@ mod windows {
                 continue;
             }
             let app = app.clone();
+            let token = token.clone();
             tauri::async_runtime::spawn(async move {
                 let (reader, mut writer) = tokio::io::split(server);
                 let mut lines = tokio::io::BufReader::new(reader).lines();
                 let Ok(Some(line)) = lines.next_line().await else {
                     return;
                 };
-                let response = if line.len() > MAX_REQUEST_BYTES {
-                    envelope(
-                        "error.v1",
-                        false,
-                        Value::Null,
-                        Some("PAYLOAD_TOO_LARGE"),
-                        Some("The request payload is too large."),
-                    )
-                } else {
-                    match serde_json::from_str::<IpcRequest>(line.trim()) {
-                        Ok(request) => handle_request(&app, &request),
-                        Err(_) => envelope(
-                            "error.v1",
-                            false,
-                            Value::Null,
-                            Some("USAGE_ERROR"),
-                            Some("The request is not a valid IPC request."),
-                        ),
-                    }
-                };
+                let response =
+                    respond_to_line(&line, &token, |request| handle_request(&app, request));
                 let _ = writer.write_all(response.to_string().as_bytes()).await;
                 let _ = writer.write_all(b"\n").await;
                 let _ = writer.flush().await;
@@ -400,5 +509,84 @@ mod tests {
         assert_eq!(failed["ok"], false);
         assert_eq!(failed["data"], Value::Null);
         assert_eq!(failed["error"]["code"], "APP_NOT_FOUND");
+    }
+
+    #[test]
+    fn token_file_is_private_and_rotates() {
+        let directory = std::env::temp_dir().join(format!("upd-token-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).expect("creates dir");
+        let first = write_token_file(&directory).expect("writes token");
+        let second = write_token_file(&directory).expect("rewrites token");
+        let stored = std::fs::read_to_string(directory.join(TOKEN_FILE)).expect("reads file");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(directory.join(TOKEN_FILE))
+                .expect("metadata")
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        std::fs::remove_dir_all(&directory).ok();
+
+        assert_ne!(first, second, "tokens must rotate");
+        assert_eq!(stored.trim(), second);
+        assert_eq!(second.len(), 64, "32 random bytes, hex encoded");
+    }
+
+    #[test]
+    fn pipeline_dispatches_authorized_requests() {
+        let dispatched = std::sync::atomic::AtomicBool::new(false);
+        let response = respond_to_line(
+            r#"{"id":"1","command":"status","token":"secret"}"#,
+            "secret",
+            |request| {
+                dispatched.store(true, std::sync::atomic::Ordering::SeqCst);
+                envelope(
+                    "status.v1",
+                    true,
+                    serde_json::json!({ "id": request.id }),
+                    None,
+                    None,
+                )
+            },
+        );
+        assert!(dispatched.load(std::sync::atomic::Ordering::SeqCst));
+        assert_eq!(response["ok"], true);
+        assert_eq!(response["data"]["id"], "1");
+    }
+
+    #[test]
+    fn pipeline_rejects_missing_or_wrong_tokens() {
+        for line in [
+            r#"{"id":"1","command":"status"}"#.to_string(),
+            r#"{"id":"1","command":"status","token":"wrong"}"#.to_string(),
+            r#"{"id":"1","command":"status","token":null}"#.to_string(),
+        ] {
+            let dispatched = std::sync::atomic::AtomicBool::new(false);
+            let response = respond_to_line(&line, "secret", |_| {
+                dispatched.store(true, std::sync::atomic::Ordering::SeqCst);
+                Value::Null
+            });
+            assert!(!dispatched.load(std::sync::atomic::Ordering::SeqCst));
+            assert_eq!(response["ok"], false, "line: {line}");
+            assert_eq!(response["error"]["code"], "IPC_FORBIDDEN");
+        }
+    }
+
+    #[test]
+    fn pipeline_rejects_malformed_messages() {
+        for line in ["", "not json", r#"{"id":1}"#, r#"[1,2,3]"#] {
+            let response = respond_to_line(line, "secret", |_| Value::Null);
+            assert_eq!(response["ok"], false, "line: {line}");
+            assert_eq!(response["error"]["code"], "USAGE_ERROR");
+        }
+    }
+
+    #[test]
+    fn pipeline_enforces_the_payload_limit() {
+        let line = "x".repeat(MAX_REQUEST_BYTES + 1);
+        let response = respond_to_line(&line, "secret", |_| Value::Null);
+        assert_eq!(response["error"]["code"], "PAYLOAD_TOO_LARGE");
     }
 }
