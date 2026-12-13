@@ -1102,7 +1102,7 @@ mod platform {
 
     fn which_launch_path(process_name: &str) -> Option<String> {
         if crate::host::is_flatpak() {
-            return None;
+            return host_which_launch_path(process_name);
         }
         let output = Command::new("which").arg(process_name).output().ok()?;
         if !output.status.success() {
@@ -1112,11 +1112,36 @@ mod platform {
         (!path.is_empty()).then_some(path)
     }
 
+    fn host_which_launch_path(process_name: &str) -> Option<String> {
+        let mut candidates = vec![process_name.to_owned()];
+        let lowercase = process_name.to_ascii_lowercase();
+        if lowercase != process_name {
+            candidates.push(lowercase);
+        }
+        for candidate in candidates {
+            let output = Command::new("flatpak-spawn")
+                .arg("--host")
+                .arg("which")
+                .arg(&candidate)
+                .stdin(Stdio::null())
+                .output()
+                .ok()?;
+            let path = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+            if !path.is_empty() {
+                return Some(path);
+            }
+        }
+        None
+    }
+
     fn spawn_detached(
         path: &str,
         arguments: &[String],
         environment: &[(String, String)],
     ) -> Result<bool, String> {
+        if crate::host::is_flatpak() {
+            return spawn_detached_on_host(path, arguments, environment);
+        }
         let mut command = Command::new(path);
         command
             .args(arguments)
@@ -1136,6 +1161,32 @@ mod platform {
         Ok(true)
     }
 
+    fn spawn_detached_on_host(
+        path: &str,
+        arguments: &[String],
+        environment: &[(String, String)],
+    ) -> Result<bool, String> {
+        let mut command = Command::new("flatpak-spawn");
+        command.arg("--host");
+        for (name, value) in environment {
+            command.arg(format!("--env={name}={value}"));
+        }
+        command
+            .arg("--")
+            .arg(path)
+            .args(arguments)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        let mut child = command.spawn().map_err(|error| {
+            format!("Could not start the app on the host through flatpak-spawn: {error}")
+        })?;
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+        Ok(true)
+    }
+
     pub(super) fn open(
         process_name: &str,
         launch_path: Option<&str>,
@@ -1143,8 +1194,8 @@ mod platform {
         environment: &[(String, String)],
     ) -> Result<bool, String> {
         let path = launch_path
-            .filter(|path| Path::new(path).exists())
             .map(str::to_owned)
+            .filter(|path| Path::new(path).is_file() || crate::host::is_flatpak())
             .or_else(|| which_launch_path(process_name))
             .ok_or_else(|| {
                 "The app executable could not be found, so it could not be opened. If this is an AppImage, make sure it is on PATH.".to_owned()
