@@ -38,6 +38,7 @@ flatpak run com.livrasand.updainium
 - `--talk-name=org.kde.StatusNotifierWatcher`, `--talk-name=org.freedesktop.StatusNotifierWatcher`: the system tray icon.
 - `--own-name=com.livrasand.updainium.*`: D-Bus names under the app id, used by the single-instance plugin (`tauri-plugin-single-instance` depends on zbus).
 - `--system-talk-name=org.freedesktop.PackageKit`: native package management through PackageKit. Downloaded `.deb`/`.rpm` files are installed with `InstallFiles`, and detection, versions, updates and removal go through PackageKit as well, because `dpkg`/`rpm`/`pkexec` are not available inside the sandbox. Transactions are marked interactive so the host's polkit agent can ask for authorization; nothing is run on the host without that prompt.
+- `--talk-name=org.freedesktop.Flatpak`: lets `flatpak-spawn --host` look up installed executables on the host and launch them outside the sandbox, so the Open action works for apps installed through native package managers.
 - `--env=LD_LIBRARY_PATH=/app/lib`: lets the tray code load the tray libraries from `/app/lib`.
 
 Files are accessed through portals (OpenURI, Background). The manifest grants no filesystem access.
