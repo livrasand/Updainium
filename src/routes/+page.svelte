@@ -3,6 +3,7 @@
   import { goto } from "$app/navigation";
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
+  import { getVersion } from "@tauri-apps/api/app";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
   import { openUrl } from "@tauri-apps/plugin-opener";
@@ -17,6 +18,7 @@ import { translateReleaseNotes } from "#lib/releaseNotes";
   import { pickRelease, selectReleaseAsset } from "#lib/releaseCheck";
   import { watchForInstalledVersion } from "#lib/installedDetection";
   import { isIntelOnly as isIntelOnlySource, isDiscontinued as isDiscontinuedSource, hasCheckFailure, isFavorite as isFavoriteSource, isRecent as isRecentSource } from "#lib/applicationFilters";
+  import { registerIpcHandler, startIpcBridge, type IpcResponse } from "#lib/ipc";
   import { registerCommand } from "#lib/commands";
   import { loadUserPlugins, resolveProvider } from "#lib/registry";
   import { t } from "#lib/i18n";
@@ -625,6 +627,12 @@ const downloadStatusLabel = $derived(
       disposed = true;
       unlisten?.();
     };
+  });
+
+  onMount(() => {
+    registerIpcHandler("status", handleIpcStatus);
+    registerIpcHandler("check", handleIpcCheck);
+    startIpcBridge();
   });
 
   onMount(() => {
@@ -1697,6 +1705,72 @@ const downloadStatusLabel = $derived(
       if (latestPart !== installedPart) return latestPart > installedPart;
     }
     return false;
+  }
+
+  function toContractApp(source: TrackedSource) {
+    return {
+      id: source.id,
+      repo: source.repo,
+      url: source.url,
+      provider: contractProviderFor(source.url),
+      latestVersion: source.version?.trim() || null,
+      installedVersion: installedVersionForComparison(source),
+      updateAvailable: hasUpdate(source),
+      updateChannel: source.updateChannel ?? "stable",
+      releaseDate: source.releaseDate ?? null,
+      checkedAt: source.checkedAt ?? null,
+      checkFailed: hasCheckFailure(source),
+      disabled: source.disabled === true,
+      favorite: isFavoriteSource(source),
+      discontinued: isDiscontinuedSource(source),
+      assetName: source.assetName || null,
+    };
+  }
+
+  function contractProviderFor(url: string): string {
+    let hostname = "";
+    try {
+      hostname = new URL(url).hostname.toLowerCase();
+    } catch {
+      return "gitea";
+    }
+    if (hostname === "github.com" || hostname.endsWith(".github.com")) return "github";
+    if (hostname.includes("gitlab")) return "gitlab";
+    return "gitea";
+  }
+
+  async function handleIpcStatus(): Promise<unknown> {
+    return {
+      instance: true,
+      appVersion: await getVersion(),
+      contractVersion: "1.0",
+      catalogSize: sources.length,
+      pendingUpdates: sources.filter((source) => hasUpdate(source)).length,
+      distribution: "installed",
+    };
+  }
+
+  async function handleIpcCheck(args: Record<string, unknown> | null): Promise<unknown> {
+    const identifier = typeof args?.id === "string" ? args.id : null;
+    let targets: TrackedSource[];
+    if (identifier) {
+      const found = sources.find((source) => source.id === identifier);
+      if (!found) {
+        const failure: Partial<IpcResponse> = {
+          code: "APP_NOT_FOUND",
+          message: `No tracked application matches '${identifier}'.`,
+        };
+        throw failure;
+      }
+      targets = [found];
+    } else {
+      targets = sources.filter((source) => source.disabled !== true && !isIgnored(source));
+    }
+    await Promise.all(targets.map((source) => refreshSource(source)));
+    const apps = targets
+      .map((source) => sources.find((item) => item.id === source.id) ?? source)
+      .map(toContractApp);
+    return { apps, page: 1, pageSize: 100, total: apps.length, hasMore: false };
   }
 
   async function downloadAndOpen(source: TrackedSource): Promise<void> {

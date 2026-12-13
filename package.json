@@ -20,6 +20,7 @@
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
     "tauri": "node scripts/tauri.mjs",
+    "cli:build": "node scripts/build-cli.mjs",
     "test": "node --test",
     "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml"
   },

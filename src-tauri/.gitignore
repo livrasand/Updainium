@@ -1,3 +1,5 @@
 /target/
 
 /gen/schemas
+/binaries/
+/cli/target/

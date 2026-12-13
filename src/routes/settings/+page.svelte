@@ -20,6 +20,9 @@ import { locale, locales, t } from "#lib/i18n";
   let hostCapabilities = $state<HostCapabilities | null>(null);
   let linuxPlatform = $state(false);
   let urlHandlerEnabled = $state(false);
+  let cliToolEnabled = $state(false);
+  let cliToolPath = $state("");
+  let cliToolUnavailable = $state(false);
   let installDebWithCommand = $state(false);
   let updateCheckInterval = $state<UpdateCheckInterval>("disabled");
   let releaseNotesTranslationEnabled = $state(false);
@@ -663,6 +666,10 @@ import { locale, locales, t } from "#lib/i18n";
     try {
       linuxPlatform = (await invoke<{ os: string }>("get_platform")).os === "linux";
       if (linuxPlatform) urlHandlerEnabled = await invoke<boolean>("get_url_handler_status");
+      const cliTool = await invoke<{ installed: boolean; path: string; unavailable: boolean }>("get_cli_tool_info");
+      cliToolEnabled = cliTool.installed;
+      cliToolPath = cliTool.path;
+      cliToolUnavailable = cliTool.unavailable;
     } catch {
       linuxPlatform = false;
     } finally {
@@ -682,6 +689,17 @@ import { locale, locales, t } from "#lib/i18n";
   async function setInstallDebWithCommand(enabled: boolean): Promise<void> {
     await updateSettings((current) => ({ ...current, installDebWithCommand: enabled }));
     installDebWithCommand = enabled;
+  }
+
+  async function setCliToolInstalled(enabled: boolean): Promise<void> {
+    try {
+      await invoke("set_cli_tool_installed", { enabled });
+      const cliTool = await invoke<{ installed: boolean; path: string; unavailable: boolean }>("get_cli_tool_info");
+      cliToolEnabled = cliTool.installed;
+      cliToolPath = cliTool.path;
+    } catch (cause) {
+      showSnackbar(messageOf(cause), 6000, "error");
+    }
   }
 
   async function setBackgroundEnabled(enabled: boolean): Promise<void> {
@@ -842,6 +860,16 @@ import { locale, locales, t } from "#lib/i18n";
               <span>{t("settingsPage.installDebWithCommandDesc")}</span>
             </span>
             <md-switch selected={installDebWithCommand} disabled={!ready || busy} onchange={(event: Event) => run(() => setInstallDebWithCommand((event.currentTarget as HTMLElement & { selected: boolean }).selected))} aria-label={t("settingsPage.installDebWithCommand")}></md-switch>
+          </label>
+        {/if}
+        {#if hostCapabilities?.flatpak !== true}
+          <!-- svelte-ignore a11y_label_has_associated_control -->
+          <label class="setting-row">
+            <span class="setting-copy">
+              <strong>{t("settingsPage.cliTool")}</strong>
+              <span>{t("settingsPage.cliToolDesc")}{cliToolPath ? ` (${cliToolPath})` : ""}</span>
+            </span>
+            <md-switch selected={cliToolEnabled} disabled={!ready || busy || cliToolUnavailable} onchange={(event: Event) => run(() => setCliToolInstalled((event.currentTarget as HTMLElement & { selected: boolean }).selected))} aria-label={t("settingsPage.cliTool")}></md-switch>
           </label>
         {/if}
       </section>

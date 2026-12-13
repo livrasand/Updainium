@@ -547,6 +547,8 @@
     "installDebWithCommandDesc": "Run apt-get through pkexec to install downloaded .deb packages, asking for your password. When off, the package opens in your system installer.",
     "urlHandlerFlatpak": "updainium:// links are managed by the system",
     "urlHandlerFlatpakDesc": "Flatpak registers Updainium for updainium:// links when it is installed. If links do not open Updainium, choose it under Default applications in your system settings.",
+    "cliTool": "Install command line tool",
+    "cliToolDesc": "Make the upd command available so launchers and scripts can talk to Updainium. Run upd --help in a new terminal to start using it.",
     "debFlatpak": "Install .deb packages",
     "debFlatpakDesc": "Inside Flatpak, downloaded .deb packages open in your system installer through the desktop portal."
   },

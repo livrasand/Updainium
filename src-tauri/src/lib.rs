@@ -12,9 +12,11 @@ use std::{
 };
 mod backup;
 mod cache_permissions;
+pub mod cli_tool;
 mod deep_link;
 mod github;
 mod host;
+mod ipc;
 mod packagekit;
 mod process;
 use sha2::{Digest, Sha256};
@@ -201,6 +203,7 @@ pub fn run() {
                 app.set_menu(menu)?;
             }
             deep_link::install(app);
+            ipc::install(app.handle());
 
             let startup_urls: Vec<String> = app
                 .deep_link()
@@ -310,6 +313,9 @@ pub fn run() {
         )))
         .invoke_handler(tauri::generate_handler![
             deep_link::take_pending_deep_links,
+            ipc::ipc_respond,
+            cli_tool::get_cli_tool_info,
+            cli_tool::set_cli_tool_installed,
             download_and_decompress_model,
             backup::export_settings_file,
             backup::import_settings_file,
@@ -741,6 +747,39 @@ async fn open_in_editor(path: String) -> Result<(), String> {
         }
         Ok(())
     }
+}
+
+/// Formats the current time as an RFC 3339 UTC timestamp, matching the
+/// integration contract's `generatedAt` field.
+pub fn rfc3339_now() -> String {
+    let seconds = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|value| value.as_secs() as i64)
+        .unwrap_or(0);
+    let days = seconds.div_euclid(86_400);
+    let time = seconds.rem_euclid(86_400);
+    let (year, month, day) = civil_from_days(days);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+        time / 3600,
+        (time % 3600) / 60,
+        time % 60
+    )
+}
+
+/// Howard Hinnant's `civil_from_days` algorithm.
+fn civil_from_days(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let day_of_era = z.rem_euclid(146_097);
+    let year_of_era =
+        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let year = year_of_era + era * 400;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let mp = (5 * day_of_year + 2) / 153;
+    let day = (day_of_year - (153 * mp + 2) / 5 + 1) as u32;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (if month <= 2 { year + 1 } else { year }, month, day)
 }
 
 fn show_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {

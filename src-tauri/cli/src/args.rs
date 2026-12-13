@@ -1,0 +1,424 @@
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Command {
+    Add {
+        url: String,
+    },
+    List {
+        filter: Option<String>,
+        page: u32,
+        page_size: u32,
+    },
+    Search {
+        query: String,
+        page: u32,
+        page_size: u32,
+    },
+    Check {
+        identifier: Option<String>,
+    },
+    Review,
+    Status,
+}
+
+#[derive(Debug, Clone)]
+pub struct Cli {
+    pub command: Command,
+    pub json: bool,
+    pub quiet: bool,
+    pub verbose: bool,
+    pub help: bool,
+    pub version: bool,
+    pub no_launch: bool,
+    pub timeout: u64,
+}
+
+impl Cli {
+    /// Parses argv (without the program name). Returns `Err` for usage errors
+    /// and `Ok` with `help`/`version` set for the informational commands.
+    pub fn parse(argv: impl IntoIterator<Item = String>) -> Result<Cli, UsageError> {
+        let argv: Vec<String> = argv.into_iter().collect();
+        let mut json = false;
+        let mut quiet = false;
+        let mut verbose = false;
+        let mut help = false;
+        let mut version = false;
+        let mut no_launch = false;
+        let mut timeout: Option<u64> = None;
+        let mut positional: Vec<String> = Vec::new();
+        let mut filter: Option<String> = None;
+        let mut page: Option<u32> = None;
+        let mut page_size: Option<u32> = None;
+
+        let mut index = 0;
+        while index < argv.len() {
+            let argument = argv[index].as_str();
+            match argument {
+                "--json" => json = true,
+                "--quiet" | "-q" => quiet = true,
+                "--verbose" | "-v" => verbose = true,
+                "--help" | "-h" => help = true,
+                "--version" => version = true,
+                "--no-launch" => no_launch = true,
+                "--timeout" => {
+                    let Some(value) = argv.get(index + 1) else {
+                        return Err(UsageError::new("--timeout requires a value in seconds."));
+                    };
+                    timeout = Some(parse_number(value, "--timeout")?);
+                    index += 1;
+                }
+                "--filter" => {
+                    let Some(value) = argv.get(index + 1) else {
+                        return Err(UsageError::new(
+                            "--filter requires a value like update=available.",
+                        ));
+                    };
+                    filter = Some(value.clone());
+                    index += 1;
+                }
+                "--page" => {
+                    let Some(value) = argv.get(index + 1) else {
+                        return Err(UsageError::new("--page requires a 1-based page number."));
+                    };
+                    page = Some(parse_number(value, "--page")? as u32);
+                    index += 1;
+                }
+                "--page-size" => {
+                    let Some(value) = argv.get(index + 1) else {
+                        return Err(UsageError::new(
+                            "--page-size requires a value between 1 and 500.",
+                        ));
+                    };
+                    page_size = Some(parse_number(value, "--page-size")? as u32);
+                    index += 1;
+                }
+                _ if argument.starts_with('-') && argument != "-" => {
+                    return Err(UsageError::new(&format!("Unknown flag '{argument}'.")));
+                }
+                _ => positional.push(argument.to_string()),
+            }
+            index += 1;
+        }
+
+        let command = positional.first().map(String::as_str);
+        let rest = &positional[1.min(positional.len())..];
+
+        if help || version {
+            return Ok(Cli {
+                command: Command::Status,
+                json,
+                quiet,
+                verbose,
+                help,
+                version,
+                no_launch,
+                timeout: timeout.unwrap_or(DEFAULT_TIMEOUT),
+            });
+        }
+
+        let command = match command {
+            Some("add") => {
+                if rest.len() != 1 {
+                    return Err(UsageError::new("Usage: upd add <repository-url>"));
+                }
+                Command::Add {
+                    url: rest[0].clone(),
+                }
+            }
+            Some("list") => {
+                if !rest.is_empty() {
+                    return Err(UsageError::new(
+                        "upd list does not take positional arguments.",
+                    ));
+                }
+                Command::List {
+                    filter,
+                    page: page.unwrap_or(1),
+                    page_size: page_size.unwrap_or(DEFAULT_PAGE_SIZE),
+                }
+            }
+            Some("search") => {
+                if rest.len() != 1 {
+                    return Err(UsageError::new("Usage: upd search <query>"));
+                }
+                Command::Search {
+                    query: rest[0].clone(),
+                    page: page.unwrap_or(1),
+                    page_size: page_size.unwrap_or(DEFAULT_PAGE_SIZE),
+                }
+            }
+            Some("check") => {
+                if rest.len() > 1 {
+                    return Err(UsageError::new("Usage: upd check [<id-or-url>]"));
+                }
+                Command::Check {
+                    identifier: rest.first().cloned(),
+                }
+            }
+            Some("review") => {
+                if !rest.is_empty() {
+                    return Err(UsageError::new(
+                        "upd review does not take positional arguments.",
+                    ));
+                }
+                Command::Review
+            }
+            Some("status") => {
+                if !rest.is_empty() {
+                    return Err(UsageError::new(
+                        "upd status does not take positional arguments.",
+                    ));
+                }
+                Command::Status
+            }
+            Some(other) => {
+                return Err(UsageError::new(&format!(
+                    "Unknown command '{other}'. Run 'upd --help' for usage."
+                )));
+            }
+            None => {
+                return Err(UsageError::new(
+                    "Missing command. Run 'upd --help' for usage.",
+                ))
+            }
+        };
+
+        let timeout = timeout.unwrap_or(DEFAULT_TIMEOUT);
+        if !(1..=3600).contains(&timeout) {
+            return Err(UsageError::new(
+                "--timeout must be between 1 and 3600 seconds.",
+            ));
+        }
+        if !(1..=500).contains(&page_size.unwrap_or(DEFAULT_PAGE_SIZE)) {
+            return Err(UsageError::new("--page-size must be between 1 and 500."));
+        }
+        if page.is_some_and(|value| value == 0) {
+            return Err(UsageError::new("--page must be 1 or greater."));
+        }
+
+        Ok(Cli {
+            command,
+            json,
+            quiet,
+            verbose,
+            help,
+            version,
+            no_launch,
+            timeout,
+        })
+    }
+}
+
+pub const DEFAULT_TIMEOUT: u64 = 10;
+pub const DEFAULT_PAGE_SIZE: u32 = 100;
+
+#[derive(Debug)]
+pub struct UsageError {
+    message: String,
+}
+
+impl UsageError {
+    fn new(message: &str) -> Self {
+        Self {
+            message: message.to_string(),
+        }
+    }
+}
+
+impl std::fmt::Display for UsageError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{}", self.message)
+    }
+}
+
+impl From<UsageError> for crate::contract::ErrorBody {
+    fn from(error: UsageError) -> Self {
+        Self {
+            code: crate::contract::ErrorCode::UsageError,
+            message: error.message,
+            retriable: false,
+            details: None,
+        }
+    }
+}
+
+fn parse_number(value: &str, flag: &str) -> Result<u64, UsageError> {
+    value.parse::<u64>().map_err(|_| {
+        UsageError::new(&format!(
+            "{flag} expects a non-negative integer, got '{value}'."
+        ))
+    })
+}
+
+pub fn help_text() -> String {
+    format!(
+        "upd {} - Updainium command-line interface
+
+USAGE:
+    upd <command> [arguments] [flags]
+
+COMMANDS:
+    add <repository-url>      Queue an application to be added; Updainium opens
+                              for confirmation.
+    list                      List tracked applications.
+                              Flags: --filter <k=v,...> --page <n> --page-size <n>
+                              Filters: update=available|none, channel=stable|pre-release,
+                                       state=enabled|disabled|favorite|discontinued
+    search <query>            Search tracked applications by name or repository.
+                              Flags: --page <n> --page-size <n>
+    check [<id-or-url>]       Check one application, or every enabled application,
+                              for updates. Uses the network.
+    review                    List applications with an update available.
+    status                    Show instance status.
+
+FLAGS:
+    --json                    Machine-readable JSON output (contract envelope).
+    --quiet                   Suppress non-essential output.
+    --verbose                 Show extra detail such as application ids.
+    --timeout <seconds>       Wait up to this long for the Updainium instance (1-3600, default 10).
+    --no-launch               Never start Updainium; fail with INSTANCE_NOT_RUNNING instead.
+    --version                 Print version information.
+    --help                    Print this help.
+
+More information: https://github.com/livrasand/Updainium/blob/master/docs/integration/contract.md
+",
+        env!("CARGO_PKG_VERSION")
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(arguments: &[&str]) -> Result<Cli, UsageError> {
+        Cli::parse(arguments.iter().map(|value| value.to_string()))
+    }
+
+    #[test]
+    fn parses_add_with_url() {
+        let cli = parse(&["add", "https://github.com/owner/repo"]).expect("parses");
+        assert_eq!(
+            cli.command,
+            Command::Add {
+                url: "https://github.com/owner/repo".to_string()
+            }
+        );
+        assert!(!cli.json);
+        assert_eq!(cli.timeout, DEFAULT_TIMEOUT);
+    }
+
+    #[test]
+    fn parses_list_with_flags() {
+        let cli = parse(&[
+            "list",
+            "--json",
+            "--filter",
+            "update=available",
+            "--page",
+            "2",
+            "--page-size",
+            "10",
+        ])
+        .expect("parses");
+        match cli.command {
+            Command::List {
+                filter,
+                page,
+                page_size,
+            } => {
+                assert_eq!(filter.as_deref(), Some("update=available"));
+                assert_eq!(page, 2);
+                assert_eq!(page_size, 10);
+            }
+            other => panic!("unexpected command {other:?}"),
+        }
+        assert!(cli.json);
+    }
+
+    #[test]
+    fn parses_search_query_with_spaces() {
+        let cli = parse(&["search", "libre office"]).expect("parses");
+        assert_eq!(
+            cli.command,
+            Command::Search {
+                query: "libre office".to_string(),
+                page: 1,
+                page_size: 100
+            }
+        );
+    }
+
+    #[test]
+    fn parses_check_without_identifier() {
+        let cli = parse(&["check"]).expect("parses");
+        assert_eq!(cli.command, Command::Check { identifier: None });
+    }
+
+    #[test]
+    fn parses_check_with_identifier() {
+        let cli = parse(&["check", "https://github.com/owner/repo"]).expect("parses");
+        assert_eq!(
+            cli.command,
+            Command::Check {
+                identifier: Some("https://github.com/owner/repo".to_string())
+            }
+        );
+    }
+
+    #[test]
+    fn parses_global_flags() {
+        let cli = parse(&[
+            "--json",
+            "--quiet",
+            "--no-launch",
+            "--timeout",
+            "30",
+            "status",
+        ])
+        .expect("parses");
+        assert!(cli.json && cli.quiet && cli.no_launch);
+        assert_eq!(cli.timeout, 30);
+    }
+
+    #[test]
+    fn help_and_version_short_circuit() {
+        let cli = parse(&["--help"]).expect("parses");
+        assert!(cli.help);
+        assert!(!matches!(cli.command, Command::Add { .. }));
+        let cli = parse(&["--version", "--json"]).expect("parses");
+        assert!(cli.version && cli.json);
+    }
+
+    #[test]
+    fn rejects_unknown_command() {
+        assert!(parse(&["frobnicate"]).is_err());
+    }
+
+    #[test]
+    fn rejects_missing_command() {
+        assert!(parse(&[]).is_err());
+    }
+
+    #[test]
+    fn rejects_add_without_url() {
+        assert!(parse(&["add"]).is_err());
+        assert!(parse(&["add", "a", "b"]).is_err());
+    }
+
+    #[test]
+    fn rejects_unknown_flag() {
+        assert!(parse(&["--wat", "list"]).is_err());
+    }
+
+    #[test]
+    fn rejects_out_of_range_timeout() {
+        assert!(parse(&["--timeout", "0", "status"]).is_err());
+        assert!(parse(&["--timeout", "3601", "status"]).is_err());
+        assert!(parse(&["--timeout", "abc", "status"]).is_err());
+    }
+
+    #[test]
+    fn rejects_out_of_range_page_size() {
+        assert!(parse(&["--page-size", "501", "list"]).is_err());
+        assert!(parse(&["--page", "0", "list"]).is_err());
+    }
+}

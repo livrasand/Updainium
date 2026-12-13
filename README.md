@@ -3,61 +3,23 @@
 
 <picture><source srcset="./static/docs_logo_dark.png" media="(prefers-color-scheme: dark)" /> <img src="./static/docs_logo_light.png" alt="Updainium Logo" /></picture>
 
-<div align="center">
-
-<!-- Windows -->
-<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.5_x64-setup.exe">
-  <img src="./static/os/windows.png"> Windows (x64)
-</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.5_x64_en-US.msi">
-  <img src="./static/os/windows.png"> Windows (MSI)
-</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.5_x64_portable.zip">
-  <img src="./static/os/windows.png"> Windows (Portable)
-</a>
-<br>
-<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.5_arm64_en-US.msi">
-  <img src="./static/os/windows.png"> Windows (ARM64)
-</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.5_arm64_portable.zip">
-  <img src="./static/os/windows.png"> Windows (ARM64 Portable)
-</a>
-<br>
-
-<!-- Linux -->
-<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.5_amd64.AppImage">
-  <img src="./static/os/linux.png"> Linux (AppImage x64)
-</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.5_amd64.deb">
-  <img src="./static/os/linux.png"> Linux (DEB x64)
-</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium-1.6.5-1.x86_64.rpm">
-  <img src="./static/os/linux.png"> Linux (RPM x64)
-</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/download/v1.8.0/Updainium_1.8.0_x86_64.flatpak">
-  <img src="./static/os/linux.png"> Linux (Flatpak x64) <img src="./static/beta.png" alt="Beta" title="Beta: Flatpak still needs detailed testing" width="16" height="16">
-</a>
-<br>
-<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.5_arm64.deb">
-  <img src="./static/os/linux.png"> Linux (DEB ARM64)
-</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium-1.6.5-1.aarch64.rpm">
-  <img src="./static/os/linux.png"> Linux (RPM ARM64)
-</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/download/v1.8.0/Updainium_1.8.0_aarch64.flatpak">
-  <img src="./static/os/linux.png"> Linux (Flatpak ARM64) <img src="./static/beta.png" alt="Beta" title="Beta: Flatpak still needs detailed testing" width="16" height="16">
-</a>
-<br>
-
-<!-- macOS -->
-<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.5_aarch64.dmg">
-  <picture><source srcset="./static/os/apple.png" media="(prefers-color-scheme: dark)" /> <img src="./static/os/apple.svg" width="14" /></picture> macOS (Apple Silicon)
-</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.5_x64.dmg">
-  <picture><source srcset="./static/os/apple.png" media="(prefers-color-scheme: dark)" /> <img src="./static/os/apple.svg" width="14" /></picture> macOS (Intel)
-</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.5_universal.dmg">
-  <picture><source srcset="./static/os/apple.png" media="(prefers-color-scheme: dark)" /> <img src="./static/os/apple.svg" width="14" /></picture> macOS (Universal)
-</a>
-
-</div>
-
 # [Updainium](https://github.com/livrasand/Updainium)
 
 Open-source desktop app updater for Windows, macOS, and Linux — track and update software directly from official GitHub, GitLab, Gitea, Forgejo, and Codeberg releases.
 
 [![Downloads](https://img.shields.io/github/downloads/livrasand/Updainium/total)](https://github.com/livrasand/Updainium/releases) [![GitHub Sponsors](https://img.shields.io/github/sponsors/livrasand?style=flat&logo=githubsponsors&labelColor=white&color=white)](https://github.com/sponsors/livrasand) 
-[![Docs](https://img.shields.io/badge/The%20Wiki-📖-brightgreen.svg)](https://github.com/livrasand/Updainium/wiki) [![Installation](https://img.shields.io/badge/Installation-Guide-blue.svg)](https://github.com/livrasand/Updainium/wiki/Installation) [![Limitations](https://img.shields.io/badge/Known-Limitations-orange.svg)](docs/limitations.md) [![#updainium:matrix.org](https://img.shields.io/matrix/updainium:matrix.org.svg?server_fqdn=matrix.org&label=%23updainium:matrix.org&logo=matrix)](https://matrix.to/#/#updainium:matrix.org)
+[![Docs](https://img.shields.io/badge/The%20Wiki-📖-brightgreen.svg)](https://github.com/livrasand/Updainium/wiki) [![#updainium:matrix.org](https://img.shields.io/matrix/updainium:matrix.org.svg?server_fqdn=matrix.org&label=%23updainium:matrix.org&logo=matrix)](https://matrix.to/#/#updainium:matrix.org)
+
+| Platform | Download |
+| :-- | :-- |
+| <img src="./static/os/windows.png" width="16" alt="Windows"> **Windows** (10/11) | **x64:** [Installer `.exe`](https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.5_x64-setup.exe) · [`.msi`](https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.5_x64_en-US.msi) · [Portable `.zip`](https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.5_x64_portable.zip)<br>**ARM64:** [Installer `.msi`](https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.5_arm64_en-US.msi) · [Portable `.zip`](https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.5_arm64_portable.zip) |
+| <picture><source srcset="./static/os/apple.png" media="(prefers-color-scheme: dark)"><img src="./static/os/apple.svg" width="14" alt="macOS"></picture> **macOS** | **Apple Silicon:** [`.dmg`](https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.5_aarch64.dmg)<br>**Intel:** [`.dmg`](https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.5_x64.dmg)<br>**Universal:** [`.dmg`](https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.5_universal.dmg) |
+| <img src="./static/os/linux.png" width="16" alt="Linux"> **Linux** | **x64:** [AppImage](https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.5_amd64.AppImage) · [`.deb`](https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.5_amd64.deb) · [`.rpm`](https://github.com/livrasand/Updainium/releases/latest/download/Updainium-1.6.5-1.x86_64.rpm)<br>**ARM64:** [`.deb`](https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.5_arm64.deb) · [`.rpm`](https://github.com/livrasand/Updainium/releases/latest/download/Updainium-1.6.5-1.aarch64.rpm) |
+
+<p align="center">
+  <sub>Not sure about your chip? Windows: <b>Settings → System → About</b> · macOS: <b>Apple menu → About This Mac</b> · Linux: <code>uname -m</code></sub><br><br>
+  <sub><a href="https://github.com/livrasand/Updainium/releases">All releases</a> · <a href="https://github.com/livrasand/Updainium/wiki/Installation">Installation guide</a> · <a href="docs/limitations.md">Limitations</a> · <a href="https://github.com/livrasand/Updainium/releases">Download Flatpak</a> (beta)</sub>
+</p>
 
 ## What is Updainium?
 
@@ -139,6 +101,26 @@ We promise:
 | <picture><source srcset="./static/3-dark.png" media="(prefers-color-scheme: dark)" /><img src="./static/3.png" alt="Add app page" /></picture> | <picture><source srcset="./static/4-dark.png" media="(prefers-color-scheme: dark)" /><img src="./static/4.png" alt="Settings page" /></picture> |
 | **Add an app.** Paste a source URL or drag an installed app. | **Settings.** Tray behavior, backups, and GitHub integration. |
 
+
+## Command line
+
+Updainium ships an official CLI, `upd`, bundled with the application. It talks
+to the running instance over a local, user-only IPC channel and can also read
+the local catalog without opening the app.
+
+```sh
+upd add https://github.com/owner/repo   # opens Updainium for confirmation
+upd list [--filter update=available]    # tracked applications
+upd search <query>                      # search the local catalog
+upd check [<id-or-url>]                 # check for updates (uses the network)
+upd review                              # applications with an update available
+upd status                              # instance status
+```
+
+Add `--json` on any command for machine-readable output that follows the
+[integration contract](./docs/integration/contract.md). There are no
+unattended installs or updates: anything that modifies your applications is
+confirmed inside Updainium's interface.
 
 ## Contributing
 
