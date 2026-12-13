@@ -25,13 +25,13 @@ Requires `flatpak` and `flatpak-builder`. Run from the repository root:
 
 ```
 flatpak install --user flathub org.gnome.Platform//51 org.gnome.Sdk//51
-flatpak-builder --user --install --force-clean flatpak_app packaging/flatpak/com.livrasand.updainium.json
+flatpak-builder --user --install --force-clean --branch=stable flatpak_app packaging/flatpak/com.livrasand.updainium.json
 flatpak run com.livrasand.updainium
 ```
 
 ## Branch policy
 
-The manifest pins `branch: stable`, and the release workflow builds its bundles with the same branch. Every release (canary, beta, stable) therefore installs into the single `stable` branch of `com.livrasand.updainium` and replaces the previous installation. Never change the branch for a channel-specific build: Flatpak treats app ID plus branch as the install key, so a different branch installs side by side instead of upgrading.
+The manifest carries no toplevel `branch` because `flatpak-builder-lint` rejects one. Instead, the branch is pinned at build time: the release workflow passes `branch: stable` to `flatpak-builder`, and local builds must pass `--branch=stable` as shown above. Every release (canary, beta, stable) therefore installs into the single `stable` branch of `com.livrasand.updainium` and replaces the previous installation. Never build a channel-specific release with a different branch: Flatpak treats app ID plus branch as the install key, so a different branch installs side by side instead of upgrading.
 
 If an older setup left a second branch installed, list and remove the obsolete one:
 
@@ -49,7 +49,7 @@ flatpak uninstall com.livrasand.updainium//master
 - `--talk-name=org.kde.StatusNotifierWatcher`, `--talk-name=org.freedesktop.StatusNotifierWatcher`: the system tray icon.
 - `--own-name=com.livrasand.updainium.*`: D-Bus names under the app id, used by the single-instance plugin (`tauri-plugin-single-instance` depends on zbus).
 - `--system-talk-name=org.freedesktop.PackageKit`: native package management through PackageKit. Downloaded `.deb`/`.rpm` files are installed with `InstallFiles`, and detection, versions, updates and removal go through PackageKit as well, because `dpkg`/`rpm`/`pkexec` are not available inside the sandbox. Transactions are marked interactive so the host's polkit agent can ask for authorization; nothing is run on the host without that prompt.
-- `--talk-name=org.freedesktop.Flatpak`: lets `flatpak-spawn --host` look up installed executables on the host and launch them outside the sandbox, so the Open action works for apps installed through native package managers.
+- `--talk-name=org.freedesktop.Flatpak`: lets `flatpak-spawn --host` look up installed executables on the host and launch them outside the sandbox, so the Open action works for apps installed through native package managers. The Flatpak linter warns about this access on purpose; it is the standard mechanism for launching host apps and is accepted here knowingly.
 - `--env=LD_LIBRARY_PATH=/app/lib`: lets the tray code load the tray libraries from `/app/lib`.
 
 Files are accessed through portals (OpenURI, Background). The manifest grants no filesystem access.
