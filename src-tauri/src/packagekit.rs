@@ -161,16 +161,8 @@ async fn read_roles(connection: &Connection) -> Result<u64, String> {
 const PK_AUTHORIZATION_REASON: &str = "the system refused authorization (accept the administrator \
      prompt; if no prompt appeared, no polkit authentication agent is running)";
 
-/// Turns a PackageKit error code and its details into a message that names the
-/// real reason, so the UI can explain why the host refused the operation.
-///
-/// These numbers come from the stable `PkErrorEnum` ABI (PackageKit 1.x, see
-/// `lib/pk-enum.h`). `PK_ERROR_ENUM_NOT_AUTHORIZED` is 48 there, which is the
-/// error the daemon emits when polkit did not authorize the transaction.
 #[cfg(target_os = "linux")]
 fn describe_packagekit_error(code: u32, details: &str) -> String {
-    // Newer development versions renumber the enum, so also match the stable
-    // message that PackageKit emits when polkit refuses the authentication.
     let reason = if details
         .to_ascii_lowercase()
         .contains("failed to obtain authentication")
@@ -291,27 +283,13 @@ async fn collect_transaction(
     Err("PackageKit transaction ended without a result.".to_owned())
 }
 
-/// PackageKit only lets polkit show its authentication prompt when the client
-/// marks the transaction as interactive. Without this hint the daemon refuses
-/// privileged operations with `PK_ERROR_ENUM_NOT_AUTHORIZED` instead of asking.
-///
-/// Stable PackageKit 1.x takes `SetHints(as)` with `"key=value"` strings (the
-/// unreleased 2.0 branch switched to `a{sv}`, but shipping distros use `as`).
-/// The value must be the string "true" or "false", not a boolean.
 #[cfg(target_os = "linux")]
 fn interactive_transaction_hints() -> Vec<String> {
     vec!["interactive=true".to_owned()]
 }
 
-/// Creates a PackageKit transaction, subscribes to its signals before calling
-/// the method (so a fast `Finished` cannot be missed), runs the method and
-/// waits for the result. Authorization prompts are handled by PackageKit and
-/// surface here as a failed transaction with an error message.
 #[cfg(target_os = "linux")]
-async fn run_transaction<B>(
-    method: &str,
-    body: &B,
-) -> Result<PackageKitTransactionOutcome, String>
+async fn run_transaction<B>(method: &str, body: &B) -> Result<PackageKitTransactionOutcome, String>
 where
     B: serde::Serialize + zbus::zvariant::DynamicType,
 {
@@ -334,12 +312,7 @@ where
     let transaction = Proxy::new(&connection, PK_DBUS_NAME, path.clone(), PK_TX_INTERFACE)
         .await
         .map_err(|error| format!("Could not create PackageKit transaction proxy: {error}"))?;
-    // PackageKit defaults to non-interactive, which makes polkit refuse the
-    // operation instead of showing its administrator prompt. Ask for the
-    // interactive hint explicitly so installing/removing can be authorized.
     let hints = interactive_transaction_hints();
-    // PackageKit 1.x expects SetHints(as): an array of "key=value" strings.
-    // Passing the Vec<String> directly as the single D-Bus argument.
     if let Err(error) = transaction.call_method("SetHints", &hints).await {
         let needs_authorization = matches!(
             method,
@@ -374,27 +347,25 @@ fn validate_package_names(names: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// Resolves package names to the installed PackageKit package IDs that
-/// RemovePackages and UpdatePackages require.
 #[cfg(target_os = "linux")]
 async fn installed_package_ids(names: &[String]) -> Result<Vec<String>, String> {
-    let outcome = run_transaction(
-        "Resolve",
-        &(PK_FILTER_INSTALLED, names.to_vec()),
-    )
-    .await?;
+    let outcome = run_transaction("Resolve", &(PK_FILTER_INSTALLED, names.to_vec())).await?;
     if !outcome.success {
-        return Err(outcome.error.unwrap_or_else(|| "Could not resolve the installed packages.".to_owned()));
+        return Err(outcome
+            .error
+            .unwrap_or_else(|| "Could not resolve the installed packages.".to_owned()));
     }
-    let ids: Vec<String> = outcome.packages.into_iter().map(|package| package.package_id).collect();
+    let ids: Vec<String> = outcome
+        .packages
+        .into_iter()
+        .map(|package| package.package_id)
+        .collect();
     if ids.is_empty() {
         return Err("None of the selected packages is installed.".to_owned());
     }
     Ok(ids)
 }
 
-/// Identifies several tracked apps in a row, so the full package list is kept
-/// for a short moment instead of asking PackageKit once per app.
 #[cfg(target_os = "linux")]
 static INSTALLED_NAMES_CACHE: std::sync::Mutex<Option<(std::time::Instant, Vec<String>)>> =
     std::sync::Mutex::new(None);
@@ -402,8 +373,6 @@ static INSTALLED_NAMES_CACHE: std::sync::Mutex<Option<(std::time::Instant, Vec<S
 #[cfg(target_os = "linux")]
 const INSTALLED_NAMES_TTL: Duration = Duration::from_secs(3);
 
-/// Lists the names of every installed package. Used to identify an installed
-/// app by name when the sandbox hides the host package manager commands.
 #[cfg(target_os = "linux")]
 pub(crate) async fn installed_package_names() -> Result<Vec<String>, String> {
     let cached = INSTALLED_NAMES_CACHE
@@ -435,8 +404,6 @@ pub(crate) async fn installed_package_names() -> Result<Vec<String>, String> {
     Ok(names)
 }
 
-/// Drops the cached package list so an install or removal is visible to the
-/// next identification immediately.
 #[cfg(target_os = "linux")]
 fn invalidate_installed_package_names() {
     if let Ok(mut guard) = INSTALLED_NAMES_CACHE.lock() {
@@ -444,7 +411,6 @@ fn invalidate_installed_package_names() {
     }
 }
 
-/// Resolves the installed version of a package by its name.
 #[cfg(target_os = "linux")]
 pub(crate) async fn installed_package_version(identifier: &str) -> Result<Option<String>, String> {
     let outcome = run_transaction(
@@ -464,17 +430,11 @@ pub(crate) async fn installed_package_version(identifier: &str) -> Result<Option
         .find(|version| !version.trim().is_empty()))
 }
 
-/// Files handed out by the document portal live under `/run/user/<uid>/doc`,
-/// which the host PackageKit daemon cannot read, so they must be copied into
-/// the app cache before installing. Other paths are already host-visible.
 #[cfg(target_os = "linux")]
 fn needs_host_copy(path: &str) -> bool {
     path.starts_with("/run/user/")
 }
 
-/// PackageKit runs on the host, so a package passed to `InstallFiles` must be
-/// reachable from outside the sandbox. Paths already inside the sandbox cache
-/// are used as they are (Flatpak maps them to the same location on the host).
 #[cfg(target_os = "linux")]
 fn host_package_path(app: &tauri::AppHandle, path: &str) -> Result<String, String> {
     if !needs_host_copy(path) {
@@ -514,7 +474,9 @@ pub async fn packagekit_roles() -> Result<PackageKitRoles, String> {
 
 #[cfg(target_os = "linux")]
 #[tauri::command]
-pub async fn packagekit_resolve(identifier: String) -> Result<PackageKitTransactionOutcome, String> {
+pub async fn packagekit_resolve(
+    identifier: String,
+) -> Result<PackageKitTransactionOutcome, String> {
     validate_package_names(std::slice::from_ref(&identifier))?;
     let outcome = run_transaction("Resolve", &(PK_FILTER_NONE, vec![identifier.clone()])).await?;
     if outcome.success && outcome.packages.is_empty() {
@@ -531,7 +493,8 @@ pub async fn packagekit_installed_version(
     identifier: String,
 ) -> Result<PackageKitTransactionOutcome, String> {
     validate_package_names(std::slice::from_ref(&identifier))?;
-    let outcome = run_transaction("Resolve", &(PK_FILTER_INSTALLED, vec![identifier.clone()])).await?;
+    let outcome =
+        run_transaction("Resolve", &(PK_FILTER_INSTALLED, vec![identifier.clone()])).await?;
     if outcome.success && outcome.packages.is_empty() {
         return Err(format!("{identifier} is not installed."));
     }
@@ -584,7 +547,9 @@ pub async fn packagekit_update_packages(
     validate_package_names(&packages)?;
     let available = run_transaction("GetUpdates", &PK_FILTER_NONE).await?;
     if !available.success {
-        return Err(available.error.unwrap_or_else(|| "Could not check for updates.".to_owned()));
+        return Err(available
+            .error
+            .unwrap_or_else(|| "Could not check for updates.".to_owned()));
     }
     let ids: Vec<String> = available
         .packages
@@ -595,11 +560,7 @@ pub async fn packagekit_update_packages(
     if ids.is_empty() {
         return Err("No update is available for the selected packages.".to_owned());
     }
-    run_transaction(
-        "UpdatePackages",
-        &(PK_TRANSACTION_FLAGS_NONE, ids),
-    )
-    .await
+    run_transaction("UpdatePackages", &(PK_TRANSACTION_FLAGS_NONE, ids)).await
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -616,7 +577,9 @@ pub async fn packagekit_roles() -> Result<PackageKitRoles, String> {
 
 #[cfg(not(target_os = "linux"))]
 #[tauri::command]
-pub async fn packagekit_resolve(_identifier: String) -> Result<PackageKitTransactionOutcome, String> {
+pub async fn packagekit_resolve(
+    _identifier: String,
+) -> Result<PackageKitTransactionOutcome, String> {
     Err("PackageKit is only supported on Linux.".to_owned())
 }
 
@@ -660,18 +623,15 @@ mod tests {
 
     #[test]
     fn packagekit_errors_name_the_real_reason() {
-        // 48 is PK_ERROR_ENUM_NOT_AUTHORIZED in the stable PackageKit 1.x ABI.
         let denied = describe_packagekit_error(48, "Failed to obtain authentication.");
         assert!(denied.contains("refused authorization"));
         assert!(denied.contains("Failed to obtain authentication."));
         assert!(denied.contains("48"));
 
-        // 46 is PK_ERROR_ENUM_NO_SPACE_ON_DEVICE.
         let no_space = describe_packagekit_error(46, "");
         assert!(no_space.contains("disk space"));
         assert!(no_space.contains("46"));
 
-        // The message is also recognized if a future PackageKit renumbers it.
         let renumbered = describe_packagekit_error(999, "Failed to obtain authentication.");
         assert!(renumbered.contains("refused authorization"));
 
@@ -682,7 +642,6 @@ mod tests {
 
     #[test]
     fn packagekit_transactions_are_marked_interactive() {
-        // PackageKit 1.x expects SetHints(as) with "key=value" strings.
         assert_eq!(interactive_transaction_hints(), vec!["interactive=true"]);
     }
 
@@ -742,7 +701,12 @@ mod tests {
     #[test]
     fn serialized_roles_use_the_camel_case_keys_the_frontend_reads() {
         let value = serde_json::to_value(role_flags(u64::MAX)).unwrap();
-        let mut keys: Vec<&str> = value.as_object().unwrap().keys().map(String::as_str).collect();
+        let mut keys: Vec<&str> = value
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
         keys.sort_unstable();
         assert_eq!(
             keys,
@@ -762,8 +726,11 @@ mod tests {
 
     #[test]
     fn parses_package_ids() {
-        let package = PackageKitPackage::from_id("rustdesk;1.5.5;amd64;installed:ubuntu", "Remote desktop".to_owned())
-            .unwrap();
+        let package = PackageKitPackage::from_id(
+            "rustdesk;1.5.5;amd64;installed:ubuntu",
+            "Remote desktop".to_owned(),
+        )
+        .unwrap();
         assert_eq!(package.name, "rustdesk");
         assert_eq!(package.version, "1.5.5");
         assert_eq!(package.arch, "amd64");
