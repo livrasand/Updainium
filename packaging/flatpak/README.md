@@ -29,6 +29,17 @@ flatpak-builder --user --install --force-clean flatpak_app packaging/flatpak/com
 flatpak run com.livrasand.updainium
 ```
 
+## Branch policy
+
+The manifest pins `branch: stable`, and the release workflow builds its bundles with the same branch. Every release (canary, beta, stable) therefore installs into the single `stable` branch of `com.livrasand.updainium` and replaces the previous installation. Never change the branch for a channel-specific build: Flatpak treats app ID plus branch as the install key, so a different branch installs side by side instead of upgrading.
+
+If an older setup left a second branch installed, list and remove the obsolete one:
+
+```
+flatpak list --app | grep updainium
+flatpak uninstall com.livrasand.updainium//master
+```
+
 ## Permissions
 
 - `--share=network`: checks GitHub, GitLab and Gitea for releases and downloads the packages you choose.
