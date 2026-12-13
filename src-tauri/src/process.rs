@@ -1357,7 +1357,7 @@ mod platform {
             return host_launch_path(&candidates);
         }
         for candidate in &candidates {
-            if let Some(path) = which_candidate(candidate) {
+            if let Some(path) = resolve_candidate(candidate) {
                 return Some(path);
             }
         }
@@ -1375,6 +1375,17 @@ mod platform {
         }
         let path = String::from_utf8_lossy(&output.stdout).trim().to_owned();
         (!path.is_empty()).then_some(path)
+    }
+
+    fn resolve_candidate(candidate: &str) -> Option<String> {
+        // A candidate can be an explicit executable path the user entered as
+        // the app identifier; which(1) is only consulted for bare names.
+        if candidate.starts_with('/') {
+            return Path::new(candidate)
+                .is_file()
+                .then(|| candidate.to_owned());
+        }
+        which_candidate(candidate)
     }
 
     fn host_launch_path(candidates: &[String]) -> Option<String> {
