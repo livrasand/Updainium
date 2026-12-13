@@ -12,6 +12,7 @@ use std::{
 };
 mod backup;
 mod cache_permissions;
+pub mod cli_tool;
 mod deep_link;
 mod github;
 mod host;
@@ -313,6 +314,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             deep_link::take_pending_deep_links,
             ipc::ipc_respond,
+            cli_tool::get_cli_tool_info,
+            cli_tool::set_cli_tool_installed,
             download_and_decompress_model,
             backup::export_settings_file,
             backup::import_settings_file,
