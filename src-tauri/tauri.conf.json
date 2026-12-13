@@ -101,6 +101,9 @@
           "/usr/share/metainfo/com.livrasand.updainium.metainfo.xml": "linux/com.livrasand.updainium.metainfo.xml"
         }
       }
-    }
+    },
+    "externalBin": [
+      "binaries/upd"
+    ]
   }
 }

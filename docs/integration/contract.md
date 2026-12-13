@@ -58,7 +58,9 @@ Global flags, valid for every command:
 | Flag | Type | Description |
 | --- | --- | --- |
 | `--json` | boolean | Machine-readable output (default for `--json`-oriented tools). Human-readable output is the default on a terminal. |
-| `--timeout <seconds>` | integer (1–120, default 10) | How long to wait for the running instance before failing with `TIMEOUT`. |
+| `--quiet` | boolean | Suppress non-essential output; the exit code carries the result. |
+| `--verbose` | boolean | Show extra detail such as application ids. |
+| `--timeout <seconds>` | integer (1–3600, default 10) | How long to wait for the running instance before failing with `TIMEOUT`. Batch `check` runs over large catalogs need a larger value. |
 | `--no-launch` | boolean | Never start the Updainium instance; fail with `INSTANCE_NOT_RUNNING` instead. |
 | `--help`, `-h` | boolean | Print usage. Exit code `0`. |
 | `--version` | boolean | Print the CLI and contract versions. Exit code `0`. |
@@ -228,9 +230,10 @@ Conventions:
 }
 ```
 
-- `instance` is `false` only when the CLI was asked to report without
-  launching (`--no-launch` and nothing is running); every other field keeps
-  its zero value.
+- `instance` is `false` whenever no instance was reachable; `status` never
+  launches one, and in that case `appVersion` is `null` and the remaining
+  fields describe the local catalog (`catalogSize`, `pendingUpdates`) or keep
+  their zero value.
 - `distribution` is `installed` or `portable`. Discovery of a running
   instance across distributions is specified in issue #241.
 

@@ -32,7 +32,7 @@ reqwest = { version = "0.13", features = ["json"] }
 sha2 = "0.10"
 zstd = "0.13"
 futures-util = "0.3"
-tokio = { version = "1", features = ["time"] }
+tokio = { version = "1", features = ["time", "sync", "net"] }
 url = "2"
 
 # GHSA-wrw7-89jp-8q8g / RUSTSEC-2024-0429: unsound VariantStrIter in glib < 0.20.0.
@@ -66,3 +66,7 @@ codegen-units = 1
 lto = true
 opt-level = 3
 strip = true
+
+[workspace]
+members = [".", "cli"]
+default-members = ["."]

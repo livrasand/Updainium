@@ -78,6 +78,7 @@ jobs:
           TAURI_BUNDLER_DMG_IGNORE_CI: "true"
         run: |
           npm ci
+          node scripts/build-cli.mjs
           npm run tauri -- build --bundles ${{ matrix.bundles }}
 
       # --- Evidence: launch the built app and capture the screen -----------
