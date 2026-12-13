@@ -175,6 +175,45 @@ test("pattern selection keeps architecture and extension filters", () => {
   assert.equal(assetForPattern(assets, "termix_linux_x64_appimage.AppImage", "exact", "x86_64", linux, ".deb"), undefined);
 });
 
+test("rustdesk regex pattern matches the published Debian asset", () => {
+  const assets = [
+    asset("rustdesk-1.5.5-aarch64.deb"),
+    asset("rustdesk-1.5.5-armv7-sciter.deb"),
+    asset("rustdesk-1.5.5-riscv64.deb"),
+    asset("rustdesk-1.5.5-x86_64-sciter.deb"),
+    asset("rustdesk-1.5.5-x86_64.deb"),
+    asset("rustdesk-1.5.5-x86_64.rpm"),
+  ];
+  const pattern = "^rustdesk-[0-9]+\\.[0-9]+\\.[0-9]+-x86_64\\.deb$";
+  assert.equal(assetForPattern(assets, pattern, "regex", "auto", linux), assets[4]);
+  assert.equal(assetForPattern(assets, pattern, "regex", "x86_64", linux), assets[4]);
+  // An architecture-anchored pattern still filters correctly.
+  assert.equal(assetForPattern(assets, pattern, "regex", "aarch64", linux), undefined);
+});
+
+test("pattern saved with the exact match type still recovers a regular expression", () => {
+  const assets = [
+    asset("rustdesk-1.5.5-x86_64.deb"),
+    asset("rustdesk-1.5.5-aarch64.deb"),
+  ];
+  const pattern = "^rustdesk-[0-9]+\\.[0-9]+\\.[0-9]+-x86_64\\.deb$";
+  assert.equal(assetForPattern(assets, pattern, "exact", "x86_64", linux), assets[0]);
+  // Plain exact filenames are unaffected by the fallback.
+  assert.equal(assetForPattern(assets, "rustdesk-1.5.5-x86_64.deb", "exact", "x86_64", linux), assets[0]);
+  assert.equal(assetForPattern(assets, "missing-1.5.5.deb", "exact", "x86_64", linux), undefined);
+});
+
+test("double-escaped regex patterns are collapsed when nothing else matches", () => {
+  const assets = [asset("rustdesk-1.5.5-x86_64.deb")];
+  const doubleEscaped = "^rustdesk-[0-9]+\\\\.[0-9]+\\\\.[0-9]+-x86_64\\\\.deb$";
+  assert.equal(assetForPattern(assets, doubleEscaped, "regex", "x86_64", linux), assets[0]);
+  // Regular patterns without double escapes are unaffected.
+  assert.equal(
+    assetForPattern(assets, "^rustdesk-[0-9]+\\.[0-9]+\\.[0-9]+-x86_64\\.deb$", "regex", "x86_64", linux),
+    assets[0],
+  );
+});
+
 test("architecture matching still accepts assets without an architecture hint", () => {
   assert.equal(assetMatchesArchitecture("termix_linux.deb", "x86_64", linux), true);
   assert.equal(assetMatchesArchitecture("termix_linux_x64_deb.deb", "aarch64", linux), false);

@@ -179,7 +179,16 @@ export async function checkSourceFlow(
 
     if (!asset) {
       if (source.assetPattern) {
-        throw new Error(t("errors.noAssetMatchesPattern", { pattern: source.assetPattern }));
+        const offered = assets
+          .slice(0, 5)
+          .map((item) => item.name)
+          .join(", ");
+        const offeredLabel = offered
+          ? ` ${t("errors.releaseOffersAssets", { assets: offered })}`
+          : "";
+        throw new Error(
+          t("errors.noAssetMatchesPattern", { pattern: source.assetPattern }) + offeredLabel,
+        );
       }
       if (source.assetExtension) {
         const architecture = source.assetArchitecture ?? "auto";

@@ -201,6 +201,55 @@ export function assetForExtension(
   return candidates[0]?.asset;
 }
 
+/**
+ * Builds a pattern for the opposite interpretation of the match type, used as
+ * a fallback when the selected mode matches nothing. It recovers from the two
+ * common mismatches between what users save and how the pattern is applied:
+ * a regular expression saved with the "exact" match type, and a regular
+ * expression with double-escaped fragments (such as "\\.") pasted from JSON.
+ */
+function fallbackAssetPattern(pattern: string, mode: AssetPatternMode): RegExp | undefined {
+  const value = pattern.trim();
+  if (!value) return undefined;
+  if (mode === "exact") {
+    if (!/[\\^$*+?()[\]{}|]/.test(value)) return undefined;
+    try {
+      return new RegExp(value, "i");
+    } catch {
+      return undefined;
+    }
+  }
+  if (!value.includes("\\\\")) return undefined;
+  try {
+    return new RegExp(value.replace(/\\\\/g, "\\"), "i");
+  } catch {
+    return undefined;
+  }
+}
+
+export function matchingPatternAssets(
+  assets: ReleaseAsset[],
+  pattern: string,
+  mode: AssetPatternMode,
+  architecture: Architecture,
+  platform?: Platform | null,
+  extension?: string,
+): ReleaseAsset[] {
+  const expression = buildAssetPattern(pattern, mode);
+  if (!expression) return [];
+  const normalizedExtension = extension?.toLowerCase();
+  const matches = (test: RegExp) =>
+    assets.filter((asset) => {
+      const name = asset.name.toLowerCase();
+      if (normalizedExtension && !name.endsWith(normalizedExtension)) return false;
+      return test.test(asset.name) && assetMatchesArchitecture(asset.name, architecture, platform);
+    });
+  const matched = matches(expression);
+  if (matched.length) return matched;
+  const fallback = fallbackAssetPattern(pattern, mode);
+  return fallback ? matches(fallback) : [];
+}
+
 export function assetForPattern(
   assets: ReleaseAsset[],
   pattern: string,
@@ -209,12 +258,5 @@ export function assetForPattern(
   platform?: Platform | null,
   extension?: string,
 ): ReleaseAsset | undefined {
-  const expression = buildAssetPattern(pattern, mode);
-  if (!expression) return undefined;
-  const normalizedExtension = extension?.toLowerCase();
-  return assets.find((asset) => {
-    const name = asset.name.toLowerCase();
-    if (normalizedExtension && !name.endsWith(normalizedExtension)) return false;
-    return expression.test(asset.name) && assetMatchesArchitecture(asset.name, architecture, platform);
-  });
+  return matchingPatternAssets(assets, pattern, mode, architecture, platform, extension)[0];
 }
