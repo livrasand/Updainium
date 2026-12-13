@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://updainium.dev/schemas/v1/envelope.schema.json",
+  "title": "Updainium integration response envelope",
+  "description": "Envelope used by every Updainium external integration response (contract version 1.0).",
+  "type": "object",
+  "required": ["schemaVersion", "kind", "ok", "data", "error", "generatedAt"],
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "description": "Contract version, MAJOR.MINOR.",
+      "pattern": "^[0-9]+\\.[0-9]+$"
+    },
+    "kind": {
+      "type": "string",
+      "description": "Response type, <name>.v<major>.",
+      "pattern": "^[a-z]+\\.v[0-9]+$"
+    },
+    "ok": { "type": "boolean" },
+    "data": {
+      "type": ["object", "null"],
+      "description": "Payload when ok is true, otherwise null."
+    },
+    "error": {
+      "description": "Error object when ok is false, otherwise null.",
+      "oneOf": [
+        { "type": "null" },
+        { "$ref": "error.schema.json" }
+      ]
+    },
+    "generatedAt": {
+      "type": "string",
+      "description": "RFC 3339 UTC timestamp.",
+      "format": "date-time"
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "ok": { "const": true } } },
+      "then": { "properties": { "data": { "type": "object" }, "error": { "type": "null" } } }
+    },
+    {
+      "if": { "properties": { "ok": { "const": false } } },
+      "then": { "properties": { "data": { "type": "null" }, "error": { "type": "object" } } }
+    }
+  ],
+  "additionalProperties": true
+}

@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://updainium.dev/schemas/v1/error.schema.json",
+  "title": "Updainium integration error object",
+  "description": "Machine-readable error inside the envelope (kind error.v1).",
+  "type": "object",
+  "required": ["code", "message", "retriable"],
+  "properties": {
+    "code": {
+      "type": "string",
+      "description": "Machine-readable error code, SCREAMING_SNAKE_CASE.",
+      "enum": [
+        "USAGE_ERROR",
+        "INVALID_URL",
+        "UNSUPPORTED_PROVIDER",
+        "INVALID_IDENTIFIER",
+        "APP_NOT_FOUND",
+        "INSTANCE_NOT_RUNNING",
+        "IPC_UNAVAILABLE",
+        "IPC_FORBIDDEN",
+        "TIMEOUT",
+        "PAYLOAD_TOO_LARGE",
+        "SCHEMA_UNSUPPORTED",
+        "OPERATION_FAILED",
+        "INTERNAL_ERROR"
+      ]
+    },
+    "message": {
+      "type": "string",
+      "description": "Human-readable English sentence, safe to display."
+    },
+    "retriable": { "type": "boolean" },
+    "details": {
+      "type": "object",
+      "description": "Optional code-specific context; structure is additive.",
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": true
+}

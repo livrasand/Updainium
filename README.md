@@ -28,7 +28,7 @@
   <img src="./static/os/linux.png"> Linux (DEB x64)
 </a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium-1.6.5-1.x86_64.rpm">
   <img src="./static/os/linux.png"> Linux (RPM x64)
-</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/download/v1.7.0-beta.3/Updainium_1.7.0-beta.3_x86_64.flatpak">
+</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/download/v1.8.0/Updainium_1.8.0_x86_64.flatpak">
   <img src="./static/os/linux.png"> Linux (Flatpak x64) <img src="./static/beta.png" alt="Beta" title="Beta: Flatpak still needs detailed testing" width="16" height="16">
 </a>
 <br>
@@ -36,7 +36,7 @@
   <img src="./static/os/linux.png"> Linux (DEB ARM64)
 </a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium-1.6.5-1.aarch64.rpm">
   <img src="./static/os/linux.png"> Linux (RPM ARM64)
-</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/download/v1.7.0-beta.3/Updainium_1.7.0-beta.3_aarch64.flatpak">
+</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/download/v1.8.0/Updainium_1.8.0_aarch64.flatpak">
   <img src="./static/os/linux.png"> Linux (Flatpak ARM64) <img src="./static/beta.png" alt="Beta" title="Beta: Flatpak still needs detailed testing" width="16" height="16">
 </a>
 <br>
