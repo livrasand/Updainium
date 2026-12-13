@@ -227,6 +227,12 @@ function fallbackAssetPattern(pattern: string, mode: AssetPatternMode): RegExp |
   }
 }
 
+/**
+ * Returns every release asset that matches the filename pattern, the chosen
+ * architecture and, when given, the selected extension. Unlike
+ * {@link assetForPattern}, it keeps all matches so callers can preview the
+ * assets a pattern selects.
+ */
 export function matchingPatternAssets(
   assets: ReleaseAsset[],
   pattern: string,
