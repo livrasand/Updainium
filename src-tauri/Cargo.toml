@@ -34,6 +34,11 @@ zstd = "0.13"
 futures-util = "0.3"
 tokio = { version = "1", features = ["time", "sync", "net"] }
 url = "2"
+getrandom = "0.3"
+
+[target.'cfg(unix)'.dependencies]
+# Peer credential checks for the local IPC socket (SO_PEERCRED / getpeereid).
+libc = "0.2"
 
 # GHSA-wrw7-89jp-8q8g / RUSTSEC-2024-0429: unsound VariantStrIter in glib < 0.20.0.
 # glib >= 0.20 is unreachable because Tauri v2's Linux GTK3 stack (gtk-rs 0.18, archived)

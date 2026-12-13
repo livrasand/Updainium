@@ -17,9 +17,10 @@ Open-source desktop app updater for Windows, macOS, and Linux — track and upda
 | <img src="./static/os/linux.png" width="16" alt="Linux"> **Linux** | **x64:** [AppImage](https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.5_amd64.AppImage) · [`.deb`](https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.5_amd64.deb) · [`.rpm`](https://github.com/livrasand/Updainium/releases/latest/download/Updainium-1.6.5-1.x86_64.rpm)<br>**ARM64:** [`.deb`](https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.5_arm64.deb) · [`.rpm`](https://github.com/livrasand/Updainium/releases/latest/download/Updainium-1.6.5-1.aarch64.rpm) |
 
 <p align="center">
-  <sub>Not sure about your chip? Windows: <b>Settings → System → About</b> · macOS: <b>Apple menu → About This Mac</b> · Linux: <code>uname -m</code></sub><br><br>
+  <sub>Not sure about your chip? Windows: <b>Settings → System → About</b> · macOS: <b>Apple menu → About This Mac</b> · Linux: <code>uname -m</code></sub><br>
   <sub><a href="https://github.com/livrasand/Updainium/releases">All releases</a> · <a href="https://github.com/livrasand/Updainium/wiki/Installation">Installation guide</a> · <a href="docs/limitations.md">Limitations</a> · <a href="https://github.com/livrasand/Updainium/releases">Download Flatpak</a> (beta)</sub>
 </p>
+
 
 ## What is Updainium?
 
