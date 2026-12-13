@@ -238,6 +238,7 @@
     "invalidLaunchEnvironment": "Enter environment variables as one NAME=value pair per line.",
     "couldNotPreviewAssets": "Could not preview matching assets: {error}",
     "noAssetMatchesPattern": "No release asset matches the pattern {pattern} for the selected architecture.",
+    "releaseOffersAssets": "The release offers: {assets}.",
     "noAssetEndsWith": "No release asset ends with {extension} for {architecture}.{availableLabel}",
     "noAssetForExtension": "No release asset matched the requested file type.",
     "noAssetMatchedAutomatically": "No release asset matched this system automatically.",

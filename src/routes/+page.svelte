@@ -10,7 +10,7 @@
   import { marked } from "marked";
   import DOMPurify from "dompurify";
   import "github-markdown-css";
-  import { assetMatchesArchitecture, assetMatchesPattern, formats, isValidAssetPattern, type AssetPatternMode, type Platform } from "#lib/assets";
+  import { formats, isValidAssetPattern, matchingPatternAssets, type AssetPatternMode, type Platform } from "#lib/assets";
   import { isAppImageAsset, isDebAsset, isRpmAsset, type TrackedSource } from "#lib/catalog";
 import { translateReleaseNotes } from "#lib/releaseNotes";
   import { isIgnored, getUpdateChannel } from "#lib/updateChannels";
@@ -987,7 +987,16 @@ const downloadStatusLabel = $derived(
       const asset = selectReleaseAsset(source, assets, platform, installedFormat);
       if (!asset) {
         if (source.assetPattern) {
-          throw new Error(t("errors.noAssetMatchesPattern", { pattern: source.assetPattern }));
+          const offered = assets
+            .slice(0, 5)
+            .map((item) => item.name)
+            .join(", ");
+          const offeredLabel = offered
+            ? ` ${t("errors.releaseOffersAssets", { assets: offered })}`
+            : "";
+          throw new Error(
+            t("errors.noAssetMatchesPattern", { pattern: source.assetPattern }) + offeredLabel,
+          );
         }
         if (source.assetExtension) {
           const architecture = source.assetArchitecture ?? "auto";
@@ -1247,16 +1256,14 @@ const downloadStatusLabel = $derived(
       const apiUrls = provider.releaseApiUrls(reference, editUpdateChannel);
       const payload = await invoke<unknown>("fetch_release_metadata", { apiUrls });
       const release = provider.normalize(pickRelease(payload, editUpdateChannel));
-      const matches = (release.assets ?? [])
-        .filter((asset) => {
-          const name = asset.name.toLowerCase();
-          if (extension && !name.endsWith(extension.toLowerCase())) return false;
-          return (
-            assetMatchesPattern(asset.name, pattern, sourceAssetPatternMode) &&
-            assetMatchesArchitecture(asset.name, sourceArchitecture, platform)
-          );
-        })
-        .map((asset) => asset.name);
+      const matches = matchingPatternAssets(
+        release.assets ?? [],
+        pattern,
+        sourceAssetPatternMode,
+        sourceArchitecture,
+        platform,
+        extension || undefined,
+      ).map((asset) => asset.name);
       patternPreviewAssets = matches;
       if (!matches.length) {
         patternPreviewError = t("errors.noAssetMatchesPattern", { pattern });
