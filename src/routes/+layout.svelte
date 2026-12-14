@@ -56,15 +56,33 @@
   onMount(() => {
     const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
     const syncWindowBackground = () => {
+      const dark = document.documentElement.classList.contains("dark");
       const appWindow = getCurrentWindow();
-      void appWindow
-        .setBackgroundColor(darkQuery.matches ? "#151217" : "#fff8ff")
-        .catch(() => {});
+      void appWindow.setBackgroundColor(dark ? "#151217" : "#fff8ff").catch(() => {});
       void appWindow.setTheme(null).catch(() => {});
     };
-    syncWindowBackground();
-    darkQuery.addEventListener("change", syncWindowBackground);
-    return () => darkQuery.removeEventListener("change", syncWindowBackground);
+    // The WebView's prefers-color-scheme only follows the desktop on
+    // environments that implement the xdg-desktop-portal color scheme, so the
+    // backend reports the real system appearance and we drive it from here.
+    document.documentElement.classList.toggle("dark", darkQuery.matches);
+    const syncSystemTheme = async () => {
+      let appearance: string | null = null;
+      try {
+        appearance = await invoke<string | null>("get_system_appearance");
+      } catch {}
+      if (appearance !== "dark" && appearance !== "light") {
+        appearance = darkQuery.matches ? "dark" : "light";
+      }
+      document.documentElement.classList.toggle("dark", appearance === "dark");
+      syncWindowBackground();
+    };
+    void syncSystemTheme();
+    darkQuery.addEventListener("change", syncSystemTheme);
+    window.addEventListener("focus", syncSystemTheme);
+    return () => {
+      darkQuery.removeEventListener("change", syncSystemTheme);
+      window.removeEventListener("focus", syncSystemTheme);
+    };
   });
 
   onMount(() => {
@@ -479,10 +497,7 @@
 
   :global(:root) { color-scheme: light; }
   :global(html) { background: #fff8ff; }
-  @media (prefers-color-scheme: dark) {
-    :global(:root) { color-scheme: dark; }
-    :global(html) { background: #151217; }
-  }
+  :global(html.dark) { color-scheme: dark; background: #151217; }
   .app-tooltip {
     position: fixed;
     z-index: 2147483000;
@@ -603,9 +618,8 @@
     --md-menu-container-color: var(--md-sys-color-surface-container-high);
     --md-focus-ring-color: var(--md-sys-color-primary);
   }
-  @media (prefers-color-scheme: dark) {
-    :global(:root) {
-      --md-sys-color-primary: var(--up-accent, #d2b7ff);
+  :global(html.dark) {
+    --md-sys-color-primary: var(--up-accent, #d2b7ff);
       --md-sys-color-on-primary: var(--up-on-accent, var(--up-bg, #151217));
       --md-sys-color-primary-container: #503d70;
       --md-sys-color-on-primary-container: #f2e9ff;
@@ -640,7 +654,6 @@
       --md-sys-color-inverse-surface: #e6e1e5;
       --md-sys-color-inverse-on-surface: #322f35;
       --md-sys-color-inverse-primary: #705394;
-    }
   }
   :global(md-icon-button) { --md-icon-button-icon-color: var(--md-sys-color-primary); }
 
@@ -666,9 +679,7 @@
     --status-error: var(--md-sys-color-error);
     --status-success: #4f8a67;
   }
-  @media (prefers-color-scheme: dark) {
-    :global(:root) { --accent-strong: #c5a6fb; --status-success: #91d7ad; }
-  }
+  :global(html.dark) { --accent-strong: #c5a6fb; --status-success: #91d7ad; }
   :global(:root) {
     --md-outlined-text-field-container-shape: 16px;
     --md-outlined-select-text-field-container-shape: 16px;
