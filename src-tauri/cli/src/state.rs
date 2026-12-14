@@ -9,6 +9,7 @@ use crate::version;
 pub const APP_IDENTIFIER: &str = "com.livrasand.updainium";
 pub const DATA_DIR_VARIABLE: &str = "UPDAINIUM_DATA_DIR";
 pub const SETTINGS_FILE: &str = "settings.json";
+#[cfg(unix)]
 pub const SOCKET_FILE: &str = "ipc.sock";
 /// Session token written by the running instance next to the socket.
 pub const TOKEN_FILE: &str = "ipc.token";
@@ -31,6 +32,7 @@ pub fn settings_path() -> PathBuf {
     data_dir().join(SETTINGS_FILE)
 }
 
+#[cfg(unix)]
 pub fn socket_path() -> PathBuf {
     data_dir().join(SOCKET_FILE)
 }

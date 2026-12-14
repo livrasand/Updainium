@@ -32,7 +32,7 @@ const outputDirectory = path.join(srcTauri, "binaries");
 fs.mkdirSync(outputDirectory, { recursive: true });
 
 for (const buildTarget of buildTargets) {
-  const executableName = `upd${buildTarget.startsWith("x86_64-pc-windows") ? ".exe" : ""}`;
+  const executableName = `upd${buildTarget.includes("pc-windows") ? ".exe" : ""}`;
   const builtBinary = path.join(srcTauri, "target", buildTarget, "release", executableName);
   const outputBinary = path.join(outputDirectory, `upd-${buildTarget}${executableName.endsWith(".exe") ? ".exe" : ""}`);
   fs.copyFileSync(builtBinary, outputBinary);
