@@ -155,17 +155,13 @@ mod launch_resolution {
         app_identifier: Option<&str>,
     ) -> bool {
         if process_name.eq_ignore_ascii_case(file_stem)
-            || app_identifier.is_some_and(|identifier| {
-                identifier.eq_ignore_ascii_case(file_stem)
-            })
+            || app_identifier.is_some_and(|identifier| identifier.eq_ignore_ascii_case(file_stem))
         {
             return true;
         }
         desktop_entry_field(content, "Name").is_some_and(|name| {
             name.eq_ignore_ascii_case(process_name)
-                || app_identifier.is_some_and(|identifier| {
-                    name.eq_ignore_ascii_case(identifier)
-                })
+                || app_identifier.is_some_and(|identifier| name.eq_ignore_ascii_case(identifier))
         })
     }
 }
@@ -495,7 +491,13 @@ fn reopen_app(
     }
     #[cfg(target_os = "linux")]
     {
-        return open_linux(app_name, app_identifier, launch_path, arguments, environment);
+        return open_linux(
+            app_name,
+            app_identifier,
+            launch_path,
+            arguments,
+            environment,
+        );
     }
     #[allow(unreachable_code)]
     Err("Relaunching apps is not supported on this operating system.".into())
@@ -598,7 +600,10 @@ mod tests {
             launch_resolution::desktop_exec_command("  ").is_none(),
             true
         );
-        assert_eq!(launch_resolution::desktop_exec_command("%U").is_none(), true);
+        assert_eq!(
+            launch_resolution::desktop_exec_command("%U").is_none(),
+            true
+        );
     }
 
     #[test]
@@ -620,7 +625,10 @@ mod tests {
             launch_resolution::desktop_entry_field(content, "Hidden").unwrap(),
             "false"
         );
-        assert_eq!(launch_resolution::desktop_entry_field(content, "Icon"), None);
+        assert_eq!(
+            launch_resolution::desktop_entry_field(content, "Icon"),
+            None
+        );
     }
 
     #[test]
@@ -1381,9 +1389,7 @@ mod platform {
         // A candidate can be an explicit executable path the user entered as
         // the app identifier; which(1) is only consulted for bare names.
         if candidate.starts_with('/') {
-            return Path::new(candidate)
-                .is_file()
-                .then(|| candidate.to_owned());
+            return Path::new(candidate).is_file().then(|| candidate.to_owned());
         }
         which_candidate(candidate)
     }
@@ -1509,9 +1515,7 @@ exit 1
         let command = super::launch_resolution::desktop_exec_command(&exec);
         if let Some(command) = command.as_deref() {
             if Path::new(command).is_absolute() {
-                return Path::new(command)
-                    .is_file()
-                    .then(|| command.to_owned());
+                return Path::new(command).is_file().then(|| command.to_owned());
             }
         }
         if let Some(try_exec) = super::launch_resolution::desktop_entry_field(content, "TryExec") {
@@ -1537,7 +1541,10 @@ exit 1
         }
         let data_dirs = std::env::var("XDG_DATA_DIRS")
             .unwrap_or_else(|_| "/usr/local/share:/usr/share".to_owned());
-        for directory in data_dirs.split(':').filter(|directory| !directory.is_empty()) {
+        for directory in data_dirs
+            .split(':')
+            .filter(|directory| !directory.is_empty())
+        {
             directories.push(std::path::PathBuf::from(directory).join("applications"));
         }
         directories

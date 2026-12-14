@@ -150,13 +150,13 @@ pub async fn open_file(path: &Path) -> Result<(), String> {
 
 #[cfg(target_os = "linux")]
 pub async fn open_directory(path: &Path) -> Result<(), String> {
-    let metadata = std::fs::metadata(path)
-        .map_err(|error| format!("Could not read the folder: {error}"))?;
+    let metadata =
+        std::fs::metadata(path).map_err(|error| format!("Could not read the folder: {error}"))?;
     if !metadata.is_dir() {
         return Err("The path is not a folder.".into());
     }
-    let directory = std::fs::File::open(path)
-        .map_err(|error| format!("Could not open the folder: {error}"))?;
+    let directory =
+        std::fs::File::open(path).map_err(|error| format!("Could not open the folder: {error}"))?;
     open_through_portal("OpenDirectory", &directory).await
 }
 
