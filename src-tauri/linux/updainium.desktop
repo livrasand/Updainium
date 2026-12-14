@@ -1,0 +1,10 @@
+[Desktop Entry]
+Categories=Utility;
+Comment={{comment}}
+Exec={{exec}} %u
+StartupWMClass=com.livrasand.updainium
+Icon={{icon}}
+Name={{name}}
+Terminal=false
+Type=Application
+MimeType=x-scheme-handler/updainium;

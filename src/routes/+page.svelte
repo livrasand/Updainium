@@ -1559,6 +1559,11 @@ const downloadStatusLabel = $derived(
     );
     void persistSources();
     setTrayUpdateStatus(getEligibleUpdates(sources, installedVersions).length);
+    showSnackbar(
+      disabled
+        ? t("snackbar.appDisabled", { appName: appNameFor(source) })
+        : t("snackbar.appEnabled", { appName: appNameFor(source) }),
+    );
     if (!disabled) void Promise.all([checkSource(source.id), checkInstalled(source)]);
   }
 
@@ -3539,13 +3544,11 @@ const downloadStatusLabel = $derived(
   .detail-install-button.destructive { background: #fbdcdc; color: #8a2b2b; }
   .detail-install-button.destructive:hover:not(:disabled) { background: #f6c9c9; }
   .detail-install-button .button-spinner { border-color: rgb(78 57 115 / 30%); border-top-color: #4e3973; }
-  @media (prefers-color-scheme: dark) {
-    .detail-install-button { background: #503d70; color: #f2e9ff; }
-    .detail-install-button:hover:not(:disabled) { background: #624b88; }
-    .detail-install-button.destructive { background: #6e3232; color: #ffdede; }
-    .detail-install-button.destructive:hover:not(:disabled) { background: #824040; }
-    .detail-install-button .button-spinner { border-color: rgb(242 233 255 / 30%); border-top-color: #f2e9ff; }
-  }
+  :global(html.dark) .detail-install-button { background: #503d70; color: #f2e9ff; }
+  :global(html.dark) .detail-install-button:hover:not(:disabled) { background: #624b88; }
+  :global(html.dark) .detail-install-button.destructive { background: #6e3232; color: #ffdede; }
+  :global(html.dark) .detail-install-button.destructive:hover:not(:disabled) { background: #824040; }
+  :global(html.dark) .detail-install-button .button-spinner { border-color: rgb(242 233 255 / 30%); border-top-color: #f2e9ff; }
 
   .bottom-sheet-overlay { position: fixed; inset: 0; z-index: 100; margin: 0; padding: 0; border: 0; background: color-mix(in srgb, var(--md-sys-color-scrim) 32%, transparent); animation: fade-in .2s ease-out; cursor: pointer; }
   .bottom-sheet {

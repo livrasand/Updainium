@@ -227,7 +227,7 @@ pub fn install<R: Runtime>(app: &mut tauri::App<R>) {
 const URL_HANDLER_DESKTOP_FILE: &str = "updainium-url-handler.desktop";
 
 #[cfg(target_os = "linux")]
-fn xdg_home(variable: &str, fallback: &str) -> Result<std::path::PathBuf, String> {
+pub(crate) fn xdg_home(variable: &str, fallback: &str) -> Result<std::path::PathBuf, String> {
     if let Some(value) = std::env::var_os(variable) {
         let path = std::path::PathBuf::from(value);
         if path.is_absolute() {
