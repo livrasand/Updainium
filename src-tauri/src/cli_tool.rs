@@ -93,9 +93,11 @@ pub fn set_cli_tool_installed(enabled: bool) -> Result<(), String> {
         return Ok(());
     }
     let source = bundled_binary_path()?;
-    std::fs::create_dir_all(target.parent().ok_or_else(|| {
-        "The installation directory could not be found.".to_owned()
-    })?)
+    std::fs::create_dir_all(
+        target
+            .parent()
+            .ok_or_else(|| "The installation directory could not be found.".to_owned())?,
+    )
     .map_err(|error| error.to_string())?;
     #[cfg(unix)]
     {

@@ -41,7 +41,7 @@ Every integration surface inherits the project principles stated in
 | --- | --- | --- | --- |
 | CLI | `upd` (alias: `updainium`) | Request/response | Primary interface for launchers and scripts. |
 | Local IPC | Unix socket / Windows named pipe | Request/response | Used by the CLI and third-party tools; see [The local IPC transport](#the-local-ipc-transport). |
-| Deep links | `updainium://` URLs | One-way, fire and forget | Already registered; opens the GUI. Extended in issue #242. |
+| Deep links | `updainium://` URLs | One-way, fire and forget | Dependency-free fallback for launchers; see [Deep link operations](#deep-link-operations). |
 
 Deep links cannot return data, so they exist only for operations whose result
 is the GUI itself. Every command that maps to a deep link is listed in the
@@ -415,6 +415,54 @@ Rules, normative for every client and server implementation:
 The full threat model and its limits are specified in
 [security.md](security.md).
 
+## Deep link operations
+
+`updainium://` links are the dependency-free fallback for launchers and web
+pages: they work from any context that can open a URL, need no local socket,
+and always end in the GUI. They cannot return data; an operation whose result
+is data belongs in the CLI or IPC. Every link is a fire-and-forget instruction
+to the running (or starting) instance, which forwards it to the single
+instance when one is already up.
+
+### Grammar
+
+The operation may be written in two equivalent forms: as the URL authority
+(canonical, how browsers and OS handlers deliver it) or as the first path
+segment:
+
+```
+updainium://<operation>?<parameters>     # canonical
+updainium:///<operation>?<parameters>    # path form, same meaning
+```
+
+| Link | Operation | Parameters | Effect in the GUI |
+| --- | --- | --- | --- |
+| `updainium://` or `updainium://open` | `open` | none | Opens or focuses the window. |
+| `updainium://add?url=<url>` | `add` | `url` (required) | Opens the add-app flow prefilled with the repository URL. Nothing is tracked until the user confirms. |
+| `updainium://search?query=<text>` | `search` | `query` (optional) | Opens the window with the catalog filter set to the query. |
+| `updainium://check` | `check` | `id` (optional: source id or repository URL) | Runs the update check for one app or all of them, inside the GUI, with its normal progress and notifications. |
+| `updainium://review` | `review` | none | Opens the window filtered to the apps that have updates. |
+| `updainium://app?id=<id>` or `updainium://app/<id>` | `app` | id or `json` payload | Shows one application. |
+| `updainium://apps?json=<payload>` | `apps` | `json` payload | Imports a batch of applications; each one goes through the GUI's normal add flow. |
+| `updainium://refresh?id=<id>` | `refresh` | `id` (optional) | **Deprecated alias of `check`.** Still works; new integrations must use `check`. |
+
+### Validation rules
+
+Normative for every implementation that routes these links:
+
+- The operation name is matched case-insensitively; parameter names are
+  case-sensitive.
+- `add` URLs must parse as absolute `http` or `https` URLs; any other scheme
+  (`file:`, `javascript:`, …) is rejected before it reaches the interface.
+- Free-text parameters (search query, identifiers) are stripped of control
+  characters, trimmed, and bounded: 256 characters for `query`, 512 for `id`,
+  2048 for `url`. The overall payload limit is 2 MiB, shared with IPC.
+- Links with an unknown operation, or parameters that fail validation, are
+  rejected: the link is ignored (and logged server-side); the window is never
+  opened as a side effect of a malformed link.
+- No deep link installs, updates or removes anything by itself — see
+  [the confirmation boundary](#the-confirmation-boundary).
+
 ## Compatibility and versioning
 
 - `schemaVersion` follows `MAJOR.MINOR`. The major version changes only for
@@ -433,8 +481,9 @@ The full threat model and its limits are specified in
   `<name>Deprecated: true` plus an entry in this document stating its
   replacement. Removal happens only in a major release.
 - Deep links follow the same policy for their paths and query parameters
-  (issue #242); existing paths (`/add`, `/refresh`, `/app`, `/apps` and the
-  bare `updainium://` form) never change meaning.
+  (see [Deep link operations](#deep-link-operations)); existing operations
+  (`add`, `refresh`, `app`, `apps`, `open` and the bare `updainium://` form)
+  never change meaning, and `refresh` is deprecated in favour of `check`.
 
 ## The confirmation boundary
 

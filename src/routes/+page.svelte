@@ -39,7 +39,7 @@ import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
     total: number | null;
   };
   type DeepLinkAction = {
-    kind: "open" | "add" | "app" | "apps" | "refresh";
+    kind: "open" | "add" | "app" | "apps" | "refresh" | "search" | "check" | "review";
     payload: string | null;
   };
   type RunningAppStateEvent = {
@@ -79,6 +79,9 @@ import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
   let hostCapabilities = $state<HostCapabilities | null>(null);
   let ready = $state(false);
   let filter = $state("");
+  // A `check` deep link that arrives before the catalog is loaded waits here
+  // (`null` means "check everything", a string is an id or repository URL).
+  let pendingCheckIdentifier: string | null | undefined = undefined;
   let showAddSection = $state(false);
   let selectedSourceId = $state<string | null>(null);
   let editingSourceId = $state<string | null>(null);
@@ -552,6 +555,11 @@ const downloadStatusLabel = $derived(
     try {
       await loadSettings();
       sources = [...getSettings().sources];
+      if (pendingCheckIdentifier !== undefined) {
+        const identifier = pendingCheckIdentifier;
+        pendingCheckIdentifier = undefined;
+        applyDeepLinkAction({ kind: "check", payload: identifier });
+      }
       const savedSort = getSetting("plugins.sort") as { sortBy?: string; sortDirection?: string } | undefined;
       if (savedSort?.sortBy && ["name", "author", "lastUpdated", "updateStatus", "pinned"].includes(savedSort.sortBy)) {
         sortBy = savedSort.sortBy as typeof sortBy;
@@ -593,17 +601,46 @@ const downloadStatusLabel = $derived(
   });
 
   function applyDeepLinkAction(action: DeepLinkAction): void {
-    if (action.kind !== "add" || !action.payload) return;
-    editingSourceId = null;
-    sourceAppIdentifier = "";
-    sourceExtension = "";
-    sourceArchitecture = "auto";
-    sourceAssetPattern = "";
-    sourceAssetPatternMode = "regex";
-    patternPreviewAssets = null;
-    patternPreviewError = "";
-    sourceUrl = action.payload;
-    showAddSection = true;
+    switch (action.kind) {
+      case "add": {
+        if (!action.payload) return;
+        editingSourceId = null;
+        sourceAppIdentifier = "";
+        sourceExtension = "";
+        sourceArchitecture = "auto";
+        sourceAssetPattern = "";
+        sourceAssetPatternMode = "regex";
+        patternPreviewAssets = null;
+        patternPreviewError = "";
+        sourceUrl = action.payload;
+        showAddSection = true;
+        break;
+      }
+      case "search": {
+        filter = action.payload ?? "";
+        break;
+      }
+      case "review": {
+        filter = "";
+        filterUpdatedOnly = true;
+        break;
+      }
+      case "check": {
+        if (sources.length === 0 && pendingCheckIdentifier === undefined) {
+          pendingCheckIdentifier = action.payload;
+          return;
+        }
+        const identifier = action.payload;
+        const targets = identifier
+          ? sources.filter((source) => source.id === identifier || source.url === identifier)
+          : sources.filter((source) => source.disabled !== true && !isIgnored(source));
+        if (identifier && targets.length === 0) return;
+        void Promise.all(targets.map((source) => refreshSource(source)));
+        break;
+      }
+      default:
+        break;
+    }
   }
 
   async function consumeDeepLinkActions(): Promise<void> {

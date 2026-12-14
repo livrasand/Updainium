@@ -18,8 +18,14 @@ fn install_and_remove_cli_tool() {
     let link = std::fs::read_link(&target).unwrap();
     println!("symlink -> {}", link.display());
     // The installed command runs.
-    let out = std::process::Command::new(&target).arg("--version").output().unwrap();
-    println!("upd --version: {}", String::from_utf8_lossy(&out.stdout).trim());
+    let out = std::process::Command::new(&target)
+        .arg("--version")
+        .output()
+        .unwrap();
+    println!(
+        "upd --version: {}",
+        String::from_utf8_lossy(&out.stdout).trim()
+    );
 
     updainium_lib::cli_tool::set_cli_tool_installed(false).unwrap();
     assert!(!target.exists(), "removed");
