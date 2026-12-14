@@ -202,6 +202,11 @@ pub fn run() {
             }
             deep_link::install(app);
 
+            #[cfg(target_os = "linux")]
+            if running_as_appimage() {
+                install_appimage_host_integration();
+            }
+
             let startup_urls: Vec<String> = app
                 .deep_link()
                 .get_current()
@@ -327,6 +332,7 @@ pub fn run() {
             github::github_api_token_clear,
             github::github_api_token_validate,
             get_platform,
+            get_system_appearance,
             host::get_host_capabilities,
             host::host_autostart_status,
             host::host_set_autostart,
@@ -474,6 +480,8 @@ fn install_appimage_file(
         }
     }
 
+    register_appimage_integration(&destination, source_id);
+
     destination
         .to_str()
         .map(str::to_owned)
@@ -569,6 +577,9 @@ fn remove_installed_appimage_file(app: &tauri::AppHandle, path: &str) -> Result<
         fs::remove_file(&target).map_err(|error| error.to_string())?;
     }
     let _ = fs::remove_dir(&parent);
+    if let Some(source_id) = parent.file_name().and_then(|name| name.to_str()) {
+        unregister_appimage_integration(source_id);
+    }
     Ok(())
 }
 
@@ -587,6 +598,329 @@ fn remove_installed_appimage(app: tauri::AppHandle, path: String) -> Result<(), 
 fn has_appimage_extension(path: &Path) -> bool {
     path.extension()
         .is_some_and(|extension| extension.eq_ignore_ascii_case("appimage"))
+}
+
+#[cfg(target_os = "linux")]
+fn appimage_integration_stem(source_id: &str) -> Result<String, String> {
+    Ok(format!(
+        "updainium-app-{}",
+        sanitize_download_file_name(source_id)?
+    ))
+}
+
+/// Returns the executable path only when it can be placed safely inside the
+/// double-quoted Exec field of a desktop entry.
+#[cfg(target_os = "linux")]
+fn desktop_entry_executable(path: &Path) -> Option<String> {
+    let text = path.to_str()?;
+    (!text.is_empty()
+        && !text
+            .chars()
+            .any(|c| c == '"' || c == '\\' || c.is_control()))
+    .then(|| text.to_owned())
+}
+
+#[cfg(target_os = "linux")]
+fn refresh_desktop_database(directory: &Path) {
+    let _ = Command::new("update-desktop-database")
+        .arg(directory)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
+}
+
+#[cfg(target_os = "linux")]
+fn refresh_icon_cache() {
+    if let Ok(data_directory) = deep_link::xdg_home("XDG_DATA_HOME", ".local/share") {
+        let _ = Command::new("gtk-update-icon-cache")
+            .args(["-f", "-t"])
+            .arg(data_directory.join("icons/hicolor"))
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    }
+}
+
+/// Extracts the icon referenced by the AppImage's .DirIcon entry. Returns the
+/// copied icon file, or None when the AppImage does not expose one.
+#[cfg(target_os = "linux")]
+fn extract_appimage_icon(appimage: &Path, stem: &str) -> Result<Option<PathBuf>, String> {
+    let temporary =
+        std::env::temp_dir().join(format!("updainium-icon-{}-{}", stem, std::process::id()));
+    let result = extract_appimage_icon_into(appimage, stem, &temporary);
+    let _ = fs::remove_dir_all(&temporary);
+    result
+}
+
+#[cfg(target_os = "linux")]
+fn extract_appimage_icon_into(
+    appimage: &Path,
+    stem: &str,
+    temporary: &Path,
+) -> Result<Option<PathBuf>, String> {
+    let _ = fs::remove_dir_all(temporary);
+    fs::create_dir_all(temporary).map_err(|error| error.to_string())?;
+    let status = Command::new(appimage)
+        .arg("--appimage-extract")
+        .arg(".DirIcon")
+        .current_dir(temporary)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map_err(|error| error.to_string())?;
+    if !status.success() {
+        return Ok(None);
+    }
+    let dir_icon = temporary.join("squashfs-root").join(".DirIcon");
+    let icon_path = match fs::read_link(&dir_icon) {
+        Ok(link) if link.is_absolute() => link,
+        Ok(link) => temporary.join("squashfs-root").join(link),
+        Err(_) => dir_icon,
+    };
+    let mut header = [0u8; 8];
+    let mut file = fs::File::open(&icon_path).map_err(|error| error.to_string())?;
+    let read = file.read(&mut header).map_err(|error| error.to_string())?;
+    let header = &header[..read];
+    let extension = if header.starts_with(&[0x89, b'P', b'N', b'G']) {
+        "png"
+    } else if header.starts_with(b"<svg") || header.starts_with(b"<?xm") {
+        "svg"
+    } else {
+        return Ok(None);
+    };
+    let data_directory = deep_link::xdg_home("XDG_DATA_HOME", ".local/share")?;
+    let destination_directory = if extension == "svg" {
+        data_directory.join("icons/hicolor/scalable/apps")
+    } else {
+        data_directory.join("icons/hicolor/256x256/apps")
+    };
+    fs::create_dir_all(&destination_directory).map_err(|error| error.to_string())?;
+    let destination = destination_directory.join(format!("{stem}.{extension}"));
+    // Remove the stale icon of the previous version so both raster and vector
+    // variants never coexist.
+    let _ = fs::remove_file(
+        data_directory
+            .join("icons/hicolor/256x256/apps")
+            .join(format!("{stem}.png")),
+    );
+    let _ = fs::remove_file(
+        data_directory
+            .join("icons/hicolor/scalable/apps")
+            .join(format!("{stem}.svg")),
+    );
+    fs::copy(&icon_path, &destination).map_err(|error| error.to_string())?;
+    Ok(Some(destination))
+}
+
+/// Registers a desktop entry and an icon for an AppImage installed through
+/// Updainium so it shows up in the system's application list. Best effort:
+/// failures are logged and never fail the installation itself.
+#[cfg(target_os = "linux")]
+fn register_appimage_integration(appimage: &Path, source_id: &str) {
+    let result = register_appimage_integration_inner(appimage, source_id);
+    if let Err(error) = result {
+        eprintln!("The AppImage system integration could not be registered: {error}");
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn register_appimage_integration_inner(appimage: &Path, source_id: &str) -> Result<(), String> {
+    if host::is_flatpak() {
+        return Ok(());
+    }
+    let Some(executable) = desktop_entry_executable(appimage) else {
+        return Err("The AppImage path cannot be used in a launcher entry.".into());
+    };
+    let stem = appimage_integration_stem(source_id)?;
+    let display_name = appimage
+        .file_stem()
+        .and_then(|name| name.to_str())
+        .filter(|name| !name.is_empty())
+        .unwrap_or("App");
+    let data_directory = deep_link::xdg_home("XDG_DATA_HOME", ".local/share")?;
+    let applications = data_directory.join("applications");
+    fs::create_dir_all(&applications).map_err(|error| error.to_string())?;
+
+    let icon = match extract_appimage_icon(appimage, &stem) {
+        Ok(Some(_)) => stem.clone(),
+        Ok(None) => executable.clone(),
+        Err(error) => {
+            eprintln!("The AppImage icon could not be extracted: {error}");
+            executable.clone()
+        }
+    };
+
+    let entry = format!(
+        "[Desktop Entry]\nType=Application\nName={display_name}\n\
+         Comment=Installed by Updainium\nExec=\"{executable}\"\nTerminal=false\n\
+         Icon={icon}\nCategories=Utility;\n"
+    );
+    let desktop_path = applications.join(format!("{stem}.desktop"));
+    fs::write(&desktop_path, entry).map_err(|error| error.to_string())?;
+    refresh_desktop_database(&applications);
+    refresh_icon_cache();
+    Ok(())
+}
+
+/// Removes the desktop entry and icons registered for an installed AppImage.
+#[cfg(target_os = "linux")]
+fn unregister_appimage_integration(source_id: &str) {
+    if host::is_flatpak() {
+        return;
+    }
+    let Ok(stem) = appimage_integration_stem(source_id) else {
+        return;
+    };
+    let Ok(data_directory) = deep_link::xdg_home("XDG_DATA_HOME", ".local/share") else {
+        return;
+    };
+    let _ = fs::remove_file(
+        data_directory
+            .join("applications")
+            .join(format!("{stem}.desktop")),
+    );
+    for icon in [
+        data_directory
+            .join("icons/hicolor/256x256/apps")
+            .join(format!("{stem}.png")),
+        data_directory
+            .join("icons/hicolor/scalable/apps")
+            .join(format!("{stem}.svg")),
+    ] {
+        let _ = fs::remove_file(icon);
+    }
+    if let Ok(applications) = fs::canonicalize(data_directory.join("applications")) {
+        refresh_desktop_database(&applications);
+    }
+    refresh_icon_cache();
+}
+
+/// Registers Updainium itself in the launcher when running as an AppImage:
+/// without this the app shows the generic Wayland icon and updainium:// links
+/// are not associated with anything.
+#[cfg(target_os = "linux")]
+fn install_appimage_host_integration() {
+    let result = install_appimage_host_integration_inner();
+    if let Err(error) = result {
+        eprintln!("The Updainium AppImage integration could not be registered: {error}");
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn install_appimage_host_integration_inner() -> Result<(), String> {
+    let appimage = std::env::var_os("APPIMAGE")
+        .map(PathBuf::from)
+        .filter(|path| !path.is_empty())
+        .ok_or("The APPIMAGE environment variable is not set.")?;
+    let appdir = std::env::var_os("APPDIR")
+        .map(PathBuf::from)
+        .filter(|path| !path.is_empty())
+        .ok_or("The APPDIR environment variable is not set.")?;
+    let Some(executable) = desktop_entry_executable(&appimage) else {
+        return Err("The AppImage path cannot be used in a launcher entry.".into());
+    };
+    let data_directory = deep_link::xdg_home("XDG_DATA_HOME", ".local/share")?;
+    let applications = data_directory.join("applications");
+    fs::create_dir_all(&applications).map_err(|error| error.to_string())?;
+
+    let mut icon = executable.clone();
+    if let Some(bundle_icon) = find_bundle_icon(&appdir) {
+        let destination_directory = if bundle_icon.extension == "svg" {
+            data_directory.join("icons/hicolor/scalable/apps")
+        } else {
+            data_directory.join("icons/hicolor/256x256/apps")
+        };
+        fs::create_dir_all(&destination_directory).map_err(|error| error.to_string())?;
+        let destination = destination_directory
+            .join(format!("com.livrasand.updainium.{}", bundle_icon.extension));
+        fs::copy(&bundle_icon.path, &destination).map_err(|error| error.to_string())?;
+        icon = "com.livrasand.updainium".to_owned();
+    }
+
+    let entry = format!(
+        "[Desktop Entry]\nType=Application\nName=Updainium\n\
+         Comment=Get desktop app updates straight from the source\n\
+         Exec=\"{executable}\" %u\nTerminal=false\nIcon={icon}\n\
+         Categories=Utility;\nMimeType=x-scheme-handler/updainium;\n\
+         StartupWMClass=com.livrasand.updainium\n"
+    );
+    let desktop_path = applications.join("com.livrasand.updainium.desktop");
+    fs::write(&desktop_path, entry).map_err(|error| error.to_string())?;
+    refresh_desktop_database(&applications);
+    refresh_icon_cache();
+    let _ = Command::new("xdg-mime")
+        .args([
+            "default",
+            "com.livrasand.updainium.desktop",
+            "x-scheme-handler/updainium",
+        ])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+struct BundleIcon {
+    path: PathBuf,
+    extension: &'static str,
+}
+
+#[cfg(target_os = "linux")]
+fn find_bundle_icon(appdir: &Path) -> Option<BundleIcon> {
+    let mut candidates = Vec::new();
+    collect_icon_files(&appdir.join("usr/share/icons/hicolor"), &mut candidates);
+    let mut best_svg: Option<BundleIcon> = None;
+    let mut best_png: Option<(u64, BundleIcon)> = None;
+    for path in candidates {
+        let Some(extension) = path.extension().and_then(|extension| extension.to_str()) else {
+            continue;
+        };
+        let size = fs::metadata(&path)
+            .map(|metadata| metadata.len())
+            .unwrap_or(0);
+        if extension.eq_ignore_ascii_case("svg") {
+            if best_svg.is_none() {
+                best_svg = Some(BundleIcon {
+                    path,
+                    extension: "svg",
+                });
+            }
+        } else if best_png.as_ref().is_none_or(|(largest, _)| size > *largest) {
+            best_png = Some((
+                size,
+                BundleIcon {
+                    path,
+                    extension: "png",
+                },
+            ));
+        }
+    }
+    best_svg.or_else(|| best_png.map(|(_, icon)| icon))
+}
+
+#[cfg(target_os = "linux")]
+fn collect_icon_files(directory: &Path, icons: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(directory) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_icon_files(&path, icons);
+        } else if path
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("svg"))
+        {
+            icons.push(path);
+        } else if path
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("png"))
+        {
+            icons.push(path);
+        }
+    }
 }
 
 #[cfg(unix)]
@@ -958,6 +1292,101 @@ fn get_platform() -> Platform {
         os: std::env::consts::OS,
         arch: std::env::consts::ARCH,
         package_format: linux_package_format(),
+    }
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
+#[tauri::command]
+async fn get_system_appearance() -> Option<String> {
+    #[cfg(target_os = "linux")]
+    {
+        if let Some(appearance) = portal_color_scheme().await {
+            return Some(appearance);
+        }
+        if let Some(appearance) = gsettings_color_scheme() {
+            return Some(appearance);
+        }
+        return gtk_theme_appearance();
+    }
+    #[allow(unreachable_code)]
+    None
+}
+
+/// Reads the desktop's color scheme from the xdg-desktop-portal settings
+/// interface. 0 = no preference, 1 = dark, 2 = light.
+#[cfg(target_os = "linux")]
+async fn portal_color_scheme() -> Option<String> {
+    let connection = zbus::Connection::session().await.ok()?;
+    let proxy = zbus::Proxy::new(
+        &connection,
+        "org.freedesktop.portal.Desktop",
+        "/org/freedesktop/portal/desktop",
+        "org.freedesktop.portal.Settings",
+    )
+    .await
+    .ok()?;
+    let value: zbus::zvariant::OwnedValue = proxy
+        .call("ReadOne", &("org.freedesktop.appearance", "color-scheme"))
+        .await
+        .ok()?;
+    let scheme = zvariant_u32(value).ok()?;
+    match scheme {
+        1 => Some("dark".to_owned()),
+        2 => Some("light".to_owned()),
+        _ => None,
+    }
+}
+
+/// Unwraps a D-Bus value that may be nested inside one or more variants.
+#[cfg(target_os = "linux")]
+fn zvariant_u32(value: zbus::zvariant::OwnedValue) -> Result<u32, String> {
+    let value: zbus::zvariant::Value = value.into();
+    let value: zbus::zvariant::Value = value
+        .downcast()
+        .map_err(|error| format!("The portal value is not a variant: {error}"))?;
+    let scheme = u32::try_from(value)
+        .map_err(|error| format!("The portal value is not a number: {error}"))?;
+    Ok(scheme)
+}
+
+#[cfg(target_os = "linux")]
+fn gsettings_color_scheme() -> Option<String> {
+    let output = Command::new("gsettings")
+        .args(["get", "org.gnome.desktop.interface", "color-scheme"])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let text = text.trim().trim_matches('\'').trim_matches('"');
+    match text {
+        "prefer-dark" => Some("dark".to_owned()),
+        "prefer-light" | "default" => Some("light".to_owned()),
+        _ => None,
+    }
+}
+
+/// Last resort for desktops without the portal or gsettings: a GTK theme
+/// whose name contains "dark" is treated as a dark theme.
+#[cfg(target_os = "linux")]
+fn gtk_theme_appearance() -> Option<String> {
+    let output = Command::new("gsettings")
+        .args(["get", "org.gnome.desktop.interface", "gtk-theme"])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let theme = text.trim().trim_matches('\'').trim_matches('"');
+    if theme.is_empty() {
+        return None;
+    }
+    if theme.to_lowercase().contains("dark") {
+        Some("dark".to_owned())
+    } else {
+        Some("light".to_owned())
     }
 }
 

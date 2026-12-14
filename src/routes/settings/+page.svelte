@@ -674,6 +674,7 @@ import { locale, locales, t } from "#lib/i18n";
     try {
       await invoke("set_url_handler", { enabled });
       urlHandlerEnabled = enabled;
+      showSnackbar(t(enabled ? "settingsPage.urlHandlerEnabled" : "settingsPage.urlHandlerDisabled"));
     } catch (cause) {
       showSnackbar(messageOf(cause), 6000, "error");
     }
@@ -682,6 +683,7 @@ import { locale, locales, t } from "#lib/i18n";
   async function setInstallDebWithCommand(enabled: boolean): Promise<void> {
     await updateSettings((current) => ({ ...current, installDebWithCommand: enabled }));
     installDebWithCommand = enabled;
+    showSnackbar(t(enabled ? "settingsPage.installDebWithCommandEnabled" : "settingsPage.installDebWithCommandDisabled"));
   }
 
   async function setBackgroundEnabled(enabled: boolean): Promise<void> {
@@ -1371,8 +1373,6 @@ import { locale, locales, t } from "#lib/i18n";
     .content { padding: 32px 16px; }
     .setting-row { align-items: flex-start; }
     .setting-copy span { max-width: 250px; }
-  }
-  @media (prefers-color-scheme: dark) {
   }
 
   .advanced-settings-toggle-row {

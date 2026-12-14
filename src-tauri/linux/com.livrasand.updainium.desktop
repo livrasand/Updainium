@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Updainium
+Comment=Get desktop app updates straight from the source
+Exec=updainium %u
+Icon=updainium
+Terminal=false
+NoDisplay=true
+Categories=Utility;
+MimeType=x-scheme-handler/updainium;
