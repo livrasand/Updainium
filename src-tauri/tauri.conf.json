@@ -19,6 +19,7 @@
     "frontendDist": "../build"
   },
   "app": {
+    "enableGTKAppId": true,
     "windows": [
       {
         "title": "Updainium",
@@ -96,9 +97,17 @@
     ],
     "linux": {
       "deb": {
+        "desktopTemplate": "linux/updainium.desktop",
         "section": "utils",
         "files": {
-          "/usr/share/metainfo/com.livrasand.updainium.metainfo.xml": "linux/com.livrasand.updainium.metainfo.xml"
+          "/usr/share/metainfo/com.livrasand.updainium.metainfo.xml": "linux/com.livrasand.updainium.metainfo.xml",
+          "/usr/share/applications/com.livrasand.updainium.desktop": "linux/com.livrasand.updainium.desktop"
+        }
+      },
+      "rpm": {
+        "desktopTemplate": "linux/updainium.desktop",
+        "files": {
+          "/usr/share/applications/com.livrasand.updainium.desktop": "linux/com.livrasand.updainium.desktop"
         }
       }
     },

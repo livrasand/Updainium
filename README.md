@@ -3,6 +3,55 @@
 
 <picture><source srcset="./static/docs_logo_dark.png" media="(prefers-color-scheme: dark)" /> <img src="./static/docs_logo_light.png" alt="Updainium Logo" /></picture>
 
+<div align="center">
+
+<!-- Windows -->
+<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.7.0_x64-setup.exe">
+  <img src="./static/os/windows.png"> Windows (x64)
+</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.7.0_x64_en-US.msi">
+  <img src="./static/os/windows.png"> Windows (MSI)
+</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.7.0_x64_portable.zip">
+  <img src="./static/os/windows.png"> Windows (Portable)
+</a>
+<br>
+<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.7.0_arm64_en-US.msi">
+  <img src="./static/os/windows.png"> Windows (ARM64)
+</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.7.0_arm64_portable.zip">
+  <img src="./static/os/windows.png"> Windows (ARM64 Portable)
+</a>
+<br>
+
+<!-- Linux -->
+<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.7.0_amd64.AppImage">
+  <img src="./static/os/linux.png"> Linux (AppImage x64)
+</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.7.0_amd64.deb">
+  <img src="./static/os/linux.png"> Linux (DEB x64)
+</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium-1.7.0-1.x86_64.rpm">
+  <img src="./static/os/linux.png"> Linux (RPM x64)
+</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/download/v1.7.0/Updainium_1.7.0_x86_64.flatpak">
+  <img src="./static/os/linux.png"> Linux (Flatpak x64) <img src="./static/beta.png" alt="Beta" title="Beta: Flatpak still needs detailed testing" width="16" height="16">
+</a>
+<br>
+<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.7.0_arm64.deb">
+  <img src="./static/os/linux.png"> Linux (DEB ARM64)
+</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium-1.7.0-1.aarch64.rpm">
+  <img src="./static/os/linux.png"> Linux (RPM ARM64)
+</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/download/v1.7.0/Updainium_1.7.0_aarch64.flatpak">
+  <img src="./static/os/linux.png"> Linux (Flatpak ARM64) <img src="./static/beta.png" alt="Beta" title="Beta: Flatpak still needs detailed testing" width="16" height="16">
+</a>
+<br>
+
+<!-- macOS -->
+<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.7.0_aarch64.dmg">
+  <picture><source srcset="./static/os/apple.png" media="(prefers-color-scheme: dark)" /> <img src="./static/os/apple.svg" width="14" /></picture> macOS (Apple Silicon)
+</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.7.0_x64.dmg">
+  <picture><source srcset="./static/os/apple.png" media="(prefers-color-scheme: dark)" /> <img src="./static/os/apple.svg" width="14" /></picture> macOS (Intel)
+</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.7.0_universal.dmg">
+  <picture><source srcset="./static/os/apple.png" media="(prefers-color-scheme: dark)" /> <img src="./static/os/apple.svg" width="14" /></picture> macOS (Universal)
+</a>
+
+</div>
+
 # [Updainium](https://github.com/livrasand/Updainium)
 
 Open-source desktop app updater for Windows, macOS, and Linux — track and update software directly from official GitHub, GitLab, Gitea, Forgejo, and Codeberg releases.
