@@ -128,7 +128,7 @@ src-tauri/         Rust backend and Tauri configuration
   capabilities/    Tauri capability/permission definitions
   icons/           Application icons
 docs/              User and developer documentation
-docs/integration/  External integration contract and JSON schemas
+docs/integration/  External integration guide, contract and JSON schemas
 .github/workflows/ CI (release pipeline)
 static/            Static assets and screenshots
 ```
@@ -193,7 +193,8 @@ src-tauri/cli/        The `upd` crate
   src/ipc.rs          Client side of the local IPC channel
   src/output.rs       Human-readable and --json rendering
   src/state.rs        Data directory / instance discovery
-docs/integration/     Normative contract and JSON schemas
+docs/integration/     Integration guide and normative contract, with
+                      examples and JSON schemas
 scripts/build-cli.mjs Build script used by CI and the bundler
 ```
 

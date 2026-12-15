@@ -119,7 +119,10 @@ upd status                              # instance status
 ```
 
 Add `--json` on any command for machine-readable output that follows the
-[integration contract](./docs/integration/contract.md). There are no
+[integration contract](./docs/integration/contract.md). To build launchers or
+scripts on top of the CLI, start with the
+[integration guide](./docs/integration/guide.md) and the
+[verified examples](./docs/integration/examples.md). There are no
 unattended installs or updates: anything that modifies your applications is
 confirmed inside Updainium's interface.
 

@@ -14,6 +14,10 @@ starts; changes follow the compatibility rules in
 - Status: proposed (v1.8.0 milestone)
 - Applies to: `upd` CLI, local IPC, deep links
 
+For a guided introduction with capabilities, limitations and portability
+notes, see [guide.md](guide.md); working snippets for Bash, PowerShell and
+launcher plugins live in [examples.md](examples.md).
+
 ## Principles
 
 Every integration surface inherits the project principles stated in
@@ -139,7 +143,7 @@ upd search <query> [--page <n>] [--page-size <n>]
 ```
 
 Case-insensitive substring search over the local catalog, matching `repo`,
-the application display name and `assetName`. No network access; this searches
+`url` and `assetName`. No network access; this searches
 tracked applications, it does not query any forge.
 
 Response `kind`: `list.v1` with `query` echoed in the data.
