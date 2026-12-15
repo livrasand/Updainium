@@ -59,6 +59,15 @@ Open-source desktop app updater for Windows, macOS, and Linux — track and upda
 [![Downloads](https://img.shields.io/github/downloads/livrasand/Updainium/total)](https://github.com/livrasand/Updainium/releases) [![GitHub Sponsors](https://img.shields.io/github/sponsors/livrasand?style=flat&logo=githubsponsors&labelColor=white&color=white)](https://github.com/sponsors/livrasand) 
 [![Docs](https://img.shields.io/badge/The%20Wiki-📖-brightgreen.svg)](https://github.com/livrasand/Updainium/wiki) [![#updainium:matrix.org](https://img.shields.io/matrix/updainium:matrix.org.svg?server_fqdn=matrix.org&label=%23updainium:matrix.org&logo=matrix)](https://matrix.to/#/#updainium:matrix.org)
 
+
+## What is Updainium?
+
+**Updainium is a free, open-source GitHub release updater and desktop application manager for Windows, macOS, and Linux.** It monitors the release pages of the apps you track, notifies you when a new version is published, selects the installer matching your OS and CPU architecture (x64 or ARM64), verifies the SHA-256 checksum when provided, and opens the installer — only after you approve it.
+
+Inspired by [Obtainium](https://github.com/ImranR98/Obtainium) for Android, Updainium brings the same **Obtainium-style direct-from-source update model** to the desktop. It connects straight to the developer's release page: no third-party repository, no account, no telemetry, and no silent background installs.
+
+**Updainium is not a package manager.** It complements `apt`, `dnf`, `pacman`, `winget`, `Homebrew`, and `Flatpak` by handling apps that **aren't in your system repositories** — standalone `.exe` and `.msi` installers, portable `.zip` archives, macOS `.dmg` disk images, and Linux `.AppImage`, `.deb`, or `.rpm` packages published directly on GitHub, GitLab, Gitea, Forgejo, or Codeberg.
+
 | Platform | Download |
 | :-- | :-- |
 | <img src="./static/os/windows.png" width="16" alt="Windows"> **Windows** (10/11) | **x64:** [Installer `.exe`](https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.5_x64-setup.exe) · [`.msi`](https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.5_x64_en-US.msi) · [Portable `.zip`](https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.5_x64_portable.zip)<br>**ARM64:** [Installer `.msi`](https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.5_arm64_en-US.msi) · [Portable `.zip`](https://github.com/livrasand/Updainium/releases/latest/download/Updainium_1.6.5_arm64_portable.zip) |
@@ -69,15 +78,6 @@ Open-source desktop app updater for Windows, macOS, and Linux — track and upda
   <sub>Not sure about your chip? Windows: <b>Settings → System → About</b> · macOS: <b>Apple menu → About This Mac</b> · Linux: <code>uname -m</code></sub><br>
   <sub><a href="https://github.com/livrasand/Updainium/releases">All releases</a> · <a href="https://github.com/livrasand/Updainium/wiki/Installation">Installation guide</a> · <a href="docs/limitations.md">Limitations</a> · <a href="https://github.com/livrasand/Updainium/releases">Download Flatpak</a> (beta)</sub>
 </p>
-
-
-## What is Updainium?
-
-**Updainium is a free, open-source GitHub release updater and desktop application manager for Windows, macOS, and Linux.** It monitors the release pages of the apps you track, notifies you when a new version is published, selects the installer matching your OS and CPU architecture (x64 or ARM64), verifies the SHA-256 checksum when provided, and opens the installer — only after you approve it.
-
-Inspired by [Obtainium](https://github.com/ImranR98/Obtainium) for Android, Updainium brings the same **Obtainium-style direct-from-source update model** to the desktop. It connects straight to the developer's release page: no third-party repository, no account, no telemetry, and no silent background installs.
-
-**Updainium is not a package manager.** It complements `apt`, `dnf`, `pacman`, `winget`, `Homebrew`, and `Flatpak` by handling apps that **aren't in your system repositories** — standalone `.exe` and `.msi` installers, portable `.zip` archives, macOS `.dmg` disk images, and Linux `.AppImage`, `.deb`, or `.rpm` packages published directly on GitHub, GitLab, Gitea, Forgejo, or Codeberg.
 
 ## Start in three steps
 
