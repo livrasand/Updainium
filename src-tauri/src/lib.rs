@@ -196,11 +196,9 @@ pub fn run() {
         .setup(|app| {
             #[cfg(target_os = "macos")]
             {
-                let menu = Menu::default(app.handle())?;
-                if let Some(app_menu) = menu.items()?.first().and_then(|item| item.as_submenu()) {
-                    app_menu.set_text("Updainium")?;
-                }
-                app.set_menu(menu)?;
+                app.set_menu(default_macos_menu(app.handle())?)?;
+                #[cfg(all(target_os = "macos", debug_assertions))]
+                apply_macos_application_icon(app.handle());
             }
             deep_link::install(app);
             ipc::install(app.handle());
@@ -1547,6 +1545,176 @@ fn unique_identifier(mut identifiers: Vec<String>) -> Option<String> {
     identifiers.sort();
     identifiers.dedup();
     (identifiers.len() == 1).then(|| identifiers.remove(0))
+}
+
+/// Builds the default Tauri application menu with the app icon embedded in the
+/// About panel metadata. `Menu::default` omits the icon from that metadata, so
+/// `orderFrontStandardAboutPanelWithOptions` falls back to the bundle icon,
+/// which does not exist in development builds.
+#[cfg(target_os = "macos")]
+fn default_macos_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    use tauri::menu::{AboutMetadata, Submenu};
+
+    let package_info = app.package_info().clone();
+    let about_icon = if cfg!(debug_assertions) {
+        load_largest_configured_icon(app).or_else(|| app.default_window_icon().cloned())
+    } else {
+        None
+    };
+    let about_metadata = AboutMetadata {
+        name: Some(package_info.name.clone()),
+        version: Some(package_info.version.to_string()),
+        icon: about_icon,
+        ..Default::default()
+    };
+
+    Menu::with_items(
+        app,
+        &[
+            &Submenu::with_items(
+                app,
+                "Updainium",
+                true,
+                &[
+                    &PredefinedMenuItem::about(app, None, Some(about_metadata))?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &PredefinedMenuItem::services(app, None)?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &PredefinedMenuItem::hide(app, None)?,
+                    &PredefinedMenuItem::hide_others(app, None)?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &PredefinedMenuItem::quit(app, None)?,
+                ],
+            )?,
+            &Submenu::with_items(
+                app,
+                "Edit",
+                true,
+                &[
+                    &PredefinedMenuItem::undo(app, None)?,
+                    &PredefinedMenuItem::redo(app, None)?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &PredefinedMenuItem::cut(app, None)?,
+                    &PredefinedMenuItem::copy(app, None)?,
+                    &PredefinedMenuItem::paste(app, None)?,
+                    &PredefinedMenuItem::select_all(app, None)?,
+                ],
+            )?,
+            &Submenu::with_items(
+                app,
+                "View",
+                true,
+                &[&PredefinedMenuItem::fullscreen(app, None)?],
+            )?,
+            &Submenu::with_items(
+                app,
+                "Window",
+                true,
+                &[
+                    &PredefinedMenuItem::minimize(app, None)?,
+                    &PredefinedMenuItem::maximize(app, None)?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &PredefinedMenuItem::close_window(app, None)?,
+                ],
+            )?,
+        ],
+    )
+}
+
+/// Loads the largest PNG declared in `bundle.icon` from the source tree. Only
+/// meaningful in development, where the binary is not bundled and the icon
+/// files live next to the manifest; in release builds the paths do not exist
+/// and this returns `None`.
+fn load_largest_configured_icon(app: &tauri::AppHandle) -> Option<tauri::image::Image<'static>> {
+    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut best: Option<(u64, PathBuf)> = None;
+    for entry in &app.config().bundle.icon {
+        if !entry.ends_with(".png") {
+            continue;
+        }
+        let Some((width, height, scale)) = parse_icon_dimensions(entry) else {
+            continue;
+        };
+        let path = manifest_dir.join(entry);
+        if fs::metadata(&path).is_err() {
+            continue;
+        }
+        let pixels = u64::from(width * height) * u64::from(scale * scale);
+        if best.as_ref().is_none_or(|(best_pixels, _)| pixels > *best_pixels) {
+            best = Some((pixels, path));
+        }
+    }
+    let (_, path) = best?;
+    let bytes = fs::read(path).ok()?;
+    tauri::image::Image::from_bytes(&bytes).ok()
+}
+
+/// Parses the pixel size out of icon file names such as `128x128@2x.png`,
+/// `128x128.png` or `Square284x284Logo.png`. Returns `(width, height, scale)`.
+fn parse_icon_dimensions(entry: &str) -> Option<(u32, u32, u32)> {
+    let file_name = entry.rsplit('/').next()?;
+    let base = file_name.strip_suffix(".png")?;
+    let (size, scale) = match base.split_once('@') {
+        Some((size, factor)) => (size, factor.strip_suffix('x')?.parse::<u32>().ok()?),
+        None => (base, 1),
+    };
+    let (width, height) = size.split_once('x')?;
+    Some((width.parse().ok()?, height.parse().ok()?, scale))
+}
+
+/// Applies the app icon to the running macOS process. In development the
+/// binary is not bundled, so the system About panel and the Dock fall back to
+/// a generic icon; setting it here restores the real artwork.
+#[cfg(all(target_os = "macos", debug_assertions))]
+fn apply_macos_application_icon(app: &tauri::AppHandle) {
+    use objc2::AnyThread;
+    use objc2_app_kit::{NSApplication, NSBitmapImageRep, NSDeviceRGBColorSpace, NSImage};
+    use objc2::MainThreadMarker;
+
+    let icon = load_largest_configured_icon(app).or_else(|| app.default_window_icon().cloned());
+    let Some(icon) = icon else {
+        return;
+    };
+    let (width, height) = (icon.width() as isize, icon.height() as isize);
+    let rgba = icon.rgba();
+
+    let representation = unsafe {
+        Some(NSBitmapImageRep::initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel(
+            NSBitmapImageRep::alloc(),
+            std::ptr::null_mut(),
+            width,
+            height,
+            8,
+            4,
+            true,
+            false,
+            NSDeviceRGBColorSpace,
+            width * 4,
+            32,
+        ))
+    }
+    .flatten();
+    let Some(representation) = representation else {
+        return;
+    };
+    let bitmap = representation.bitmapData();
+    if bitmap.is_null() {
+        return;
+    }
+    unsafe { std::ptr::copy_nonoverlapping(rgba.as_ptr(), bitmap, rgba.len()) };
+
+    let image = {
+        let image = NSImage::initWithSize(
+            NSImage::alloc(),
+            objc2_foundation::NSSize::new(width as f64, height as f64),
+        );
+        image.addRepresentation(&representation);
+        image
+    };
+    let main_thread = MainThreadMarker::new().expect("setup runs on the main thread");
+    unsafe {
+        NSApplication::sharedApplication(main_thread).setApplicationIconImage(Some(&image));
+    }
 }
 
 #[cfg(target_os = "macos")]
