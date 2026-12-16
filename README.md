@@ -65,6 +65,10 @@ Top features:
 
 See [docs/features.md](docs/features.md) for the full feature list.
 
+## Themes & plugins
+
+**Themes** (`.css`) change how Updainium looks. **Plugins** (`.js` or a folder with `updainium.json`) extend what it can do: add release sources (providers), commands, and shortcuts. Both are local and optional; install only code you trust. [Themes guide](docs/themes.md) · [Plugins guide](docs/providers.md)
+
 
 ## Manifesto
 
