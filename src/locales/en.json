@@ -680,14 +680,16 @@
       "installLocal": "Install local plugin…",
       "listInstalled": "List installed plugins",
       "uninstall": "Uninstall plugin…",
-      "category": "Plugins"
+      "category": "Plugins",
+      "manage": "Manage plugins…"
     },
     "themes": {
       "installLocal": "Install local theme…",
       "listInstalled": "List installed themes",
       "select": "Select theme…",
       "uninstall": "Uninstall theme…",
-      "category": "Themes"
+      "category": "Themes",
+      "manage": "Manage themes…"
     },
     "config": {
       "openSettingsJson": "Open settings.json",
@@ -708,7 +710,24 @@
     "filters": {
       "installedJs": "Installed JavaScript plugin",
       "js": "JavaScript plugin"
-    }
+    },
+    "managerTitle": "Plugins",
+    "managerSubtitle": "Manage the extensions loaded into Updainium",
+    "searchPlaceholder": "Search installed plugins…",
+    "searchLabel": "Search installed plugins",
+    "backToCommands": "Back to commands",
+    "count": "{count} installed",
+    "install": "Install plugin",
+    "uninstallAction": "Uninstall",
+    "uninstallNamed": "Uninstall {name}",
+    "confirmRemove": "Remove this plugin?",
+    "jsPlugin": "JavaScript plugin",
+    "loading": "Loading plugins…",
+    "noMatches": "No plugins match “{query}”.",
+    "emptyTitle": "No plugins installed",
+    "emptyBody": "Install a local JavaScript plugin to extend Updainium with commands and providers.",
+    "footerNote": "Use the trash button to remove a plugin",
+    "back": "back"
   },
   "themes": {
     "installedList": "Installed themes:\n{list}",
@@ -723,7 +742,30 @@
     "filters": {
       "css": "CSS theme"
     },
-    "chooseCssFile": "Choose a .css theme file."
+    "chooseCssFile": "Choose a .css theme file.",
+    "managerTitle": "Themes",
+    "managerSubtitle": "Install, apply and remove custom themes",
+    "searchPlaceholder": "Search installed themes…",
+    "searchLabel": "Search installed themes",
+    "installedLabel": "Installed themes",
+    "count": "{count} installed",
+    "install": "Install theme",
+    "apply": "Apply",
+    "active": "Active",
+    "defaultTheme": "Default",
+    "defaultThemeMeta": "Built-in Updainium look",
+    "uninstallAction": "Uninstall",
+    "uninstallNamed": "Uninstall {name}",
+    "confirmRemove": "Remove this theme?",
+    "cssTheme": "CSS theme",
+    "loading": "Loading themes…",
+    "noMatches": "No themes match “{query}”.",
+    "emptyTitle": "No custom themes installed",
+    "emptyBody": "Install a local CSS theme to customize the look of Updainium.",
+    "footerNote": "Apply or remove a theme with its buttons",
+    "back": "back",
+    "resetToDefault": "Use default theme",
+    "alreadyActive": "This theme is already active"
   },
   "commandPalette": {
     "toggle": "Toggle command palette",
@@ -735,7 +777,42 @@
     "noMatches": "No commands match “{query}”.",
     "navigate": "navigate",
     "run": "run",
-    "close": "close"
+    "close": "close",
+    "advancedSection": "More actions",
+    "showAdvanced": "Show more actions",
+    "hideAdvanced": "Show fewer actions",
+    "guide": "Start with the suggestions below, or type what you want to do.",
+    "defaultDescription": "Run this action",
+    "descriptions": {
+      "app_add": "Add an app and let Updainium follow its releases",
+      "app_checkAll": "Check all tracked apps for updates",
+      "settings_open": "Change language, updates, backups, and more",
+      "plugins_manage": "Install, browse, and remove plugins",
+      "themes_manage": "Install, apply, and remove themes",
+      "command_palette": "Search and run any available action",
+      "config_openSettingsJson": "Open the raw settings file (advanced)",
+      "config_openKeymapJson": "Open the keyboard shortcuts file (advanced)",
+      "config_openStylesCss": "Open custom CSS (advanced)",
+      "config_openInitJs": "Open the startup script (advanced)",
+      "source_check": "Check this app for a new release",
+      "source_checkInstalled": "Refresh the installed version",
+      "source_primary": "Install or update this app",
+      "source_openDownloaded": "Open the downloaded installer",
+      "source_edit": "Edit this app configuration",
+      "source_remove": "Remove this app from the library",
+      "settings_home": "Go back to the apps list",
+      "settings_export": "Export settings to JSON",
+      "settings_import": "Import settings from JSON",
+      "settings_loadBackups": "Load GitHub Gist backups",
+      "plugins_installLocal": "Open the plugin manager to install a plugin",
+      "plugins_listInstalled": "Open the plugin manager to see installed plugins",
+      "plugins_uninstall": "Open the plugin manager to remove a plugin",
+      "themes_installLocal": "Open the theme manager to install a theme",
+      "themes_listInstalled": "Open the theme manager to see installed themes",
+      "themes_select": "Open the theme manager to apply a theme",
+      "themes_uninstall": "Open the theme manager to remove a theme"
+    },
+    "searchAllHint": "Searching all actions, including more actions."
   },
   "backup": {
     "enterGistUrlOrId": "Enter a gist.github.com URL or a gist ID.",

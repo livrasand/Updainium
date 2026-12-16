@@ -3227,6 +3227,7 @@ const downloadStatusLabel = $derived(
   <md-dialog
     id="remove-confirm"
     type="alert"
+    use:calmDialog
     open={removeConfirmOpen}
     oncancel={(event: Event) => { event.preventDefault(); resolveConfirm(false); }}
     onclosed={() => { if (removeConfirmOpen) resolveConfirm(false); }}
