@@ -70,6 +70,14 @@ See [docs/features.md](docs/features.md) for the full feature list.
 
 **Themes** (`.css`) change how Updainium looks. **Plugins** (`.js` or a folder with `updainium.json`) extend what it can do: add release sources (providers), commands, and shortcuts. Both are local and optional; install only code you trust. [Themes guide](docs/themes.md) · [Plugins guide](docs/providers.md)
 
+### Community & Extensions
+
+See what the community has built with Updainium:
+
+- **[Flow.Launcher.Plugin.Updainium](https://github.com/lgg/Flow.Launcher.Plugin.Updainium)** by [@lgg](https://github.com/lgg) — Use Updainium directly from Flow Launcher.
+
+Built something with Updainium? [Open a PR](https://github.com/livrasand/Updainium/pulls) to get featured here.
+
 
 ## Manifesto
 
