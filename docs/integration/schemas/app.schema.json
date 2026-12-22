@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://updainium.dev/schemas/v1/app.schema.json",
+  "title": "Updainium app object",
+  "description": "Stable projection of the internal TrackedSource model.",
+  "type": "object",
+  "required": [
+    "id",
+    "repo",
+    "url",
+    "provider",
+    "latestVersion",
+    "installedVersion",
+    "updateAvailable",
+    "updateChannel",
+    "releaseDate",
+    "checkedAt",
+    "checkFailed",
+    "disabled",
+    "favorite",
+    "discontinued",
+    "assetName"
+  ],
+  "properties": {
+    "id": { "type": "string", "description": "Stable identifier of the tracked source." },
+    "repo": { "type": "string", "description": "Provider-specific repository path (owner/repo)." },
+    "url": { "type": "string", "description": "Canonical repository URL." },
+    "provider": {
+      "type": "string",
+      "description": "Provider id: github, gitlab, gitea or a plugin provider id."
+    },
+    "latestVersion": {
+      "type": ["string", "null"],
+      "description": "Latest release version seen at the last check."
+    },
+    "installedVersion": {
+      "type": ["string", "null"],
+      "description": "Detected or manually set installed version."
+    },
+    "updateAvailable": {
+      "type": "boolean",
+      "description": "Computed with the same rules as the GUI, including channel rules."
+    },
+    "updateChannel": {
+      "type": "string",
+      "enum": ["stable", "pre-release"]
+    },
+    "releaseDate": {
+      "type": ["string", "null"],
+      "description": "Publication date of the latest release, RFC 3339 UTC.",
+      "format": "date-time"
+    },
+    "checkedAt": {
+      "type": ["string", "null"],
+      "description": "Last successful check time, RFC 3339 UTC.",
+      "format": "date-time"
+    },
+    "checkFailed": {
+      "type": "boolean",
+      "description": "The last check failed; latestVersion may be stale."
+    },
+    "disabled": { "type": "boolean" },
+    "favorite": { "type": "boolean" },
+    "discontinued": {
+      "type": "boolean",
+      "description": "Upstream project discontinued or archived."
+    },
+    "assetName": {
+      "type": ["string", "null"],
+      "description": "Asset selected at the last check."
+    }
+  },
+  "additionalProperties": true
+}

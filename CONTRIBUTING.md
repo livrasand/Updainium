@@ -124,9 +124,11 @@ src/lib/           Shared frontend logic (providers, catalog, backups)
 src/lib/providers/ Provider modules and shared release normalization
 src-tauri/         Rust backend and Tauri configuration
   src/             Rust source
+  cli/             The `upd` command-line interface (own crate)
   capabilities/    Tauri capability/permission definitions
   icons/           Application icons
 docs/              User and developer documentation
+docs/integration/  External integration guide, contract and JSON schemas
 .github/workflows/ CI (release pipeline)
 static/            Static assets and screenshots
 ```
@@ -141,11 +143,129 @@ static/            Static assets and screenshots
   `src-tauri/` before submitting; keep the code warning-free.
 - **Providers:** keep provider modules in `src/lib/providers/`, register them in
   `src/lib/registry.ts`, and update `docs/providers.md` when behavior changes.
+- **CLI (`upd`):** see the section below.
 - **Style:** match the existing structure, naming, and patterns of the files you
   touch. Prefer small, focused changes over large rewrites.
 - **Dependencies:** avoid adding new dependencies unless clearly justified. New
   third-party services are out of scope (see philosophy above).
 - **Comments and docs:** write in plain language. AI-assisted writing is allowed when a person reviews it.
+
+---
+
+## Contributing to the CLI (`upd`)
+
+Updainium ships an official command-line interface, the `upd` binary, built as
+its own Rust crate in `src-tauri/cli/`. The CLI exists so launchers (Flow
+Launcher, PowerToys Run, …) and scripts can query Updainium; it is specified by
+the external integration contract in
+[docs/integration/contract.md](docs/integration/contract.md), which also hosts
+the JSON schemas every response must satisfy.
+
+### The contract comes first
+
+`docs/integration/contract.md` is **normative**. The contract defines the
+command set, argument syntax, JSON envelope, error codes and exit codes, and
+its compatibility rules (additive changes only, no renumbering, no reuse of
+error codes). If your change touches any of those, update the contract and the
+schemas in `docs/integration/schemas/` in the same pull request, and open an
+issue to agree on the change **before** implementing it. Implementation-only
+changes that do not alter the contract (bug fixes, refactors, new internal
+tests) do not need that discussion.
+
+Hard rules inherited from the contract:
+
+- Read-only commands (`list`, `search`, `status`, `review`) must never trigger
+  network requests; they only project Updainium's persisted state.
+- Mutating commands (`add`, `check`) delegate confirmation to the running
+  Updainium window through local IPC. The CLI must never install, update, or
+  modify applications on its own — no unattended operations, ever.
+- No telemetry and no external services.
+- JSON output must conform to the schemas: versioned envelope
+  (`schemaVersion`), stable field names, machine-readable error codes.
+
+### Layout and workflow
+
+```
+src-tauri/cli/        The `upd` crate
+  src/args.rs         Argument parsing and global flags
+  src/commands.rs     Command implementations
+  src/contract.rs     Contract types: error codes, exit codes, envelope
+  src/ipc.rs          Client side of the local IPC channel
+  src/output.rs       Human-readable and --json rendering
+  src/state.rs        Data directory / instance discovery
+docs/integration/     Integration guide and normative contract, with
+                      examples and JSON schemas
+scripts/build-cli.mjs Build script used by CI and the bundler
+```
+
+Local commands (cargo commands run from `src-tauri/`, where the Cargo
+workspace lives):
+
+```bash
+# Run the CLI against your development data directory
+cd src-tauri
+cargo run -p upd -- list --json
+UPDAINIUM_DATA_DIR=/tmp/updainium-test cargo run -p upd -- status
+
+# Build the binary the way the bundler and CI do (host target by default)
+npm run cli:build        # from the repository root
+
+# Tests for the CLI crate
+cd src-tauri
+cargo test -p upd
+```
+
+### Validating JSON output against the schemas
+
+The payload schemas in `docs/integration/schemas/` describe the `data` field of
+a response; the full output must match `envelope.schema.json`. Because the
+schemas cross-reference each other by `$id`, load all of them together. One way
+with `ajv` (draft 2020-12 support):
+
+```bash
+npm i --no-save ajv     # temporary, not committed
+```
+
+```js
+// validate-output.mjs — usage: node validate-output.mjs <command>  (upd must be on PATH)
+import Ajv from "ajv/dist/2020.js";
+import fs from "node:fs";
+import { execFileSync } from "node:child_process";
+
+const dir = "docs/integration/schemas/";
+const ajv = new Ajv({ strict: false });
+for (const file of fs.readdirSync(dir)) ajv.addSchema(JSON.parse(fs.readFileSync(dir + file, "utf8")));
+const response = JSON.parse(execFileSync("upd", [process.argv[2], "--json"]));
+if (!ajv.getSchema("https://updainium.dev/schemas/v1/envelope.schema.json")(response))
+  throw new Error("envelope invalid: " + JSON.stringify(ajv.errors));
+if (!ajv.getSchema("https://updainium.dev/schemas/v1/" + process.argv[2] + ".schema.json")(response.data))
+  throw new Error("payload invalid: " + JSON.stringify(ajv.errors));
+console.log("VALID");
+```
+
+The `unknown format "date-time"` warning is harmless: full RFC 3339 checking
+needs the optional `ajv-formats` package.
+
+Run `cargo fmt` and `cargo clippy` inside `src-tauri/` as with any Rust change;
+the CLI crate is part of the same workspace.
+
+### Dependency and security policy for the CLI
+
+The CLI crate is deliberately minimal: **serde and serde_json only**. Do not
+add dependencies (no HTTP clients, no async runtimes, no argument-parsing
+frameworks) without discussing it in an issue first — every new dependency is
+part of the binary users install. IPC is newline-delimited JSON over a
+user-scoped socket/pipe with a bounded payload size; any change to the
+transport must keep those guarantees and be reviewed for the injection and
+path-traversal risks listed in the AI policy section above.
+
+### Release integration
+
+CI builds `upd` for every target with `scripts/build-cli.mjs`, bundles it via
+Tauri's `externalBin`, and ships it inside the portable Windows zip. If you add
+a target or change the binary's output location, update
+`.github/workflows/release.yml` and `.github/workflows/test.yml` accordingly,
+and check the packaging steps still find the binary.
 
 ---
 

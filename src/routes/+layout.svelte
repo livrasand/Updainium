@@ -6,22 +6,13 @@
   import { invoke } from "@tauri-apps/api/core";
   import { setDockVisibility } from "@tauri-apps/api/app";
   import { getCurrentWindow } from "@tauri-apps/api/window";
-  import { open as openFileDialog, confirm as confirmDialog } from "@tauri-apps/plugin-dialog";
-  import { copyFile, exists, mkdir, remove, writeTextFile } from "@tauri-apps/plugin-fs";
-  import { appConfigDir, BaseDirectory } from "@tauri-apps/api/path";
+  import { exists, mkdir, writeTextFile } from "@tauri-apps/plugin-fs";
+  import { appConfigDir } from "@tauri-apps/api/path";
   import { openPath } from "@tauri-apps/plugin-opener";
   import CommandPalette from "#lib/CommandPalette.svelte";
   import { registerCommand, executeCommand } from "#lib/commands";
-  import { listInstalledPlugins, loadUserPlugins } from "#lib/registry";
   import { hideSnackbar, showSnackbar, snackbar } from "#lib/snackbar.svelte";
-  import {
-    getActiveThemeName,
-    initThemeSystem,
-    installLocalTheme,
-    listInstalledThemes,
-    setActiveTheme,
-    uninstallTheme,
-  } from "#lib/themes";
+  import { initThemeSystem } from "#lib/themes";
   import {
     eventToCombo,
     findCommandForKeymap,
@@ -142,55 +133,6 @@
   onMount(() => {
     const disposers = [
       registerCommand({
-        id: "plugins.installLocal",
-        title: t("commands.plugins.installLocal"),
-        category: t("commands.plugins.category"),
-        keywords: ["plugin", "add", "js"],
-        run: installLocalPlugin,
-      }),
-      registerCommand({
-        id: "plugins.listInstalled",
-        title: t("commands.plugins.listInstalled"),
-        category: t("commands.plugins.category"),
-        keywords: ["plugin", "installed", "show"],
-        run: listPlugins,
-      }),
-      registerCommand({
-        id: "plugins.uninstall",
-        title: t("commands.plugins.uninstall"),
-        category: t("commands.plugins.category"),
-        keywords: ["plugin", "remove", "delete"],
-        run: uninstallPlugin,
-      }),
-      registerCommand({
-        id: "themes.installLocal",
-        title: t("commands.themes.installLocal"),
-        category: t("commands.themes.category"),
-        keywords: ["theme", "css", "style", "install"],
-        run: installThemeHandler,
-      }),
-      registerCommand({
-        id: "themes.listInstalled",
-        title: t("commands.themes.listInstalled"),
-        category: t("commands.themes.category"),
-        keywords: ["theme", "installed", "show", "css"],
-        run: listThemesHandler,
-      }),
-      registerCommand({
-        id: "themes.select",
-        title: t("commands.themes.select"),
-        category: t("commands.themes.category"),
-        keywords: ["theme", "switch", "active", "apply"],
-        run: selectThemeHandler,
-      }),
-      registerCommand({
-        id: "themes.uninstall",
-        title: t("commands.themes.uninstall"),
-        category: t("commands.themes.category"),
-        keywords: ["theme", "remove", "delete"],
-        run: uninstallThemeHandler,
-      }),
-      registerCommand({
         id: "config.openSettingsJson",
         title: t("commands.config.openSettingsJson"),
         category: t("commands.config.category"),
@@ -232,136 +174,6 @@
       await writeTextFile(filePath, name.endsWith(".json") ? "{}" : "");
     }
     await invoke("open_in_editor", { path: filePath }).catch(() => openPath(filePath));
-  }
-
-  async function listPlugins(): Promise<void> {
-    const plugins = await listInstalledPlugins();
-    showSnackbar(
-      plugins.length
-        ? t("plugins.installedList", { list: plugins.join("\n") })
-        : t("plugins.noneInstalled"),
-      10000,
-    );
-  }
-
-  async function uninstallPlugin(): Promise<void> {
-    const plugins = await listInstalledPlugins();
-    if (!plugins.length) {
-      showSnackbar(t("plugins.noneInstalled"));
-      return;
-    }
-
-    const configDirectory = await appConfigDir();
-    const pluginDirectory = `${configDirectory.replace(/[\\/]+$/, "")}/plugins`;
-    const selected = await openFileDialog({
-      defaultPath: pluginDirectory,
-      multiple: false,
-      filters: [{ name: t("plugins.filters.installedJs"), extensions: ["js"] }],
-    });
-    if (!selected || Array.isArray(selected)) return;
-
-    const selectedPath = selected.replace(/\\/g, "/");
-    const pluginPathPrefix = `${pluginDirectory.replace(/\\/g, "/")}/`;
-    const name = selectedPath.startsWith(pluginPathPrefix)
-      ? selectedPath.slice(pluginPathPrefix.length)
-      : "";
-    if (!name || name.includes("/") || !plugins.includes(name)) {
-      throw new Error(t("plugins.chooseFromFolder"));
-    }
-    if (!(await confirmDialog(t("plugins.uninstallConfirm", { name })))) return;
-
-    await remove(`plugins/${name}`, { baseDir: BaseDirectory.AppConfig });
-    await loadUserPlugins();
-    showSnackbar(t("plugins.uninstalled", { name }));
-  }
-
-  async function installLocalPlugin(): Promise<void> {
-    const selected = await openFileDialog({
-      multiple: false,
-      filters: [{ name: t("plugins.filters.js"), extensions: ["js"] }],
-    });
-    if (!selected || Array.isArray(selected)) return;
-    const name = selected.split(/[\\/]/).pop();
-    if (!name) throw new Error(t("plugins.chooseJsFile"));
-    await mkdir("plugins", { baseDir: BaseDirectory.AppConfig, recursive: true });
-    await copyFile(selected, `plugins/${name}`, { toPathBaseDir: BaseDirectory.AppConfig });
-    await loadUserPlugins();
-    showSnackbar(t("plugins.installedAndLoaded", { name }));
-  }
-
-  async function installThemeHandler(): Promise<void> {
-    const selected = await openFileDialog({
-      multiple: false,
-      filters: [{ name: t("themes.filters.css"), extensions: ["css"] }],
-    });
-    if (!selected || Array.isArray(selected)) return;
-    const name = await installLocalTheme(selected);
-    showSnackbar(t("themes.installedAndApplied", { name }));
-  }
-
-  async function listThemesHandler(): Promise<void> {
-    const themes = await listInstalledThemes();
-    const active = await getActiveThemeName();
-    const message = themes.length
-      ? t("themes.installedList", {
-          list: themes
-            .map((theme) => (theme === active ? `${theme} ${t("themes.activeSuffix")}` : theme))
-            .join("\n"),
-        })
-      : t("themes.noneInstalled");
-    showSnackbar(message, 10000);
-  }
-
-  async function selectThemeHandler(): Promise<void> {
-    const themes = await listInstalledThemes();
-    if (!themes.length) {
-      showSnackbar(t("themes.installFirst"));
-      return;
-    }
-    const configDirectory = await appConfigDir();
-    const themeDirectory = `${configDirectory.replace(/[\\/]+$/, "")}/themes`;
-    const selected = await openFileDialog({
-      defaultPath: themeDirectory,
-      multiple: false,
-      filters: [{ name: t("themes.filters.css"), extensions: ["css"] }],
-    });
-    if (!selected || Array.isArray(selected)) return;
-    const name = selected.split(/[\\/]/).pop();
-    if (!name || !themes.includes(name)) {
-      throw new Error(t("themes.chooseFromFolder"));
-    }
-    await setActiveTheme(name);
-    showSnackbar(t("themes.activeSet", { name }));
-  }
-
-  async function uninstallThemeHandler(): Promise<void> {
-    const themes = await listInstalledThemes();
-    if (!themes.length) {
-      showSnackbar(t("themes.noneInstalled"));
-      return;
-    }
-
-    const configDirectory = await appConfigDir();
-    const themeDirectory = `${configDirectory.replace(/[\\/]+$/, "")}/themes`;
-    const selected = await openFileDialog({
-      defaultPath: themeDirectory,
-      multiple: false,
-      filters: [{ name: t("themes.filters.css"), extensions: ["css"] }],
-    });
-    if (!selected || Array.isArray(selected)) return;
-
-    const selectedPath = selected.replace(/\\/g, "/");
-    const themePathPrefix = `${themeDirectory.replace(/\\/g, "/")}/`;
-    const name = selectedPath.startsWith(themePathPrefix)
-      ? selectedPath.slice(themePathPrefix.length)
-      : "";
-    if (!name || name.includes("/") || !themes.includes(name)) {
-      throw new Error(t("themes.chooseFromFolder"));
-    }
-    if (!(await confirmDialog(t("themes.uninstallConfirm", { name })))) return;
-
-    await uninstallTheme(name);
-    showSnackbar(t("themes.uninstalled", { name }));
   }
 
   type TooltipState = { text: string; x: number; y: number; flipped: boolean };

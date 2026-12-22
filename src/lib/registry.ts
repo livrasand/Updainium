@@ -52,7 +52,7 @@ type PluginLocation = {
   options?: { baseDir?: BaseDirectory };
 };
 
-const APP_VERSION = "1.7.0";
+const APP_VERSION = "1.8.0-canary.1";
 const builtInProviders = [githubProvider, gitlabProvider, giteaProvider];
 let providers: Provider[] = [...builtInProviders];
 const loadedPlugins = new Map<string, (() => void)[]>();

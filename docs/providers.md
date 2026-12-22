@@ -1,10 +1,16 @@
 # Providers and plugins
 
-Updainium reads release data through providers. A provider turns a repository
+Updainium reads release data through **providers**. A provider turns a repository
 URL into API URLs and converts the API response into the release shape the app
-uses. GitHub, GitLab, and Gitea/Forgejo are built in. A local plugin can add
-another forge or new commands to the command palette without changing the
-application code.
+uses. GitHub, GitLab, and Gitea/Forgejo are built in.
+
+A **plugin** is a local extension (a `.js` file or a folder with `updainium.json`)
+that lets you add capabilities to Updainium without changing its source code.
+The main purpose of plugins is to make Updainium a platform: anyone can add
+support for another forge (GitLab self-hosted, Codeberg, Bitbucket, Sourcehut,
+etc.), or add custom commands and keybindings to the command palette. Plugins
+run in the WebView with the same access as the app UI, so install only code you
+trust.
 
 ## Built-in providers
 

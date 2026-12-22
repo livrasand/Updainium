@@ -1,5 +1,7 @@
 # Custom themes and styling
 
+A **theme** is a `.css` file that changes how Updainium looks (colors, surfaces, accents) by overriding CSS variables. Themes are local, optional, and do not require recompiling the app. Use a theme when you want to personalize the interface; use `styles.css` for small tweaks and `init.js` for startup behavior in the WebView.
+
 Updainium includes a custom theme and script system that allows full control over the visual appearance and startup behavior of the application without recompiling the code.
 
 ## How it works

@@ -144,8 +144,11 @@
       "build-commands": [
         "npm ci --offline --ignore-scripts --no-audit --no-fund --cache \"$PWD/flatpak-node/npm-cache\"",
         "npm run build",
+        "cd src-tauri && cargo build --release --locked --offline -p upd",
+        "install -Dm755 src-tauri/target/release/upd src-tauri/binaries/upd-$(rustc -vV | sed -n 's/^host: //p')",
         "cd src-tauri && cargo build --release --locked --offline --features tauri/custom-protocol",
         "install -Dm755 src-tauri/target/release/updainium /app/bin/updainium",
+        "install -Dm755 src-tauri/target/release/upd /app/bin/upd",
         "install -Dm644 packaging/flatpak/com.livrasand.updainium.desktop /app/share/applications/com.livrasand.updainium.desktop",
         "install -Dm644 src-tauri/linux/com.livrasand.updainium.metainfo.xml /app/share/metainfo/com.livrasand.updainium.metainfo.xml",
         "install -Dm644 src-tauri/icons/32x32.png /app/share/icons/hicolor/32x32/apps/com.livrasand.updainium.png",

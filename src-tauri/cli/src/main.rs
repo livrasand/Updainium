@@ -1,0 +1,71 @@
+mod args;
+mod commands;
+mod contract;
+mod ipc;
+mod output;
+mod state;
+mod version;
+
+use args::{Cli, Command};
+use contract::ErrorBody;
+
+fn main() {
+    let cli = match Cli::parse(std::env::args().skip(1)) {
+        Ok(cli) => cli,
+        Err(error) => {
+            eprintln!("{error}");
+            eprintln!("Run 'upd --help' for usage.");
+            std::process::exit(contract::ErrorCode::UsageError.exit_code());
+        }
+    };
+    if cli.help {
+        print!("{}", args::help_text());
+        return;
+    }
+    if cli.version {
+        println!(
+            "upd {} (contract {})",
+            env!("CARGO_PKG_VERSION"),
+            contract::SCHEMA_VERSION
+        );
+        return;
+    }
+    match run(&cli) {
+        Ok(()) => {}
+        Err(error) => {
+            if !cli.json {
+                eprintln!("{error}");
+            } else {
+                println!(
+                    "{}",
+                    serde_json::to_string(&contract::Envelope::failure(error.clone()))
+                        .expect("envelope serializes")
+                );
+            }
+            std::process::exit(error.code.exit_code());
+        }
+    }
+}
+
+fn run(cli: &Cli) -> Result<(), ErrorBody> {
+    let code = match &cli.command {
+        Command::Add { url } => commands::add(cli, url)?,
+        Command::List {
+            filter,
+            page,
+            page_size,
+        } => commands::list(cli, filter, *page, *page_size)?,
+        Command::Search {
+            query,
+            page,
+            page_size,
+        } => commands::search(cli, query, *page, *page_size)?,
+        Command::Check { identifier } => commands::check(cli, identifier.as_deref())?,
+        Command::Review => commands::review(cli)?,
+        Command::Status => commands::status(cli)?,
+    };
+    if code != 0 {
+        std::process::exit(code);
+    }
+    Ok(())
+}

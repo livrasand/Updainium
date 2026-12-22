@@ -3,6 +3,7 @@
   import { goto } from "$app/navigation";
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
+  import { getVersion } from "@tauri-apps/api/app";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
   import { openUrl } from "@tauri-apps/plugin-opener";
@@ -17,6 +18,7 @@ import { translateReleaseNotes } from "#lib/releaseNotes";
   import { pickRelease, selectReleaseAsset } from "#lib/releaseCheck";
   import { watchForInstalledVersion } from "#lib/installedDetection";
   import { isIntelOnly as isIntelOnlySource, isDiscontinued as isDiscontinuedSource, hasCheckFailure, isFavorite as isFavoriteSource, isRecent as isRecentSource } from "#lib/applicationFilters";
+  import { registerIpcHandler, startIpcBridge, type IpcResponse } from "#lib/ipc";
   import { registerCommand } from "#lib/commands";
   import { loadUserPlugins, resolveProvider } from "#lib/registry";
   import { t } from "#lib/i18n";
@@ -37,7 +39,7 @@ import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
     total: number | null;
   };
   type DeepLinkAction = {
-    kind: "open" | "add" | "app" | "apps" | "refresh";
+    kind: "open" | "add" | "app" | "apps" | "refresh" | "search" | "check" | "review";
     payload: string | null;
   };
   type RunningAppStateEvent = {
@@ -77,6 +79,9 @@ import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
   let hostCapabilities = $state<HostCapabilities | null>(null);
   let ready = $state(false);
   let filter = $state("");
+  // A `check` deep link that arrives before the catalog is loaded waits here
+  // (`null` means "check everything", a string is an id or repository URL).
+  let pendingCheckIdentifier: string | null | undefined = undefined;
   let showAddSection = $state(false);
   let selectedSourceId = $state<string | null>(null);
   let editingSourceId = $state<string | null>(null);
@@ -550,6 +555,11 @@ const downloadStatusLabel = $derived(
     try {
       await loadSettings();
       sources = [...getSettings().sources];
+      if (pendingCheckIdentifier !== undefined) {
+        const identifier = pendingCheckIdentifier;
+        pendingCheckIdentifier = undefined;
+        applyDeepLinkAction({ kind: "check", payload: identifier });
+      }
       const savedSort = getSetting("plugins.sort") as { sortBy?: string; sortDirection?: string } | undefined;
       if (savedSort?.sortBy && ["name", "author", "lastUpdated", "updateStatus", "pinned"].includes(savedSort.sortBy)) {
         sortBy = savedSort.sortBy as typeof sortBy;
@@ -591,17 +601,46 @@ const downloadStatusLabel = $derived(
   });
 
   function applyDeepLinkAction(action: DeepLinkAction): void {
-    if (action.kind !== "add" || !action.payload) return;
-    editingSourceId = null;
-    sourceAppIdentifier = "";
-    sourceExtension = "";
-    sourceArchitecture = "auto";
-    sourceAssetPattern = "";
-    sourceAssetPatternMode = "regex";
-    patternPreviewAssets = null;
-    patternPreviewError = "";
-    sourceUrl = action.payload;
-    showAddSection = true;
+    switch (action.kind) {
+      case "add": {
+        if (!action.payload) return;
+        editingSourceId = null;
+        sourceAppIdentifier = "";
+        sourceExtension = "";
+        sourceArchitecture = "auto";
+        sourceAssetPattern = "";
+        sourceAssetPatternMode = "regex";
+        patternPreviewAssets = null;
+        patternPreviewError = "";
+        sourceUrl = action.payload;
+        showAddSection = true;
+        break;
+      }
+      case "search": {
+        filter = action.payload ?? "";
+        break;
+      }
+      case "review": {
+        filter = "";
+        filterUpdatedOnly = true;
+        break;
+      }
+      case "check": {
+        if (sources.length === 0 && pendingCheckIdentifier === undefined) {
+          pendingCheckIdentifier = action.payload;
+          return;
+        }
+        const identifier = action.payload;
+        const targets = identifier
+          ? sources.filter((source) => source.id === identifier || source.url === identifier)
+          : sources.filter((source) => source.disabled !== true && !isIgnored(source));
+        if (identifier && targets.length === 0) return;
+        void Promise.all(targets.map((source) => refreshSource(source)));
+        break;
+      }
+      default:
+        break;
+    }
   }
 
   async function consumeDeepLinkActions(): Promise<void> {
@@ -625,6 +664,12 @@ const downloadStatusLabel = $derived(
       disposed = true;
       unlisten?.();
     };
+  });
+
+  onMount(() => {
+    registerIpcHandler("status", handleIpcStatus);
+    registerIpcHandler("check", handleIpcCheck);
+    startIpcBridge();
   });
 
   onMount(() => {
@@ -1704,6 +1749,72 @@ const downloadStatusLabel = $derived(
     return false;
   }
 
+  function toContractApp(source: TrackedSource) {
+    return {
+      id: source.id,
+      repo: source.repo,
+      url: source.url,
+      provider: contractProviderFor(source.url),
+      latestVersion: source.version?.trim() || null,
+      installedVersion: installedVersionForComparison(source),
+      updateAvailable: hasUpdate(source),
+      updateChannel: source.updateChannel ?? "stable",
+      releaseDate: source.releaseDate ?? null,
+      checkedAt: source.checkedAt ?? null,
+      checkFailed: hasCheckFailure(source),
+      disabled: source.disabled === true,
+      favorite: isFavoriteSource(source),
+      discontinued: isDiscontinuedSource(source),
+      assetName: source.assetName || null,
+    };
+  }
+
+  function contractProviderFor(url: string): string {
+    let hostname = "";
+    try {
+      hostname = new URL(url).hostname.toLowerCase();
+    } catch {
+      return "gitea";
+    }
+    if (hostname === "github.com" || hostname.endsWith(".github.com")) return "github";
+    if (hostname.includes("gitlab")) return "gitlab";
+    return "gitea";
+  }
+
+  async function handleIpcStatus(): Promise<unknown> {
+    return {
+      instance: true,
+      appVersion: await getVersion(),
+      contractVersion: "1.0",
+      catalogSize: sources.length,
+      pendingUpdates: sources.filter((source) => hasUpdate(source)).length,
+      distribution: "installed",
+    };
+  }
+
+  async function handleIpcCheck(args: Record<string, unknown> | null): Promise<unknown> {
+    const identifier = typeof args?.id === "string" ? args.id : null;
+    let targets: TrackedSource[];
+    if (identifier) {
+      const found = sources.find((source) => source.id === identifier);
+      if (!found) {
+        const failure: Partial<IpcResponse> = {
+          code: "APP_NOT_FOUND",
+          message: `No tracked application matches '${identifier}'.`,
+        };
+        throw failure;
+      }
+      targets = [found];
+    } else {
+      targets = sources.filter((source) => source.disabled !== true && !isIgnored(source));
+    }
+    await Promise.all(targets.map((source) => refreshSource(source)));
+    const apps = targets
+      .map((source) => sources.find((item) => item.id === source.id) ?? source)
+      .map(toContractApp);
+    return { apps, page: 1, pageSize: 100, total: apps.length, hasMore: false };
+  }
+
   async function downloadAndOpen(source: TrackedSource): Promise<void> {
     if (!source.assetUrl || downloading || uninstalling) return;
     downloading = source.id;
@@ -2686,38 +2797,38 @@ const downloadStatusLabel = $derived(
               {#if downloading === selectedSource.id}
                 <div class="download-controls">
                   {#if downloadPaused}
-                    <!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions -->
-                    <md-filled-tonal-button
-
+                    <Button
+                      class="detail-download"
+                      variant="text"
                       type="button"
                       onclick={() => resumeDownload(selectedSource)}
                       disabled={uninstalling !== null}
                     >
-                      <md-icon slot="icon">play_arrow</md-icon>
+                      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="20px" width="20px" fill="#1f1f1f" aria-hidden="true"><path d="M8,19V5l11,7L8,19Zm2-7Zm0,3.35L15.25,12L10,8.65v6.7Z"/></svg>
                       {t("actions.resume")}
-                    </md-filled-tonal-button>
+                    </Button>
                   {:else}
-                    <!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions -->
-                    <md-filled-tonal-button
-
+                    <Button
+                      class="detail-download"
+                      variant="text"
                       type="button"
                       onclick={() => pauseDownload(selectedSource)}
                       disabled={uninstalling !== null}
                     >
-                      <md-icon slot="icon">pause</md-icon>
+                      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="20px" width="20px" fill="#1f1f1f" aria-hidden="true"><path d="M13,19V5h6V19H13ZM5,19V5h6V19H5Zm10-2h2V7H15V17ZM7,17H9V7H7V17ZM7,7V17V7Zm8,0V17V7Z"/></svg>
                       {t("actions.pause")}
-                    </md-filled-tonal-button>
+                    </Button>
                   {/if}
-                  <!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions -->
-                  <md-text-button class="detail-download-cancel"
-
+                  <Button
+                    class="detail-download"
+                    variant="text"
                     type="button"
                     onclick={() => cancelDownload(selectedSource)}
                     disabled={uninstalling !== null}
                   >
-                    <md-icon slot="icon">close</md-icon>
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="20px" width="20px" fill="#b00020" aria-hidden="true"><path d="M8,8v8V8ZM6,18V6H18V18H6Zm2-2h8V8H8v8Z"/></svg>
                     {t("actions.cancel")}
-                  </md-text-button>
+                  </Button>
                 </div>
               {:else}
                 <Button class="detail-download" variant="text" type="button" onclick={() => downloadAndOpen(selectedSource)} disabled={downloading !== null || uninstalling !== null}>
@@ -3116,6 +3227,7 @@ const downloadStatusLabel = $derived(
   <md-dialog
     id="remove-confirm"
     type="alert"
+    use:calmDialog
     open={removeConfirmOpen}
     oncancel={(event: Event) => { event.preventDefault(); resolveConfirm(false); }}
     onclosed={() => { if (removeConfirmOpen) resolveConfirm(false); }}
@@ -3419,8 +3531,11 @@ const downloadStatusLabel = $derived(
   .source-card { padding: 20px 24px; }
   .detail-repository { display: block; overflow-wrap: anywhere; color: var(--md-sys-color-on-surface); font-size: 15px; font-style: italic; text-decoration: underline; text-underline-offset: 3px; }
   .detail-extension { margin-top: 8px; color: var(--md-sys-color-on-surface-variant); font-size: 14px; }
-  .download-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; }
-  .detail-download-cancel { margin-left: auto; }
+  .download-controls { display: flex; gap: 10px; margin: 16px -24px -19px; padding: 0 24px; }
+  .download-controls :global(.detail-download) { flex: 1; width: auto; margin: 0; border-radius: 0; border: 0; border-top: 0; background: transparent; color: var(--muted, #56515d); font-size: 13px; padding: 8px 12px; }
+  .download-controls :global(.detail-download):hover { background: var(--surface-muted, #eee7f0); color: var(--accent, #705394); }
+  .download-controls :global(.detail-download svg) { width: 16px; height: 16px; }
+  .download-controls :global(.detail-download:disabled) { opacity: .5; cursor: not-allowed; }
   .reopen-downloaded { --md-text-button-label-text-size: 13px; --md-text-button-label-text-color: var(--md-sys-color-on-surface-variant); --md-text-button-hover-label-text-color: var(--md-sys-color-on-surface); --md-text-button-icon-size: 16px; margin-top: 8px; margin-left: -12px; }
   .detail-actions { display: flex; align-items: center; gap: 4px; margin-top: 12px; padding: 12px 16px; border-radius: 28px; background: var(--md-sys-color-surface-container-low); }
   .detail-action { display: grid; justify-items: center; }
