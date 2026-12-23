@@ -1,6 +1,6 @@
 [package]
 name = "upd"
-version = "1.8.0-canary.1"
+version = "1.8.0-beta.1"
 description = "Updainium command-line interface"
 edition = "2021"
 license = "GPL-3.0-only"
