@@ -1867,37 +1867,42 @@ fn identify_linux_app_identifier_from_path(path: &std::path::Path) -> Result<Str
 }
 
 #[cfg(target_os = "macos")]
+fn macos_app_directories() -> Vec<PathBuf> {
+    let mut directories = vec![
+        PathBuf::from("/Applications"),
+        PathBuf::from("/System/Applications"),
+        PathBuf::from("/System/Applications/Utilities"),
+    ];
+    if let Some(home) = std::env::var_os("HOME") {
+        directories.push(PathBuf::from(home).join("Applications"));
+    }
+    directories
+}
+
+#[cfg(target_os = "macos")]
 fn identify_macos_app_identifier(
-    app_name: &str,
+    _app_name: &str,
     normalized_name: &str,
 ) -> Result<Option<String>, String> {
-    let mut app_directories = vec!["/Applications".to_owned()];
-    if let Some(home) = std::env::var_os("HOME") {
-        app_directories.push(
-            std::path::PathBuf::from(home)
-                .join("Applications")
-                .to_string_lossy()
-                .into_owned(),
-        );
-    }
-
     let mut identifiers = Vec::new();
-    for directory in app_directories {
-        let matches = Command::new("mdfind")
-            .args(["-onlyin", &directory, "-name", app_name])
-            .output()
-            .map_err(|error| error.to_string())?;
-        for path in String::from_utf8_lossy(&matches.stdout).lines() {
-            if !path.ends_with(".app") || !std::path::Path::new(path).is_dir() {
+    for directory in macos_app_directories() {
+        let entries = match fs::read_dir(&directory) {
+            Ok(entries) => entries,
+            Err(_) => continue,
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().is_none_or(|extension| extension != "app") || !path.is_dir() {
                 continue;
             }
-            let info = format!("{path}/Contents/Info.plist");
+            let info = path
+                .join("Contents/Info.plist")
+                .to_string_lossy()
+                .into_owned();
             let names = [
-                path.rsplit('/')
-                    .next()
-                    .unwrap_or("")
-                    .trim_end_matches(".app")
-                    .to_owned(),
+                path.file_stem()
+                    .map(|stem| stem.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
                 read_macos_plist_value(&info, "CFBundleDisplayName").unwrap_or_default(),
                 read_macos_plist_value(&info, "CFBundleName").unwrap_or_default(),
             ];
@@ -2325,37 +2330,28 @@ fn uninstall_linux_app(identifier: &str) -> Result<(), String> {
 
 #[cfg(target_os = "macos")]
 fn installed_macos_version(identifier: &str) -> Result<Option<String>, String> {
-    let query = format!("kMDItemCFBundleIdentifier == '{identifier}'");
-    let mut app_directories = vec!["/Applications".to_owned()];
-    if let Some(home) = std::env::var_os("HOME") {
-        app_directories.push(
-            std::path::PathBuf::from(home)
-                .join("Applications")
-                .to_string_lossy()
-                .into_owned(),
-        );
-    }
-    for directory in app_directories {
-        let matches = Command::new("mdfind")
-            .args(["-onlyin", &directory, &query])
-            .output()
-            .map_err(|error| error.to_string())?;
-        for path in String::from_utf8_lossy(&matches.stdout).lines() {
-            if !path.ends_with(".app") || !std::path::Path::new(path).is_dir() {
+    for directory in macos_app_directories() {
+        let entries = match fs::read_dir(&directory) {
+            Ok(entries) => entries,
+            Err(_) => continue,
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().is_none_or(|extension| extension != "app") || !path.is_dir() {
                 continue;
             }
-            let info = format!("{path}/Contents/Info.plist");
+            let info = path
+                .join("Contents/Info.plist")
+                .to_string_lossy()
+                .into_owned();
+            if read_macos_plist_value(&info, "CFBundleIdentifier").as_deref() != Some(identifier) {
+                continue;
+            }
             for key in ["CFBundleShortVersionString", "CFBundleVersion"] {
-                if let Ok(output) = Command::new("defaults").args(["read", &info, key]).output() {
-                    if output.status.success() {
-                        let version = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-                        if !version.is_empty() {
-                            return Ok(Some(version));
-                        }
-                    }
+                if let Some(version) = read_macos_plist_value(&info, key) {
+                    return Ok(Some(version));
                 }
             }
-            return Ok(Some(String::new()));
         }
     }
 
@@ -2370,7 +2366,7 @@ fn installed_macos_version(identifier: &str) -> Result<Option<String>, String> {
             .unwrap_or("")
             .trim()
             .to_owned();
-        return Ok(Some(version));
+        return Ok(Some(version).filter(|version| !version.is_empty()));
     }
     Ok(None)
 }
@@ -2384,26 +2380,34 @@ fn installed_windows_version(identifier: &str) -> Result<Option<String>, String>
     ];
     for root in roots {
         let key = format!(r"{root}\{identifier}");
-        let entry = Command::new("reg")
+        let entry = match Command::new("reg")
             .args(["query", &key])
             .creation_flags(0x08000000)
             .output()
-            .map_err(|error| error.to_string())?;
+        {
+            Ok(output) => output,
+            Err(_) => continue,
+        };
         if !entry.status.success() {
             continue;
         }
-        let version = Command::new("reg")
+        let version = match Command::new("reg")
             .args(["query", &key, "/v", "DisplayVersion"])
             .creation_flags(0x08000000)
             .output()
-            .map_err(|error| error.to_string())?;
+        {
+            Ok(output) => output,
+            Err(_) => continue,
+        };
         let value = String::from_utf8_lossy(&version.stdout)
             .lines()
             .find(|line| line.contains("DisplayVersion"))
-            .and_then(|line| line.split_whitespace().last())
+            .and_then(|line| line.split_once("REG_SZ").map(|(_, value)| value.trim()))
             .unwrap_or("")
             .to_owned();
-        return Ok(Some(value));
+        if !value.is_empty() {
+            return Ok(Some(value));
+        }
     }
     Ok(None)
 }
@@ -2421,9 +2425,15 @@ fn installed_linux_version(identifier: &str) -> Result<Option<String>, String> {
         Ok(output) => {
             package_manager_found = true;
             if output.status.success() {
-                return Ok(Some(
-                    String::from_utf8_lossy(&output.stdout).trim().to_owned(),
-                ));
+                let version = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+                let version = version
+                    .rsplit_once(':')
+                    .map_or(version.as_str(), |(_, v)| v);
+                let version = version
+                    .rsplit_once('-')
+                    .map_or(version, |(v, _)| v)
+                    .to_owned();
+                return Ok(Some(version));
             }
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
