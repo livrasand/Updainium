@@ -2882,6 +2882,7 @@ const downloadStatusLabel = $derived(
             disabled={!sources.length || checking.length > 0}
           ><md-icon class:spinning={checking.length > 0}>sync</md-icon></md-icon-button>
           <md-icon-button href="/settings" aria-label={t("cards.settings")} data-tooltip={t("cards.settings")}><md-icon>settings</md-icon></md-icon-button>
+          <md-icon-button href="/about" aria-label="About" data-tooltip="About"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="24px" width="24px" fill="currentColor" aria-hidden="true"><path d="M11,17h2V11H11v6Zm1.71-8.29Q13,8.42 13,8q0-0.43-0.29-0.71T12,7T11.29,7.29T11,8q0,0.42 0.29,0.71T12,9t0.71-0.29ZM12,22q-2.07,0-3.9-0.79q-1.82-0.79-3.17-2.14Q3.58,17.73 2.79,15.9T2,12Q2,9.92 2.79,8.1Q3.58,6.27 4.93,4.93Q6.28,3.57 8.1,2.79Q9.93,2 12,2t3.9,0.79t3.17,2.14q1.35,1.35 2.14,3.17Q22,9.92 22,12t-0.79,3.9t-2.14,3.17q-1.35,1.35-3.17,2.14T12,22Zm0-2q3.35,0 5.68-2.32T20,12T17.68,6.32T12,4T6.33,6.32T4,12t2.33,5.68T12,20Zm0-8Z"/></svg></md-icon-button>
           <!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions -->
           <md-fab class="add-button" variant="primary" label={selectionMode ? t("cards.actions") : t("actions.add")} onclick={() => {
             if (selectionMode) {
