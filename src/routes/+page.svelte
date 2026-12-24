@@ -15,7 +15,7 @@
   import { isAppImageAsset, isDebAsset, isRpmAsset, type TrackedSource } from "#lib/catalog";
 import { translateReleaseNotes } from "#lib/releaseNotes";
   import { isIgnored, getUpdateChannel } from "#lib/updateChannels";
-  import { pickRelease, selectReleaseAsset } from "#lib/releaseCheck";
+  import { findReleaseWithAsset, orderedReleases, pickRelease, selectReleaseAsset } from "#lib/releaseCheck";
   import { watchForInstalledVersion } from "#lib/installedDetection";
   import { isIntelOnly as isIntelOnlySource, isDiscontinued as isDiscontinuedSource, hasCheckFailure, isFavorite as isFavoriteSource, isRecent as isRecentSource } from "#lib/applicationFilters";
   import { registerIpcHandler, startIpcBridge, type IpcResponse } from "#lib/ipc";
@@ -1025,11 +1025,27 @@ const downloadStatusLabel = $derived(
         } catch {
         }
       }
-      const apiUrls = provider.releaseApiUrls(reference, getUpdateChannel(source));
+      const channel = getUpdateChannel(source);
+      const apiUrls = provider.releasesApiUrls?.(reference) ?? provider.releaseApiUrls(reference, channel);
       const payload = await invoke<unknown>("fetch_release_metadata", { apiUrls });
-      const release = provider.normalize(pickRelease(payload, getUpdateChannel(source)));
-      const assets = release.assets ?? [];
-      const asset = selectReleaseAsset(source, assets, platform, installedFormat);
+      let release = provider.normalize(pickRelease(payload, channel));
+      let assets = release.assets ?? [];
+      let asset = selectReleaseAsset(source, assets, platform, installedFormat);
+      if (!asset) {
+        const fallback = findReleaseWithAsset(
+          source,
+          payload,
+          channel,
+          platform,
+          provider.normalize,
+          installedFormat,
+        );
+        if (fallback) {
+          release = fallback.release;
+          assets = fallback.release.assets ?? [];
+          asset = fallback.asset;
+        }
+      }
       if (!asset) {
         if (source.assetPattern) {
           const offered = assets
@@ -1298,17 +1314,21 @@ const downloadStatusLabel = $derived(
     patternPreviewLoading = true;
     try {
       const { provider, reference } = resolveProvider(sourceUrl.trim());
-      const apiUrls = provider.releaseApiUrls(reference, editUpdateChannel);
+      const apiUrls = provider.releasesApiUrls?.(reference) ?? provider.releaseApiUrls(reference, editUpdateChannel);
       const payload = await invoke<unknown>("fetch_release_metadata", { apiUrls });
-      const release = provider.normalize(pickRelease(payload, editUpdateChannel));
-      const matches = matchingPatternAssets(
-        release.assets ?? [],
-        pattern,
-        sourceAssetPatternMode,
-        sourceArchitecture,
-        platform,
-        extension || undefined,
-      ).map((asset) => asset.name);
+      let matches: string[] = [];
+      for (const candidate of orderedReleases(payload, editUpdateChannel)) {
+        const release = provider.normalize(candidate);
+        matches = matchingPatternAssets(
+          release.assets ?? [],
+          pattern,
+          sourceAssetPatternMode,
+          sourceArchitecture,
+          platform,
+          extension || undefined,
+        ).map((asset) => asset.name);
+        if (matches.length) break;
+      }
       patternPreviewAssets = matches;
       if (!matches.length) {
         patternPreviewError = t("errors.noAssetMatchesPattern", { pattern });

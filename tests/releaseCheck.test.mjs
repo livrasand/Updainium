@@ -221,6 +221,72 @@ test("pickRelease ignores drafts", () => {
   assert.equal(picked.tag_name, "v1.2.3");
 });
 
+test("checkSourceFlow falls back to an earlier release when the latest has no matching asset", async () => {
+  const payload = [
+    {
+      tag_name: "v1.18.1",
+      published_at: "2026-08-12T13:11:17Z",
+      draft: false,
+      prerelease: false,
+      assets: [
+        { name: "LocalSend-1.18.1-android-arm64v8.apk", browser_download_url: "https://host/android.apk" },
+      ],
+    },
+    {
+      tag_name: "v1.18.2",
+      published_at: "2026-08-21T14:02:01Z",
+      draft: false,
+      prerelease: false,
+      assets: [
+        { name: "LocalSend-1.18.2-linux-x86-64.deb", browser_download_url: "https://host/linux.deb" },
+      ],
+    },
+  ];
+
+  const result = await checkSourceFlow(
+    { ...source, assetExtension: ".deb", assetPattern: "linux-x86-64", assetPatternMode: "regex", assetArchitecture: "x86_64" },
+    platform,
+    { fetchReleaseMetadata: async () => payload },
+  );
+
+  assert.equal(result.ok, true);
+  assert.equal(result.source.version, "v1.18.2");
+  assert.equal(result.source.assetName, "LocalSend-1.18.2-linux-x86-64.deb");
+});
+
+test("checkSourceFlow stable channel ignores prereleases while falling back", async () => {
+  const payload = [
+    {
+      tag_name: "v2.0.0-beta.1",
+      published_at: "2026-09-01T00:00:00Z",
+      prerelease: true,
+      assets: [{ name: "app-2.0.0-linux.deb", browser_download_url: "https://host/beta.deb" }],
+    },
+    {
+      tag_name: "v1.2.3",
+      published_at: "2026-08-01T00:00:00Z",
+      prerelease: false,
+      assets: [{ name: "app-1.2.3.dmg", browser_download_url: "https://host/app.dmg" }],
+    },
+    {
+      tag_name: "v1.2.2",
+      published_at: "2026-07-01T00:00:00Z",
+      prerelease: false,
+      assets: [{ name: "app-1.2.2-linux.deb", browser_download_url: "https://host/stable.deb" }],
+    },
+  ];
+
+  const result = await checkSourceFlow(
+    { ...source, assetExtension: ".deb" },
+    platform,
+    { fetchReleaseMetadata: async () => payload },
+  );
+
+  assert.equal(result.ok, true);
+  assert.equal(result.source.version, "v1.2.2");
+  assert.equal(result.source.assetName, "app-1.2.2-linux.deb");
+});
+
 test("selectReleaseAsset keeps the installed package format instead of switching to AppImage", () => {
   const assets = [
     { name: "app_1.2.3_amd64.AppImage", browser_download_url: "https://host/a.AppImage" },
