@@ -19,3 +19,6 @@ vite.config.ts.timestamp-*
 /repo/
 /.flatpak-builder/
 *.flatpak
+
+# Tauri sidecar binaries
+/src-tauri/binaries/

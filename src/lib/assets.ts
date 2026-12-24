@@ -10,8 +10,8 @@ export const formats: Record<string, string[]> = {
 };
 
 export const archAliases: Record<string, string[]> = {
-  x86_64: ["x86_64", "amd64", "x64"],
-  aarch64: ["aarch64", "arm64", "armv8"],
+  x86_64: ["x86_64", "amd64", "x64", "x86-64"],
+  aarch64: ["aarch64", "arm64", "armv8", "arm-64"],
   x86: ["i386", "i686", "x86"],
   arm: ["armv7", "armhf", "arm"],
 };

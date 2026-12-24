@@ -93,6 +93,44 @@ export function selectReleaseAsset(
   return platform ? assetForPlatform(assets, platform, preferredExtension) : undefined;
 }
 
+export function orderedReleases(
+  payload: unknown,
+  channel: "stable" | "pre-release",
+): Record<string, unknown>[] {
+  const list = Array.isArray(payload) ? payload : [payload];
+  const candidates = list.filter(isRecord).filter((item) => !isDraftRelease(item));
+  const byDate = (a: Record<string, unknown>, b: Record<string, unknown>) =>
+    publishedAt(b) - publishedAt(a);
+  if (channel === "stable") {
+    const stable = candidates.filter((item) => !isPrereleaseRelease(item)).sort(byDate);
+    if (stable.length === 0) {
+      throw new Error(t("errors.noStableRelease"));
+    }
+    return stable;
+  }
+  return [
+    ...candidates.filter(isPrereleaseRelease).sort(byDate),
+    ...candidates.filter((item) => !isPrereleaseRelease(item)).sort(byDate),
+  ];
+}
+
+export function findReleaseWithAsset(
+  source: TrackedSource,
+  payload: unknown,
+  channel: "stable" | "pre-release",
+  platform: Platform | null | undefined,
+  normalize: (payload: unknown) => Release,
+  installedFormat?: string | null,
+): { release: Release; asset: ReleaseAsset } | undefined {
+  if (!payload || (Array.isArray(payload) && payload.length === 0)) return undefined;
+  for (const candidate of orderedReleases(payload, channel)) {
+    const release = normalize(candidate);
+    const asset = selectReleaseAsset(source, release.assets ?? [], platform, installedFormat);
+    if (asset) return { release, asset };
+  }
+  return undefined;
+}
+
 const isDraftRelease = (item: Record<string, unknown>) => item.draft === true;
 const isPrereleaseRelease = (item: Record<string, unknown>) => item.prerelease === true;
 
@@ -168,14 +206,21 @@ export async function checkSourceFlow(
       }
     }
 
-    const apiUrls = provider.releaseApiUrls(reference, getUpdateChannel(source));
+    const channel = getUpdateChannel(source);
+    const apiUrls = provider.releasesApiUrls?.(reference) ?? provider.releaseApiUrls(reference, channel);
     const payload = await dependencies.fetchReleaseMetadata(apiUrls);
-    const release = provider.normalize(
-      pickRelease(payload, getUpdateChannel(source)),
-    ) as Release;
-    const assets = release.assets ?? [];
+    let release = provider.normalize(pickRelease(payload, channel)) as Release;
+    let assets = release.assets ?? [];
 
-    const asset = selectReleaseAsset(source, assets, platform);
+    let asset = selectReleaseAsset(source, assets, platform);
+    if (!asset) {
+      const fallback = findReleaseWithAsset(source, payload, channel, platform, provider.normalize);
+      if (fallback) {
+        release = fallback.release;
+        assets = fallback.release.assets ?? [];
+        asset = fallback.asset;
+      }
+    }
 
     if (!asset) {
       if (source.assetPattern) {

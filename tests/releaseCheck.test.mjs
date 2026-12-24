@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { checkSourceFlow, pickRelease, selectReleaseAsset } from "../src/lib/releaseCheck.ts";
+import { githubProvider } from "../src/lib/providers/github.ts";
+import { gitlabProvider } from "../src/lib/providers/gitlab.ts";
+import { giteaProvider } from "../src/lib/providers/gitea.ts";
 
 const source = {
   id: "source-1",
@@ -219,6 +222,140 @@ test("pickRelease ignores drafts", () => {
   ];
   const picked = pickRelease(payload, "pre-release");
   assert.equal(picked.tag_name, "v1.2.3");
+});
+
+test("checkSourceFlow falls back to an earlier release when the latest has no matching asset", async () => {
+  const payload = [
+    {
+      tag_name: "v1.18.1",
+      published_at: "2026-08-12T13:11:17Z",
+      draft: false,
+      prerelease: false,
+      assets: [
+        { name: "LocalSend-1.18.1-android-arm64v8.apk", browser_download_url: "https://host/android.apk" },
+      ],
+    },
+    {
+      tag_name: "v1.18.2",
+      published_at: "2026-08-21T14:02:01Z",
+      draft: false,
+      prerelease: false,
+      assets: [
+        { name: "LocalSend-1.18.2-linux-x86-64.deb", browser_download_url: "https://host/linux.deb" },
+      ],
+    },
+  ];
+
+  const result = await checkSourceFlow(
+    { ...source, assetExtension: ".deb", assetPattern: "linux-x86-64", assetPatternMode: "regex", assetArchitecture: "x86_64" },
+    platform,
+    { fetchReleaseMetadata: async () => payload },
+  );
+
+  assert.equal(result.ok, true);
+  assert.equal(result.source.version, "v1.18.2");
+  assert.equal(result.source.assetName, "LocalSend-1.18.2-linux-x86-64.deb");
+});
+
+test("checkSourceFlow stable channel ignores prereleases while falling back", async () => {
+  const payload = [
+    {
+      tag_name: "v2.0.0-beta.1",
+      published_at: "2026-09-01T00:00:00Z",
+      prerelease: true,
+      assets: [{ name: "app-2.0.0-linux.deb", browser_download_url: "https://host/beta.deb" }],
+    },
+    {
+      tag_name: "v1.2.3",
+      published_at: "2026-08-01T00:00:00Z",
+      prerelease: false,
+      assets: [{ name: "app-1.2.3.dmg", browser_download_url: "https://host/app.dmg" }],
+    },
+    {
+      tag_name: "v1.2.2",
+      published_at: "2026-07-01T00:00:00Z",
+      prerelease: false,
+      assets: [{ name: "app-1.2.2-linux.deb", browser_download_url: "https://host/stable.deb" }],
+    },
+  ];
+
+  const result = await checkSourceFlow(
+    { ...source, assetExtension: ".deb" },
+    platform,
+    { fetchReleaseMetadata: async () => payload },
+  );
+
+  assert.equal(result.ok, true);
+  assert.equal(result.source.version, "v1.2.2");
+  assert.equal(result.source.assetName, "app-1.2.2-linux.deb");
+});
+
+test("checkSourceFlow falls back to an earlier GitLab release with linked assets", async () => {
+  const payload = [
+    {
+      tag_name: "v2.0.0",
+      released_at: "2026-09-01T00:00:00Z",
+      description: "macOS only",
+      assets: {
+        links: [{ name: "app-2.0.0.dmg", direct_asset_url: "https://host/app.dmg" }],
+      },
+    },
+    {
+      tag_name: "v1.9.0",
+      released_at: "2026-08-01T00:00:00Z",
+      description: "Linux build",
+      assets: {
+        links: [{ name: "app-1.9.0-linux-x86_64.deb", direct_asset_url: "https://host/app.deb" }],
+      },
+    },
+  ];
+
+  const result = await checkSourceFlow(
+    { ...source, url: "https://gitlab.com/owner/repo", assetExtension: ".deb" },
+    platform,
+    { fetchReleaseMetadata: async () => payload },
+  );
+
+  assert.equal(result.ok, true);
+  assert.equal(result.source.version, "v1.9.0");
+  assert.equal(result.source.assetName, "app-1.9.0-linux-x86_64.deb");
+  assert.equal(result.source.releaseNotes, "Linux build");
+});
+
+test("checkSourceFlow falls back to an earlier Gitea release and skips drafts", async () => {
+  const payload = [
+    {
+      tag_name: "v2.0.0",
+      published_at: "2026-10-01T00:00:00Z",
+      draft: false,
+      prerelease: false,
+      assets: [{ name: "app-2.0.0.dmg", browser_download_url: "https://host/app.dmg" }],
+    },
+    {
+      tag_name: "v1.9.1",
+      published_at: "2026-09-15T00:00:00Z",
+      draft: true,
+      prerelease: false,
+      assets: [{ name: "app-1.9.1-linux.deb", browser_download_url: "https://host/draft.deb" }],
+    },
+    {
+      tag_name: "v1.9.0",
+      published_at: "2026-09-01T00:00:00Z",
+      draft: false,
+      prerelease: false,
+      assets: [{ name: "app-1.9.0-linux.deb", browser_download_url: "https://host/stable.deb" }],
+    },
+  ];
+
+  const result = await checkSourceFlow(
+    { ...source, url: "https://codeberg.org/owner/repo", assetExtension: ".deb" },
+    platform,
+    { fetchReleaseMetadata: async () => payload },
+  );
+
+  assert.equal(result.ok, true);
+  assert.equal(result.source.version, "v1.9.0");
+  assert.equal(result.source.assetName, "app-1.9.0-linux.deb");
 });
 
 test("selectReleaseAsset keeps the installed package format instead of switching to AppImage", () => {

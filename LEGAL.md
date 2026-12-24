@@ -2,6 +2,8 @@ Logo: Download by YOSHA from <a href="https://thenounproject.com/browse/icons/te
 
 <a href="https://www.flaticon.es/iconos-gratis/beta" title="beta iconos">Beta iconos creados por Magnific - Flaticon</a>
 
+Icons: https://fonts.google.com/icons and https://pictogrammers.com/library/mdi/
+
 ### Disclaimer
 
 Updainium helps you discover, track, and download release assets published by third-party developers on their respective platforms. It does not create, own, or independently verify the software distributed through those releases.
