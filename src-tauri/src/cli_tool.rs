@@ -1,7 +1,7 @@
 //! Installs or removes the `upd` command-line tool for the current user. The
 //! tool is placed in `~/.local/bin` on Unix and
-//! `%LOCALAPPDATA%\Microsoft\WindowsApps` on Windows. On macOS, the shell
-//! profile is updated so `~/.local/bin` is on PATH in new terminals.
+//! `%LOCALAPPDATA%\Microsoft\WindowsApps` on Windows. On Unix, the shell
+//! startup file is updated so `~/.local/bin` is on PATH in new terminals.
 
 use std::path::PathBuf;
 
@@ -50,50 +50,63 @@ fn target_path() -> Result<PathBuf, String> {
     Ok(install_directory()?.join(bundled_binary_name()))
 }
 
-#[cfg(target_os = "macos")]
-fn shell_profile() -> Result<PathBuf, String> {
+#[cfg(unix)]
+fn shell_profile() -> Result<(PathBuf, &'static str), String> {
     let home = std::env::var_os("HOME")
         .map(PathBuf::from)
         .ok_or_else(|| "The home directory could not be found.".to_owned())?;
     let shell = unsafe {
         let passwd = libc::getpwuid(libc::getuid());
         if passwd.is_null() {
-            "/bin/zsh".to_owned()
+            if cfg!(target_os = "macos") {
+                "/bin/zsh"
+            } else {
+                "/bin/bash"
+            }
+            .to_owned()
         } else {
             std::ffi::CStr::from_ptr((*passwd).pw_shell)
                 .to_string_lossy()
                 .into_owned()
         }
     };
-    if shell.ends_with("/bash") {
-        let bash_profile = home.join(".bash_profile");
-        if bash_profile.exists() {
-            return Ok(bash_profile);
+    if shell.ends_with("/fish") {
+        return Ok((
+            home.join(".config").join("fish").join("config.fish"),
+            "fish_add_path \"$HOME/.local/bin\"",
+        ));
+    }
+    let profile = if cfg!(target_os = "macos") {
+        if shell.ends_with("/bash") {
+            let bash_profile = home.join(".bash_profile");
+            if bash_profile.exists() {
+                bash_profile
+            } else {
+                home.join(".profile")
+            }
+        } else if shell.ends_with("/zsh") {
+            home.join(".zprofile")
+        } else {
+            home.join(".profile")
         }
-        Ok(home.join(".profile"))
-    } else if shell.ends_with("/fish") {
-        Ok(home.join(".config").join("fish").join("config.fish"))
     } else if shell.ends_with("/zsh") {
-        Ok(home.join(".zprofile"))
+        home.join(".zshrc")
+    } else if shell.ends_with("/bash") || shell.ends_with("/sh") {
+        home.join(".bashrc")
     } else {
-        Ok(home.join(".profile"))
-    }
+        home.join(".profile")
+    };
+    Ok((profile, "export PATH=\"$HOME/.local/bin:$PATH\""))
 }
 
-#[cfg(target_os = "macos")]
-fn profile_path_line(profile: &std::path::Path) -> &'static str {
-    if profile.file_name().and_then(|name| name.to_str()) == Some("config.fish") {
-        "fish_add_path \"$HOME/.local/bin\""
-    } else {
-        "export PATH=\"$HOME/.local/bin:$PATH\""
-    }
-}
-
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 fn ensure_shell_path() -> Result<(), String> {
-    let profile = shell_profile()?;
-    let line = profile_path_line(&profile);
-    let contents = std::fs::read_to_string(&profile).unwrap_or_default();
+    let (profile, line) = shell_profile()?;
+    let contents = match std::fs::read_to_string(&profile) {
+        Ok(contents) => contents,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(error.to_string()),
+    };
     if contents.lines().any(|existing| existing.trim() == line) {
         return Ok(());
     }
@@ -112,10 +125,9 @@ fn ensure_shell_path() -> Result<(), String> {
     std::fs::write(&profile, updated).map_err(|error| error.to_string())
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 fn remove_shell_path() -> Result<(), String> {
-    let profile = shell_profile()?;
-    let line = profile_path_line(&profile);
+    let (profile, line) = shell_profile()?;
     let contents = match std::fs::read_to_string(&profile) {
         Ok(contents) => contents,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
@@ -173,7 +185,7 @@ pub fn set_cli_tool_installed(enabled: bool) -> Result<(), String> {
         if target.is_symlink() || target.is_file() {
             std::fs::remove_file(&target).map_err(|error| error.to_string())?;
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(unix)]
         remove_shell_path()?;
         return Ok(());
     }
@@ -195,7 +207,7 @@ pub fn set_cli_tool_installed(enabled: bool) -> Result<(), String> {
     {
         std::fs::copy(&source, &target).map_err(|error| error.to_string())?;
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(unix)]
     ensure_shell_path()?;
     Ok(())
 }
