@@ -103,8 +103,6 @@ fn finish_list(cli: &Cli, data: ListData) -> Result<i32, ErrorBody> {
 }
 
 pub fn status(cli: &Cli) -> Result<i32, ErrorBody> {
-    // Status is read-only: it never launches the instance and falls back to
-    // reporting the local catalog when nothing is running.
     let attempt = ipc::request("status", None, timeout(cli), false);
     let envelope = match attempt {
         Ok(envelope) => envelope,
@@ -192,7 +190,6 @@ fn apply_filter(apps: &mut Vec<App>, filter: Option<&str>) -> Result<(), ErrorBo
     Ok(())
 }
 
-/// Minimal URL parsing so the CLI stays dependency-free.
 mod url {
     pub struct ParsedUrl<'a> {
         pub scheme: &'a str,
@@ -287,8 +284,6 @@ mod tests {
     fn url_validation_accepts_http_only() {
         assert!(url::parse("https://github.com/owner/repo").is_some());
         assert!(url::parse("http://example.com/app").is_some());
-        // Non-web schemes parse but `add` rejects them by scheme; file URLs
-        // (and anything without an authority) do not even parse.
         assert_eq!(
             url::parse("updainium://add").expect("parses").scheme,
             "updainium"

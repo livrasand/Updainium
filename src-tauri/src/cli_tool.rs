@@ -1,7 +1,7 @@
 //! Installs or removes the `upd` command-line tool for the current user. The
-//! tool is placed in a directory that is already on the user's PATH (or that
-//! the user can add without administrator rights): `~/.local/bin` on Unix and
-//! `%LOCALAPPDATA%\Microsoft\WindowsApps` on Windows.
+//! tool is placed in `~/.local/bin` on Unix and
+//! `%LOCALAPPDATA%\Microsoft\WindowsApps` on Windows. On Unix, the shell
+//! startup file is updated so `~/.local/bin` is on PATH in new terminals.
 
 use std::path::PathBuf;
 
@@ -16,8 +16,6 @@ fn bundled_binary_name() -> &'static str {
     }
 }
 
-/// The `upd` binary shipped next to the application executable by the
-/// Tauri `externalBin` bundle entry.
 fn bundled_binary_path() -> Result<PathBuf, String> {
     let executable = std::env::current_exe().map_err(|error| error.to_string())?;
     let directory = executable
@@ -52,7 +50,106 @@ fn target_path() -> Result<PathBuf, String> {
     Ok(install_directory()?.join(bundled_binary_name()))
 }
 
-/// Whether the tool is installed and where it lives.
+#[cfg(unix)]
+fn shell_profile() -> Result<(PathBuf, &'static str), String> {
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .ok_or_else(|| "The home directory could not be found.".to_owned())?;
+    let shell = unsafe {
+        let passwd = libc::getpwuid(libc::getuid());
+        if passwd.is_null() {
+            if cfg!(target_os = "macos") {
+                "/bin/zsh"
+            } else {
+                "/bin/bash"
+            }
+            .to_owned()
+        } else {
+            std::ffi::CStr::from_ptr((*passwd).pw_shell)
+                .to_string_lossy()
+                .into_owned()
+        }
+    };
+    if shell.ends_with("/fish") {
+        return Ok((
+            home.join(".config").join("fish").join("config.fish"),
+            "fish_add_path \"$HOME/.local/bin\"",
+        ));
+    }
+    let profile = if cfg!(target_os = "macos") {
+        if shell.ends_with("/bash") {
+            let bash_profile = home.join(".bash_profile");
+            if bash_profile.exists() {
+                bash_profile
+            } else {
+                home.join(".profile")
+            }
+        } else if shell.ends_with("/zsh") {
+            home.join(".zprofile")
+        } else {
+            home.join(".profile")
+        }
+    } else if shell.ends_with("/zsh") {
+        home.join(".zshrc")
+    } else if shell.ends_with("/bash") || shell.ends_with("/sh") {
+        home.join(".bashrc")
+    } else {
+        home.join(".profile")
+    };
+    Ok((profile, "export PATH=\"$HOME/.local/bin:$PATH\""))
+}
+
+#[cfg(unix)]
+fn ensure_shell_path() -> Result<(), String> {
+    let (profile, line) = shell_profile()?;
+    let contents = match std::fs::read_to_string(&profile) {
+        Ok(contents) => contents,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(error.to_string()),
+    };
+    if contents.lines().any(|existing| existing.trim() == line) {
+        return Ok(());
+    }
+    if let Some(parent) = profile.parent() {
+        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    let prefix = if contents.is_empty() || contents.ends_with('\n') {
+        ""
+    } else {
+        "\n"
+    };
+    let mut updated = contents;
+    updated.push_str(prefix);
+    updated.push_str(line);
+    updated.push('\n');
+    std::fs::write(&profile, updated).map_err(|error| error.to_string())
+}
+
+#[cfg(unix)]
+fn remove_shell_path() -> Result<(), String> {
+    let (profile, line) = shell_profile()?;
+    let contents = match std::fs::read_to_string(&profile) {
+        Ok(contents) => contents,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error.to_string()),
+    };
+    let lines: Vec<&str> = contents.lines().collect();
+    let filtered: Vec<&str> = lines
+        .iter()
+        .copied()
+        .filter(|existing| existing.trim() != line)
+        .collect();
+    if filtered.len() == lines.len() {
+        return Ok(());
+    }
+    let trailing_newline = contents.ends_with('\n');
+    let mut updated = filtered.join("\n");
+    if trailing_newline && !updated.is_empty() {
+        updated.push('\n');
+    }
+    std::fs::write(&profile, updated).map_err(|error| error.to_string())
+}
+
 #[tauri::command]
 pub fn get_cli_tool_info() -> Result<CliToolInfo, String> {
     if crate::host::is_flatpak() {
@@ -75,8 +172,6 @@ pub fn get_cli_tool_info() -> Result<CliToolInfo, String> {
 pub struct CliToolInfo {
     pub installed: bool,
     pub path: String,
-    /// True when this build does not bundle the CLI (Flatpak, or a build
-    /// without the external binary), so the option stays off.
     pub unavailable: bool,
 }
 
@@ -90,6 +185,8 @@ pub fn set_cli_tool_installed(enabled: bool) -> Result<(), String> {
         if target.is_symlink() || target.is_file() {
             std::fs::remove_file(&target).map_err(|error| error.to_string())?;
         }
+        #[cfg(unix)]
+        remove_shell_path()?;
         return Ok(());
     }
     let source = bundled_binary_path()?;
@@ -101,7 +198,6 @@ pub fn set_cli_tool_installed(enabled: bool) -> Result<(), String> {
     .map_err(|error| error.to_string())?;
     #[cfg(unix)]
     {
-        // Refresh an existing entry so upgrades point at the new build.
         if target.is_symlink() || target.is_file() {
             std::fs::remove_file(&target).map_err(|error| error.to_string())?;
         }
@@ -111,5 +207,7 @@ pub fn set_cli_tool_installed(enabled: bool) -> Result<(), String> {
     {
         std::fs::copy(&source, &target).map_err(|error| error.to_string())?;
     }
+    #[cfg(unix)]
+    ensure_shell_path()?;
     Ok(())
 }

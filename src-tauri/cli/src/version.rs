@@ -1,7 +1,3 @@
-/// Mirrors `hasUpdate` in `src/routes/+page.svelte`, which is the logic the
-/// GUI uses in its list views: a plain numeric comparison of the version
-/// number parts. The channel-aware comparison in `versionComparison.ts`
-/// applies to the update flow inside the GUI, not to this projection.
 pub fn has_update(installed: Option<&str>, latest: Option<&str>, disabled: bool) -> bool {
     if disabled {
         return false;
@@ -34,8 +30,6 @@ fn extract_version_numbers(value: &str) -> Option<Vec<u64>> {
     (!parts.is_empty()).then_some(parts)
 }
 
-/// The persisted `updateChannel`, falling back to the stable default the
-/// application uses when the field is absent.
 pub fn update_channel(channel: Option<&str>) -> &'static str {
     match channel.map(str::trim) {
         Some("pre-release") => "pre-release",
@@ -43,8 +37,6 @@ pub fn update_channel(channel: Option<&str>) -> &'static str {
     }
 }
 
-/// Best-effort provider derivation from the repository URL host, matching the
-/// built-in provider hosts (`src/lib/providers`).
 pub fn provider_for_url(url: &str) -> String {
     let host = url::host(url).to_ascii_lowercase();
     if host == "github.com" || host.ends_with(".github.com") {
@@ -102,13 +94,11 @@ mod tests {
     #[test]
     fn host_extraction_is_lenient() {
         assert_eq!(url::host("not a url"), "");
-        // Raw host keeps its case; `provider_for_url` normalizes it.
         assert_eq!(url::host("https://GitHub.com/owner/repo"), "GitHub.com");
         assert_eq!(provider_for_url("https://GitHub.com/owner/repo"), "github");
     }
 }
 
-/// Minimal URL host extraction so the CLI stays dependency-free.
 mod url {
     pub fn host(value: &str) -> &str {
         let Some((scheme, rest)) = value.split_once("://") else {

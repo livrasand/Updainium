@@ -158,7 +158,6 @@ impl Envelope {
     }
 }
 
-/// The stable application projection defined by the contract.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct App {
@@ -200,8 +199,6 @@ pub struct ListData {
     pub has_more: bool,
 }
 
-/// Formats the current time as an RFC 3339 UTC timestamp with second
-/// precision, without pulling in a date library.
 pub fn rfc3339_now() -> String {
     rfc3339_from_unix(
         std::time::SystemTime::now()
@@ -221,7 +218,6 @@ pub fn rfc3339_from_unix(seconds: i64) -> String {
     format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
 }
 
-/// Howard Hinnant's `civil_from_days` algorithm.
 fn civil_from_days(days: i64) -> (i64, u32, u32) {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);

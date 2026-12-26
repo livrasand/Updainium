@@ -1,7 +1,5 @@
 use crate::contract::{App, Envelope};
 
-/// Prints an envelope: JSON mode emits exactly the contract document; human
-/// mode prints readable text and keeps `--quiet` to essentials.
 pub fn print(envelope: &Envelope, json: bool, quiet: bool, verbose: bool) {
     if json {
         println!(

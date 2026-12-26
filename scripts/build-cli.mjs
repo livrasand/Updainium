@@ -2,13 +2,6 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
-// Builds the `upd` CLI and places it where the Tauri bundler expects the
-// external binary: src-tauri/binaries/upd-<target-triple>[.exe].
-// Usage: node scripts/build-cli.mjs [target-triple]  (defaults to the host)
-// The universal-apple-darwin target builds both architectures and lipo's
-// them; the per-architecture binaries are kept alongside because the Tauri
-// bundler merges them itself for universal macOS builds.
-
 const target = process.argv[2] || process.env.CLI_TARGET_TRIPLE || "";
 const srcTauri = path.resolve("src-tauri");
 const workspaceRoot = path.dirname(srcTauri);

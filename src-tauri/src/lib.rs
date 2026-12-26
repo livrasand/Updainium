@@ -612,8 +612,6 @@ fn appimage_integration_stem(source_id: &str) -> Result<String, String> {
     ))
 }
 
-/// Returns the executable path only when it can be placed safely inside the
-/// double-quoted Exec field of a desktop entry.
 #[cfg(target_os = "linux")]
 fn desktop_entry_executable(path: &Path) -> Option<String> {
     let text = path.to_str()?;
@@ -645,8 +643,6 @@ fn refresh_icon_cache() {
     }
 }
 
-/// Extracts the icon referenced by the AppImage's .DirIcon entry. Returns the
-/// copied icon file, or None when the AppImage does not expose one.
 #[cfg(target_os = "linux")]
 fn extract_appimage_icon(appimage: &Path, stem: &str) -> Result<Option<PathBuf>, String> {
     let temporary =
@@ -701,8 +697,6 @@ fn extract_appimage_icon_into(
     };
     fs::create_dir_all(&destination_directory).map_err(|error| error.to_string())?;
     let destination = destination_directory.join(format!("{stem}.{extension}"));
-    // Remove the stale icon of the previous version so both raster and vector
-    // variants never coexist.
     let _ = fs::remove_file(
         data_directory
             .join("icons/hicolor/256x256/apps")
@@ -717,9 +711,6 @@ fn extract_appimage_icon_into(
     Ok(Some(destination))
 }
 
-/// Registers a desktop entry and an icon for an AppImage installed through
-/// Updainium so it shows up in the system's application list. Best effort:
-/// failures are logged and never fail the installation itself.
 #[cfg(target_os = "linux")]
 fn register_appimage_integration(appimage: &Path, source_id: &str) {
     let result = register_appimage_integration_inner(appimage, source_id);
@@ -767,7 +758,6 @@ fn register_appimage_integration_inner(appimage: &Path, source_id: &str) -> Resu
     Ok(())
 }
 
-/// Removes the desktop entry and icons registered for an installed AppImage.
 #[cfg(target_os = "linux")]
 fn unregister_appimage_integration(source_id: &str) {
     if host::is_flatpak() {
@@ -800,9 +790,6 @@ fn unregister_appimage_integration(source_id: &str) {
     refresh_icon_cache();
 }
 
-/// Registers Updainium itself in the launcher when running as an AppImage:
-/// without this the app shows the generic Wayland icon and updainium:// links
-/// are not associated with anything.
 #[cfg(target_os = "linux")]
 fn install_appimage_host_integration() {
     let result = install_appimage_host_integration_inner();
@@ -1081,8 +1068,6 @@ async fn open_in_editor(path: String) -> Result<(), String> {
     }
 }
 
-/// Formats the current time as an RFC 3339 UTC timestamp, matching the
-/// integration contract's `generatedAt` field.
 pub fn rfc3339_now() -> String {
     let seconds = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1099,7 +1084,6 @@ pub fn rfc3339_now() -> String {
     )
 }
 
-/// Howard Hinnant's `civil_from_days` algorithm.
 fn civil_from_days(days: i64) -> (i64, u32, u32) {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
@@ -1349,8 +1333,6 @@ async fn get_system_appearance() -> Option<String> {
     None
 }
 
-/// Reads the desktop's color scheme from the xdg-desktop-portal settings
-/// interface. 0 = no preference, 1 = dark, 2 = light.
 #[cfg(target_os = "linux")]
 async fn portal_color_scheme() -> Option<String> {
     let connection = zbus::Connection::session().await.ok()?;
@@ -1374,7 +1356,6 @@ async fn portal_color_scheme() -> Option<String> {
     }
 }
 
-/// Unwraps a D-Bus value that may be nested inside one or more variants.
 #[cfg(target_os = "linux")]
 fn zvariant_u32(value: zbus::zvariant::OwnedValue) -> Result<u32, String> {
     let value: zbus::zvariant::Value = value.into();
@@ -1404,8 +1385,6 @@ fn gsettings_color_scheme() -> Option<String> {
     }
 }
 
-/// Last resort for desktops without the portal or gsettings: a GTK theme
-/// whose name contains "dark" is treated as a dark theme.
 #[cfg(target_os = "linux")]
 fn gtk_theme_appearance() -> Option<String> {
     let output = Command::new("gsettings")
@@ -1547,10 +1526,6 @@ fn unique_identifier(mut identifiers: Vec<String>) -> Option<String> {
     (identifiers.len() == 1).then(|| identifiers.remove(0))
 }
 
-/// Builds the default Tauri application menu with the app icon embedded in the
-/// About panel metadata. `Menu::default` omits the icon from that metadata, so
-/// `orderFrontStandardAboutPanelWithOptions` falls back to the bundle icon,
-/// which does not exist in development builds.
 #[cfg(target_os = "macos")]
 fn default_macos_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     use tauri::menu::{AboutMetadata, Submenu};
@@ -1621,10 +1596,6 @@ fn default_macos_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>>
     )
 }
 
-/// Loads the largest PNG declared in `bundle.icon` from the source tree. Only
-/// meaningful in development, where the binary is not bundled and the icon
-/// files live next to the manifest; in release builds the paths do not exist
-/// and this returns `None`.
 fn load_largest_configured_icon(app: &tauri::AppHandle) -> Option<tauri::image::Image<'static>> {
     let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut best: Option<(u64, PathBuf)> = None;
@@ -1649,8 +1620,6 @@ fn load_largest_configured_icon(app: &tauri::AppHandle) -> Option<tauri::image::
     tauri::image::Image::from_bytes(&bytes).ok()
 }
 
-/// Parses the pixel size out of icon file names such as `128x128@2x.png`,
-/// `128x128.png` or `Square284x284Logo.png`. Returns `(width, height, scale)`.
 fn parse_icon_dimensions(entry: &str) -> Option<(u32, u32, u32)> {
     let file_name = entry.rsplit('/').next()?;
     let base = file_name.strip_suffix(".png")?;
@@ -1662,9 +1631,6 @@ fn parse_icon_dimensions(entry: &str) -> Option<(u32, u32, u32)> {
     Some((width.parse().ok()?, height.parse().ok()?, scale))
 }
 
-/// Applies the app icon to the running macOS process. In development the
-/// binary is not bundled, so the system About panel and the Dock fall back to
-/// a generic icon; setting it here restores the real artwork.
 #[cfg(all(target_os = "macos", debug_assertions))]
 fn apply_macos_application_icon(app: &tauri::AppHandle) {
     use objc2::AnyThread;
@@ -2135,8 +2101,6 @@ pub(crate) fn validate_identifier(identifier: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// True when the identifier is meant as an explicit executable path rather
-/// than a package name, so it can be validated and handled separately.
 pub(crate) fn is_executable_path_identifier(identifier: &str) -> bool {
     identifier.trim().starts_with('/')
 }

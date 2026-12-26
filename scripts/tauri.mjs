@@ -30,10 +30,6 @@ child.on("exit", (code, signal) => {
   process.exit(code ?? 0);
 });
 
-// `tauri.conf.json` declares `binaries/upd` as an external binary, so the dev
-// and desktop builds fail without it. Build the CLI for the host the first
-// time it is missing; CI and release builds call `npm run cli:build` with an
-// explicit target instead.
 function ensureCliBinary() {
   const triple = hostTriple();
   const suffix = process.platform === "win32" ? ".exe" : "";

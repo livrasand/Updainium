@@ -29,9 +29,6 @@ pub enum DeepLinkKind {
 pub const SCHEME: &str = "updainium";
 
 const MAX_PAYLOAD_BYTES: usize = 2 * 1024 * 1024;
-/// Field-level caps for the extended operations; a deep link is user-facing
-/// input from any application, so every field is bounded independently of the
-/// overall payload limit.
 const MAX_URL_CHARS: usize = 2048;
 const MAX_QUERY_CHARS: usize = 256;
 const MAX_ID_CHARS: usize = 512;
@@ -42,10 +39,6 @@ pub fn parse_deep_link(url: &str) -> Option<DeepLinkAction> {
         return None;
     }
 
-    // The operation can be written in two grammatically equivalent forms:
-    // canonical `updainium://add?url=...` (the URL authority is the operation,
-    // how browsers and OS handlers deliver it) and the path form
-    // `updainium:///add?url=...`. Both resolve to the same routes.
     let host = parsed.host_str().unwrap_or("").trim().to_ascii_lowercase();
     let path = parsed.path().to_string();
     let path_head = path.trim_start_matches('/');
@@ -61,14 +54,10 @@ pub fn parse_deep_link(url: &str) -> Option<DeepLinkAction> {
     } else if KNOWN_OPERATIONS.contains(&path_head.as_str()) {
         (path_head, path.clone())
     } else {
-        // Unknown operation: rejected, never silently opened.
         return None;
     };
 
     let payload_from_path = || {
-        // Host form (`updainium://add/<payload>`) does not repeat the
-        // operation in the path; the path form (`updainium:///add/<payload>`)
-        // does. Both must land on the same payload.
         let rest = remainder.trim_start_matches('/');
         let rest = rest.strip_prefix(&operation).unwrap_or(rest);
         let rest = rest.trim_start_matches('/');
@@ -113,7 +102,6 @@ pub fn parse_deep_link(url: &str) -> Option<DeepLinkAction> {
             kind: DeepLinkKind::Review,
             payload: None,
         }),
-        // Deprecated alias of `check` (issue #242); kept for compatibility.
         "refresh" => Some(DeepLinkAction {
             kind: DeepLinkKind::Refresh,
             payload: query_value(&parsed, "id"),
@@ -136,7 +124,6 @@ pub fn parse_deep_link(url: &str) -> Option<DeepLinkAction> {
     }
 }
 
-/// The operations a deep link can name. Anything else is rejected.
 const KNOWN_OPERATIONS: &[&str] = &[
     "open", "add", "search", "check", "review", "refresh", "app", "apps",
 ];
@@ -148,8 +135,6 @@ fn query_value(parsed: &url::Url, key: &str) -> Option<String> {
         .map(|(_, value)| value.into_owned())
 }
 
-/// `add` payloads must be http(s) repository URLs, bounded in length; anything
-/// else is rejected so no scheme (file:, javascript:, …) ever reaches the GUI.
 fn repository_url_payload(value: &str) -> Option<String> {
     let parsed = url::Url::parse(value).ok()?;
     if !matches!(parsed.scheme(), "http" | "https") {
@@ -161,8 +146,6 @@ fn repository_url_payload(value: &str) -> Option<String> {
     Some(value.to_string())
 }
 
-/// Free-text payloads (search query, identifier): control characters are
-/// stripped, the value is trimmed, bounded and dropped when empty.
 fn text_payload(value: &str, max_chars: usize) -> Option<String> {
     let cleaned: String = value.chars().filter(|c| !c.is_control()).collect();
     let trimmed = cleaned.trim();
