@@ -19,14 +19,10 @@ export type IpcHandler = (args: Record<string, unknown> | null) => Promise<unkno
 const handlers = new Map<string, IpcHandler>();
 let bridgeStarted = false;
 
-/// Registers the handler the interface exposes for one IPC command. Handlers
-/// throw plain `Error`s or objects shaped like `IpcResponse` failures.
 export function registerIpcHandler(command: string, handler: IpcHandler): void {
   handlers.set(command, handler);
 }
 
-/// Starts listening for IPC requests coming from the Rust side. Requests for
-/// commands without a registered handler answer with a usage error.
 export function startIpcBridge(): void {
   if (bridgeStarted) return;
   bridgeStarted = true;

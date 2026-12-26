@@ -4,9 +4,6 @@ use std::time::{Duration, Instant};
 use crate::contract::{Envelope, ErrorBody, ErrorCode};
 use crate::state;
 
-/// A single newline-delimited JSON request sent over the local IPC channel.
-/// The instance rejects every request whose token does not match its session
-/// token (`ipc.token` next to the socket) with `IPC_FORBIDDEN`.
 #[derive(Debug, serde::Serialize)]
 pub struct IpcRequest {
     pub id: String,
@@ -17,9 +14,6 @@ pub struct IpcRequest {
     pub token: Option<String>,
 }
 
-/// Sends a request to the running instance and waits for its envelope reply.
-/// `launch` allows starting the instance through the system URL handler when
-/// nothing is listening yet.
 pub fn request(
     command: &str,
     args: Option<serde_json::Value>,
@@ -46,18 +40,12 @@ pub fn request(
 
     loop {
         if socket.write_all(line.as_bytes()).is_err() {
-            // The instance may have restarted between connecting and writing;
-            // reconnect before giving up.
             socket = connect_with_launch(deadline, launch)?;
             continue;
         }
         let remaining = deadline.saturating_duration_since(Instant::now());
         match read_envelope(&mut socket, remaining) {
             Ok(envelope) => {
-                // The instance rotates its token on every start; a rejection
-                // right after a restart is worth one refresh-and-retry. The
-                // `fresh != token` check keeps this to a single extra attempt
-                // unless someone keeps rotating the token file.
                 let rejected = !envelope.ok
                     && envelope
                         .error
@@ -91,9 +79,6 @@ pub fn request(
     }
 }
 
-/// Waits for the session token file to appear. When `launch` is set the
-/// instance is started first (if needed) and the token appears shortly after
-/// its IPC server comes up. `None` means no usable token within the deadline.
 fn wait_for_token(deadline: Instant, launch: bool) -> Option<String> {
     let mut launched = false;
     loop {
@@ -129,12 +114,6 @@ fn connect_with_launch(deadline: Instant, launch: bool) -> Result<Connection, Er
         }
     }
 }
-
-// ---------------------------------------------------------------------------
-// Platform transports. Unix uses a domain socket inside the data directory
-// (user-only permissions); Windows uses a named pipe scoped to the
-// application. Both speak the same newline-delimited JSON protocol.
-// ---------------------------------------------------------------------------
 
 #[cfg(unix)]
 struct Connection(std::os::unix::net::UnixStream);
@@ -215,9 +194,6 @@ fn connect() -> std::io::Result<Connection> {
 
 #[cfg(windows)]
 fn read_envelope(connection: &mut Connection, _timeout: Duration) -> Result<Envelope, ErrorBody> {
-    // std file handles on named pipes have no read timeout; the response wait
-    // is bounded by the caller's deadline on the write path and issue #241
-    // will move Windows onto a timeout-aware transport.
     let mut reader = BufReader::new(&mut connection.0);
     let mut line = String::new();
     match reader.read_line(&mut line) {
@@ -269,8 +245,6 @@ fn read_envelope(_connection: &mut Connection, _timeout: Duration) -> Result<Env
     ))
 }
 
-/// Opens `updainium://open` through the platform URL handler, which starts the
-/// registered instance without the CLI needing to know where it is installed.
 pub fn launch_instance() -> Result<(), ErrorBody> {
     if open_url("updainium://open") {
         Ok(())
@@ -307,7 +281,7 @@ fn open_url(url: &str) -> bool {
     use std::os::windows::process::CommandExt;
     std::process::Command::new("cmd")
         .args(["/c", "start", "", url])
-        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+        .creation_flags(0x0800_0000)
         .spawn()
         .and_then(|mut child| child.wait())
         .map(|status| status.success())
@@ -319,7 +293,6 @@ fn open_url(_url: &str) -> bool {
     false
 }
 
-/// A compact, best-effort unique id: monotonic counter plus time and pid.
 fn next_request_id() -> String {
     use std::sync::atomic::{AtomicU64, Ordering};
     static COUNTER: AtomicU64 = AtomicU64::new(0);

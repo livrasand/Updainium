@@ -52,9 +52,6 @@
       void appWindow.setBackgroundColor(dark ? "#151217" : "#fff8ff").catch(() => {});
       void appWindow.setTheme(null).catch(() => {});
     };
-    // The WebView's prefers-color-scheme only follows the desktop on
-    // environments that implement the xdg-desktop-portal color scheme, so the
-    // backend reports the real system appearance and we drive it from here.
     document.documentElement.classList.toggle("dark", darkQuery.matches);
     const syncSystemTheme = async () => {
       let appearance: string | null = null;

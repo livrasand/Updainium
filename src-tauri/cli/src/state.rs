@@ -4,21 +4,15 @@ use std::path::{Path, PathBuf};
 use crate::contract::{App, ErrorBody, ErrorCode};
 use crate::version;
 
-/// Identifier of the Tauri application; the config directory is derived from
-/// it the same way Tauri's `app_config_dir` does.
 pub const APP_IDENTIFIER: &str = "com.livrasand.updainium";
 pub const DATA_DIR_VARIABLE: &str = "UPDAINIUM_DATA_DIR";
 pub const SETTINGS_FILE: &str = "settings.json";
 #[cfg(unix)]
 pub const SOCKET_FILE: &str = "ipc.sock";
-/// Session token written by the running instance next to the socket.
 pub const TOKEN_FILE: &str = "ipc.token";
 #[cfg(windows)]
 pub const WINDOWS_PIPE_NAME_PREFIX: &str = r"\\.\pipe\com.livrasand.updainium";
 
-/// The directory holding `settings.json` and the IPC socket. `UPDAINIUM_DATA_DIR`
-/// overrides the default, which also gives portable distributions their
-/// self-contained location.
 pub fn data_dir() -> PathBuf {
     if let Some(value) = std::env::var_os(DATA_DIR_VARIABLE) {
         if !value.is_empty() {
@@ -41,9 +35,6 @@ pub fn token_path() -> PathBuf {
     data_dir().join(TOKEN_FILE)
 }
 
-/// The session token the running instance expects on every request. The
-/// instance rotates it at every start, so callers must re-read the file after
-/// an authorization rejection instead of caching it.
 pub fn load_token() -> Option<String> {
     load_token_from(&token_path())
 }
@@ -101,7 +92,6 @@ fn default_config_dir() -> PathBuf {
     }
 }
 
-/// Whether the CLI is running from an AppImage-style portable distribution.
 pub fn is_portable() -> bool {
     std::env::var_os("APPIMAGE").is_some_and(|value| !value.is_empty())
 }
@@ -120,8 +110,6 @@ struct SettingsFile {
     sources: Vec<SavedSource>,
 }
 
-/// The subset of the persisted `TrackedSource` model the projection needs.
-/// Unknown fields are ignored, matching the contract's tolerance rule.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SavedSource {
@@ -162,9 +150,6 @@ struct SavedSource {
     asset_name: Option<String>,
 }
 
-/// Reads the catalog from disk and projects it onto the contract's `app`
-/// objects. Read-only commands use this so they never need a running
-/// instance, a GUI or network access.
 pub fn load_apps() -> Result<Vec<App>, ErrorBody> {
     load_apps_from(&settings_path())
 }

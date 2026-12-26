@@ -322,7 +322,6 @@
         return;
       }
       if (event.key === "Enter" && filteredPlugins[selected]) {
-        // Enter only highlights the row; removal always uses the explicit delete button.
         event.preventDefault();
         pendingUninstall = null;
         return;
@@ -393,7 +392,6 @@
         keywords: ["plugin", "extensions", "install", "uninstall", "manage", "list"],
         run: openPluginsManager,
       }),
-      // Keep the legacy command ids working for existing keymaps and automations.
       registerCommand({
         id: "plugins.installLocal",
         title: t("commands.plugins.installLocal"),
@@ -422,7 +420,6 @@
         keywords: ["theme", "appearance", "install", "uninstall", "apply", "manage", "list"],
         run: openThemesManager,
       }),
-      // Keep the legacy theme command ids working for existing keymaps and automations.
       registerCommand({
         id: "themes.installLocal",
         title: t("commands.themes.installLocal"),

@@ -33,8 +33,6 @@ pub struct Cli {
 }
 
 impl Cli {
-    /// Parses argv (without the program name). Returns `Err` for usage errors
-    /// and `Ok` with `help`/`version` set for the informational commands.
     pub fn parse(argv: impl IntoIterator<Item = String>) -> Result<Cli, UsageError> {
         let argv: Vec<String> = argv.into_iter().collect();
         let mut json = false;

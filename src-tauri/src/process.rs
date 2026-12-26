@@ -13,16 +13,8 @@ pub struct RunningAppState {
 const QUIT_TIMEOUT: Duration = Duration::from_secs(15);
 const QUIT_POLL_INTERVAL: Duration = Duration::from_millis(500);
 
-/// Pure helpers for resolving an installed app's launch command. They live
-/// outside the Linux platform module so the unit tests also run on
-/// non-Linux development machines.
 #[cfg(any(target_os = "linux", test))]
 mod launch_resolution {
-    /// Executable names to try when resolving an app: the process name,
-    /// its lowercase form, then the package identifier and its lowercase
-    /// form. Linux filesystems are case-sensitive, and the process name
-    /// often comes from a repository or display name whose capitalization
-    /// differs from the actual binary.
     pub(crate) fn executable_candidates(
         process_name: &str,
         app_identifier: Option<&str>,
@@ -44,8 +36,6 @@ mod launch_resolution {
         candidates
     }
 
-    /// Returns the first token of a desktop entry Exec value, honouring
-    /// the quoting rules of the Desktop Entry Specification.
     pub(crate) fn first_exec_token(exec: &str) -> Option<String> {
         let mut token = String::new();
         let mut quote: Option<char> = None;
@@ -89,8 +79,6 @@ mod launch_resolution {
         (!token.is_empty() && !is_field_code(&token)).then_some(token)
     }
 
-    /// Converts a desktop entry Exec value into a launchable command: the
-    /// first token with any trailing launch field code removed.
     pub(crate) fn desktop_exec_command(exec: &str) -> Option<String> {
         let token = first_exec_token(exec)?;
         let stripped = strip_trailing_field_code(&token);
@@ -120,7 +108,6 @@ mod launch_resolution {
         token.to_owned()
     }
 
-    /// Reads a key from the [Desktop Entry] section of a .desktop file.
     pub(crate) fn desktop_entry_field(content: &str, field: &str) -> Option<String> {
         let mut in_section = false;
         for line in content.lines() {
@@ -146,8 +133,6 @@ mod launch_resolution {
         None
     }
 
-    /// Decides whether a .desktop file belongs to the app being resolved,
-    /// by desktop file stem or by its Name key, ignoring case.
     pub(crate) fn desktop_entry_matches(
         content: &str,
         file_stem: &str,
@@ -1369,9 +1354,6 @@ mod platform {
                 return Some(path);
             }
         }
-        // A desktop entry's Exec line names the actual launch command, so it
-        // resolves apps whose executable differs from the repository or
-        // display name. A case-insensitive PATH scan is the last resort.
         desktop_entry_launch_path(process_name, app_identifier)
             .or_else(|| scan_path_case_insensitive(&candidates))
     }
@@ -1386,8 +1368,6 @@ mod platform {
     }
 
     fn resolve_candidate(candidate: &str) -> Option<String> {
-        // A candidate can be an explicit executable path the user entered as
-        // the app identifier; which(1) is only consulted for bare names.
         if candidate.starts_with('/') {
             return Path::new(candidate).is_file().then(|| candidate.to_owned());
         }
@@ -1420,9 +1400,6 @@ mod platform {
         (!path.is_empty()).then_some(path)
     }
 
-    // Prints the Exec line of the first .desktop file whose file name
-    // matches one of the candidate names, ignoring case. Candidates are
-    // passed as positional arguments so the script never evaluates them.
     const HOST_DESKTOP_ENTRY_SCRIPT: &str = r#"for name in "$@"; do
     [ -n "$name" ] || continue
     lower=$(printf "%s" "$name" | tr "[:upper:]" "[:lower:]")
@@ -1639,9 +1616,6 @@ exit 1
         arguments: &[String],
         environment: &[(String, String)],
     ) -> Result<bool, String> {
-        // Inside Flatpak the sandbox cannot stat host paths such as
-        // /usr/bin/... , so a remembered launch path is passed to
-        // flatpak-spawn --host without a local existence check.
         let path = launch_path
             .map(str::to_owned)
             .filter(|path| Path::new(path).is_file() || crate::host::is_flatpak())

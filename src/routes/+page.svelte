@@ -79,8 +79,6 @@ import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
   let hostCapabilities = $state<HostCapabilities | null>(null);
   let ready = $state(false);
   let filter = $state("");
-  // A `check` deep link that arrives before the catalog is loaded waits here
-  // (`null` means "check everything", a string is an id or repository URL).
   let pendingCheckIdentifier: string | null | undefined = undefined;
   let showAddSection = $state(false);
   let selectedSourceId = $state<string | null>(null);

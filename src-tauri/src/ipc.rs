@@ -13,10 +13,7 @@ use serde_json::Value;
 use tauri::{Emitter, Manager, Runtime};
 
 const MAX_REQUEST_BYTES: usize = 2 * 1024 * 1024;
-/// Upper bound for waiting on the frontend; the CLI enforces its own deadline.
 const RESPONSE_TIMEOUT: Duration = Duration::from_secs(3600);
-/// Session token written next to the socket; clients must present it on every
-/// request. Rotated at every application start.
 const TOKEN_FILE: &str = "ipc.token";
 
 #[derive(serde::Deserialize, serde::Serialize, Clone)]
@@ -32,14 +29,10 @@ pub struct IpcRequest {
 
 struct PendingResponses(Mutex<HashMap<String, tokio::sync::oneshot::Sender<Value>>>);
 
-/// The session token the instance expects on every IPC request.
 struct IpcAuth {
     token: String,
 }
 
-/// Registers the IPC server and the `ipc_respond` command. Called from setup.
-/// The channel fails closed: if the session token cannot be prepared, the
-/// server is not started at all.
 pub fn install<R: Runtime>(app: &tauri::AppHandle<R>) {
     app.manage(PendingResponses(Mutex::new(HashMap::new())));
     let Some(auth) = prepare_auth(app) else {
@@ -56,16 +49,12 @@ pub fn install<R: Runtime>(app: &tauri::AppHandle<R>) {
     tauri::async_runtime::spawn(windows::serve(app.clone()));
 }
 
-/// Prepares the data directory and the 0600 session token file.
 fn prepare_auth<R: Runtime>(app: &tauri::AppHandle<R>) -> Option<IpcAuth> {
     let directory = socket_directory(app)?;
     let token = write_token_file(&directory)?;
     Some(IpcAuth { token })
 }
 
-/// Generates a fresh random token and stores it in `directory` with
-/// user-only permissions. Returns `None` when the token or the file could not
-/// be created; callers must treat that as "IPC disabled".
 fn write_token_file(directory: &Path) -> Option<String> {
     let token = generate_token()?;
     let path = directory.join(TOKEN_FILE);
@@ -84,7 +73,6 @@ fn generate_token() -> Option<String> {
     Some(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
-/// Delivers the frontend's answer for a request id.
 #[tauri::command]
 pub fn ipc_respond<R: Runtime>(
     app: tauri::AppHandle<R>,
@@ -129,9 +117,6 @@ fn envelope(kind: &str, ok: bool, data: Value, code: Option<&str>, message: Opti
     })
 }
 
-/// Request pipeline shared by both transports and exercised directly by the
-/// integration tests: size limit, JSON syntax, token authorization, then
-/// dispatch. Returns the envelope to write back to the peer.
 #[doc(hidden)]
 pub fn respond_to_line(
     line: &str,
@@ -168,8 +153,6 @@ pub fn respond_to_line(
     dispatch(&request)
 }
 
-/// Handles a request: `add` is queued here through the existing deep-link
-/// flow, everything else is forwarded to the frontend.
 fn handle_request<R: Runtime>(app: &tauri::AppHandle<R>, request: &IpcRequest) -> Value {
     match request.command.as_str() {
         "add" => handle_add(app, request),
@@ -288,8 +271,6 @@ fn forward_to_frontend<R: Runtime>(app: &tauri::AppHandle<R>, request: &IpcReque
     }
 }
 
-/// Waits for the frontend's answer with an overall deadline. `None` means the
-/// sender disappeared or the deadline passed.
 fn wait_for_response(mut receiver: tokio::sync::oneshot::Receiver<Value>) -> Option<Value> {
     let deadline = std::time::Instant::now() + RESPONSE_TIMEOUT;
     loop {
@@ -343,8 +324,6 @@ mod unix {
 
         for stream in listener.incoming() {
             let Ok(stream) = stream else { continue };
-            // Kernel-level same-user check: drop foreign connections before
-            // reading a single byte from them.
             if !connection_is_local_user(&stream) {
                 continue;
             }
@@ -371,8 +350,6 @@ mod unix {
         }
     }
 
-    /// Verifies through the kernel that the connected peer runs as the same
-    /// user as this process. SO_PEERCRED on Linux, getpeereid elsewhere.
     #[cfg(unix)]
     fn connection_is_local_user(stream: &std::os::unix::net::UnixStream) -> bool {
         use std::os::unix::io::AsRawFd;
@@ -411,9 +388,6 @@ mod windows {
 
     const PIPE_NAME_PREFIX: &str = r"\\.\pipe\com.livrasand.updainium";
 
-    /// Named pipes live in a machine-wide namespace; the user name suffix
-    /// keeps sessions of different users from colliding. The session token
-    /// remains the actual authorization control.
     pub fn pipe_name() -> String {
         let user = std::env::var("USERNAME").unwrap_or_default();
         let suffix: String = user

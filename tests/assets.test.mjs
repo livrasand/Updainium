@@ -188,7 +188,6 @@ test("rustdesk regex pattern matches the published Debian asset", () => {
   const pattern = "^rustdesk-[0-9]+\\.[0-9]+\\.[0-9]+-x86_64\\.deb$";
   assert.equal(assetForPattern(assets, pattern, "regex", "auto", linux), assets[4]);
   assert.equal(assetForPattern(assets, pattern, "regex", "x86_64", linux), assets[4]);
-  // An architecture-anchored pattern still filters correctly.
   assert.equal(assetForPattern(assets, pattern, "regex", "aarch64", linux), undefined);
 });
 
@@ -199,7 +198,6 @@ test("pattern saved with the exact match type still recovers a regular expressio
   ];
   const pattern = "^rustdesk-[0-9]+\\.[0-9]+\\.[0-9]+-x86_64\\.deb$";
   assert.equal(assetForPattern(assets, pattern, "exact", "x86_64", linux), assets[0]);
-  // Plain exact filenames are unaffected by the fallback.
   assert.equal(assetForPattern(assets, "rustdesk-1.5.5-x86_64.deb", "exact", "x86_64", linux), assets[0]);
   assert.equal(assetForPattern(assets, "missing-1.5.5.deb", "exact", "x86_64", linux), undefined);
 });
@@ -208,7 +206,6 @@ test("double-escaped regex patterns are collapsed when nothing else matches", ()
   const assets = [asset("rustdesk-1.5.5-x86_64.deb")];
   const doubleEscaped = "^rustdesk-[0-9]+\\\\.[0-9]+\\\\.[0-9]+-x86_64\\\\.deb$";
   assert.equal(assetForPattern(assets, doubleEscaped, "regex", "x86_64", linux), assets[0]);
-  // Regular patterns without double escapes are unaffected.
   assert.equal(
     assetForPattern(assets, "^rustdesk-[0-9]+\\.[0-9]+\\.[0-9]+-x86_64\\.deb$", "regex", "x86_64", linux),
     assets[0],
