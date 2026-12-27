@@ -5217,7 +5217,7 @@ dependencies = [
 
 [[package]]
 name = "updainium"
-version = "1.8.0"
+version = "1.8.1"
 dependencies = [
  "futures-util",
  "getrandom 0.3.4",

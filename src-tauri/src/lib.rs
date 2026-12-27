@@ -1780,6 +1780,35 @@ fn normalized_windows_path(path: &str) -> String {
 }
 
 #[cfg(target_os = "linux")]
+const PROTECTED_LINUX_PACKAGES: &[&str] = &[
+    "apt",
+    "bash",
+    "coreutils",
+    "dnf",
+    "dpkg",
+    "flatpak",
+    "glibc",
+    "libc6",
+    "pacman",
+    "polkit",
+    "polkitd",
+    "rpm",
+    "sudo",
+    "systemd",
+];
+
+#[cfg(target_os = "linux")]
+fn is_protected_linux_package(name: &str) -> bool {
+    let name = name
+        .split(':')
+        .next()
+        .unwrap_or(name)
+        .trim()
+        .to_ascii_lowercase();
+    PROTECTED_LINUX_PACKAGES.contains(&name.as_str())
+}
+
+#[cfg(target_os = "linux")]
 fn identify_linux_app_identifier_from_path(path: &std::path::Path) -> Result<String, String> {
     if host::is_flatpak() {
         return Err(
@@ -1828,6 +1857,7 @@ fn identify_linux_app_identifier_from_path(path: &std::path::Path) -> Result<Str
         Err(error) => return Err(error.to_string()),
     }
 
+    identifiers.retain(|identifier| !is_protected_linux_package(identifier));
     unique_identifier(identifiers)
         .ok_or_else(|| "The selected file is not owned by a unique installed package.".into())
 }
@@ -1948,7 +1978,7 @@ async fn identify_linux_app_identifier_packagekit(
     let names = crate::packagekit::installed_package_names().await?;
     let identifiers: Vec<String> = names
         .into_iter()
-        .filter(|name| normalized_app_name(name) == app_name)
+        .filter(|name| !is_protected_linux_package(name) && normalized_app_name(name) == app_name)
         .collect();
     Ok(unique_identifier(identifiers))
 }
@@ -1972,7 +2002,10 @@ fn identify_linux_app_identifier(app_name: &str) -> Result<Option<String>, Strin
                     continue;
                 };
                 let package_name = package.split(':').next().unwrap_or(package);
-                if status == "installed" && normalized_app_name(package_name) == app_name {
+                if status == "installed"
+                    && !is_protected_linux_package(package_name)
+                    && normalized_app_name(package_name) == app_name
+                {
                     identifiers.push(package_name.to_owned());
                 }
             }
@@ -1988,7 +2021,8 @@ fn identify_linux_app_identifier(app_name: &str) -> Result<Option<String>, Strin
         Ok(output) => {
             package_manager_found = true;
             for package in String::from_utf8_lossy(&output.stdout).lines() {
-                if normalized_app_name(package) == app_name {
+                if !is_protected_linux_package(package) && normalized_app_name(package) == app_name
+                {
                     identifiers.push(package.to_owned());
                 }
             }
@@ -2021,6 +2055,9 @@ async fn get_installed_app_version(identifier: String) -> Result<Option<String>,
     }
     #[cfg(target_os = "linux")]
     {
+        if is_protected_linux_package(&identifier) {
+            return Ok(None);
+        }
         if host::is_flatpak() {
             return crate::packagekit::installed_package_version(&identifier).await;
         }
@@ -2149,6 +2186,11 @@ async fn uninstall_app(identifier: String) -> Result<(), String> {
 
 #[cfg(target_os = "linux")]
 async fn uninstall_linux_app_packagekit(identifier: &str) -> Result<(), String> {
+    if is_protected_linux_package(identifier) {
+        return Err(
+            "This system package is protected and cannot be uninstalled by Updainium.".into(),
+        );
+    }
     let outcome =
         crate::packagekit::packagekit_remove_packages(vec![identifier.to_owned()]).await?;
     if outcome.success {
@@ -2252,6 +2294,11 @@ fn uninstall_windows_app(identifier: &str) -> Result<(), String> {
 
 #[cfg(target_os = "linux")]
 fn uninstall_linux_app(identifier: &str) -> Result<(), String> {
+    if is_protected_linux_package(identifier) {
+        return Err(
+            "This system package is protected and cannot be uninstalled by Updainium.".into(),
+        );
+    }
     if host::is_flatpak() {
         return Err("Package manager commands are not available inside Flatpak.".into());
     }
@@ -3354,5 +3401,15 @@ mod tests {
 
         let _ = fs::remove_file(&outside);
         let _ = fs::remove_dir_all(&directory);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn protects_system_packages_from_uninstall() {
+        assert!(is_protected_linux_package("flatpak"));
+        assert!(is_protected_linux_package("libc6:amd64"));
+        assert!(is_protected_linux_package("APT"));
+        assert!(!is_protected_linux_package("org.mozilla.firefox"));
+        assert!(uninstall_linux_app("flatpak").is_err());
     }
 }
