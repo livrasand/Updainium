@@ -518,6 +518,8 @@
     "publicWarning": "A public backup shares your tracked apps and startup preferences with everyone.",
     "backgroundDesc": "Keep Updainium available in the system tray when its window is closed.",
     "startOnLoginDesc": "Launch Updainium automatically when you sign in.",
+    "autoLaunchAfterDownload": "Open downloaded files automatically",
+    "autoLaunchAfterDownloadDesc": "Open the downloaded installer as soon as it finishes. When off, the file is only saved and you can open it later from the app.",
     "translateReleaseNotesDesc": "Translate release notes on this device. No release content is sent to external services.",
     "clearTranslationCacheBtn": "Clear translation cache",
     "translationCacheCleared": "Cleared 1 saved translation.",
