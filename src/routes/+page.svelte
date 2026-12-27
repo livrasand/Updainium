@@ -112,6 +112,8 @@ import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
   let downloadProgress = $state<DownloadProgressEvent | null>(null);
   let downloadPaused = $state(false);
   const openInstaller = (path: string) => invoke<void>("open_cached_installer", { path });
+  const openInstallerAfterDownload = (path: string) =>
+    getSetting("plugins.autoLaunchAfterDownload") === false ? Promise.resolve() : openInstaller(path);
   const installAppImage = async (
     source: TrackedSource,
     downloaded: { path: string; sha256: string; verified: boolean },
@@ -151,7 +153,7 @@ import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
   };
   const downloadManager = createDownloadManager({
     invoke,
-    openPath: openInstaller,
+    openPath: openInstallerAfterDownload,
     installAppImage,
     installPackage,
     onProgress: (progress) => {
@@ -1398,7 +1400,7 @@ const downloadStatusLabel = $derived(
     try {
       const manager = createUpdateAllManager({
         invoke,
-        openPath: openInstaller,
+        openPath: openInstallerAfterDownload,
         installAppImage,
         installPackage,
         installedVersions,

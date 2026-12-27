@@ -24,6 +24,7 @@ import { locale, locales, t } from "#lib/i18n";
   let cliToolPath = $state("");
   let cliToolUnavailable = $state(false);
   let installDebWithCommand = $state(false);
+  let autoLaunchAfterDownload = $state(true);
   let updateCheckInterval = $state<UpdateCheckInterval>("disabled");
   let releaseNotesTranslationEnabled = $state(false);
   let releaseNotesTranslationLanguage = $state("en");
@@ -663,6 +664,7 @@ import { locale, locales, t } from "#lib/i18n";
       showSnackbar(messageOf(cause), 6000, "error");
     }
     installDebWithCommand = getSettings().installDebWithCommand;
+    autoLaunchAfterDownload = getSetting("plugins.autoLaunchAfterDownload") !== false;
     try {
       linuxPlatform = (await invoke<{ os: string }>("get_platform")).os === "linux";
       if (linuxPlatform) urlHandlerEnabled = await invoke<boolean>("get_url_handler_status");
@@ -691,6 +693,11 @@ import { locale, locales, t } from "#lib/i18n";
     await updateSettings((current) => ({ ...current, installDebWithCommand: enabled }));
     installDebWithCommand = enabled;
     showSnackbar(t(enabled ? "settingsPage.installDebWithCommandEnabled" : "settingsPage.installDebWithCommandDisabled"));
+  }
+
+  async function setAutoLaunchAfterDownload(enabled: boolean): Promise<void> {
+    await setSetting("plugins.autoLaunchAfterDownload", enabled);
+    autoLaunchAfterDownload = enabled;
   }
 
   async function setCliToolInstalled(enabled: boolean): Promise<void> {
@@ -832,6 +839,14 @@ import { locale, locales, t } from "#lib/i18n";
             <span>{t("settingsPage.startOnLoginDesc")}</span>
           </span>
           <md-switch selected={startOnLogin} disabled={!ready || busy || hostCapabilities?.autostart === false} onchange={(event: Event) => run(() => setStartOnLogin((event.currentTarget as HTMLElement & { selected: boolean }).selected))} aria-label={t("settingsPage.startOnLogin")}></md-switch>
+        </label>
+        <!-- svelte-ignore a11y_label_has_associated_control -->
+        <label class="setting-row">
+          <span class="setting-copy">
+            <strong>{t("settingsPage.autoLaunchAfterDownload")}</strong>
+            <span>{t("settingsPage.autoLaunchAfterDownloadDesc")}</span>
+          </span>
+          <md-switch selected={autoLaunchAfterDownload} disabled={!ready || busy} onchange={(event: Event) => run(() => setAutoLaunchAfterDownload((event.currentTarget as HTMLElement & { selected: boolean }).selected))} aria-label={t("settingsPage.autoLaunchAfterDownload")}></md-switch>
         </label>
         {#if linuxPlatform && hostCapabilities?.flatpak === true}
           <div class="setting-row">
