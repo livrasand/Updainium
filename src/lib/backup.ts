@@ -24,6 +24,7 @@ export type BackupSource = {
   repo: string;
   url: string;
   appIdentifier?: string;
+  installMode?: "auto" | "standard" | "portable";
   launchArguments?: string;
   launchEnvironment?: string;
   assetExtension?: string;
@@ -75,7 +76,10 @@ export function parseBackup(text: string): Backup {
       mainBackups[login.toLowerCase()] = id;
     }
   }
-  const plugins = record(value.settings.plugins) ? value.settings.plugins : undefined;
+  const rawPlugins = record(value.settings.plugins) ? value.settings.plugins : undefined;
+  const plugins = rawPlugins
+    ? Object.fromEntries(Object.entries(rawPlugins).filter(([key]) => key !== "portableDirectory"))
+    : undefined;
   const ids = new Set<string>();
   const urls = new Set<string>();
   const sources = value.sources.map((source: unknown): BackupSource => {
@@ -96,6 +100,12 @@ export function parseBackup(text: string): Backup {
         if (typeof source[key] !== "string") throw new Error(t("backup.invalidField", { field: key }));
         result[key] = source[key];
       }
+    }
+    if (source.installMode !== undefined) {
+      if (!["auto", "standard", "portable"].includes(String(source.installMode))) {
+        throw new Error(t("backup.invalidField", { field: "installMode" }));
+      }
+      result.installMode = source.installMode as BackupSource["installMode"];
     }
     if (source.assetArchitecture !== undefined) {
       if (!["auto", "x86_64", "aarch64", "x86", "arm"].includes(String(source.assetArchitecture))) {

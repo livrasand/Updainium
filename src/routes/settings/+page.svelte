@@ -25,6 +25,7 @@ import { locale, locales, t } from "#lib/i18n";
   let cliToolUnavailable = $state(false);
   let installDebWithCommand = $state(false);
   let autoLaunchAfterDownload = $state(true);
+  let portableDirectory = $state("");
   let updateCheckInterval = $state<UpdateCheckInterval>("disabled");
   let releaseNotesTranslationEnabled = $state(false);
   let releaseNotesTranslationLanguage = $state("en");
@@ -666,6 +667,14 @@ import { locale, locales, t } from "#lib/i18n";
     installDebWithCommand = getSettings().installDebWithCommand;
     autoLaunchAfterDownload = getSetting("plugins.autoLaunchAfterDownload") !== false;
     try {
+      const configured = getSetting("plugins.portableDirectory");
+      portableDirectory = typeof configured === "string" && configured.trim()
+        ? configured.trim()
+        : await invoke<string>("portable_default_directory");
+    } catch {
+      portableDirectory = "";
+    }
+    try {
       linuxPlatform = (await invoke<{ os: string }>("get_platform")).os === "linux";
       if (linuxPlatform) urlHandlerEnabled = await invoke<boolean>("get_url_handler_status");
       const cliTool = await invoke<{ installed: boolean; path: string; unavailable: boolean }>("get_cli_tool_info");
@@ -698,6 +707,21 @@ import { locale, locales, t } from "#lib/i18n";
   async function setAutoLaunchAfterDownload(enabled: boolean): Promise<void> {
     await setSetting("plugins.autoLaunchAfterDownload", enabled);
     autoLaunchAfterDownload = enabled;
+  }
+
+  async function choosePortableDirectory(): Promise<void> {
+    try {
+      const selected = await openFileDialog({
+        multiple: false,
+        directory: true,
+        title: t("settingsPage.portableDirectory"),
+      });
+      if (typeof selected !== "string") return;
+      await setSetting("plugins.portableDirectory", selected);
+      portableDirectory = selected;
+    } catch (cause) {
+      showSnackbar(messageOf(cause), 6000, "error");
+    }
   }
 
   async function setCliToolInstalled(enabled: boolean): Promise<void> {
@@ -848,6 +872,17 @@ import { locale, locales, t } from "#lib/i18n";
           </span>
           <md-switch selected={autoLaunchAfterDownload} disabled={!ready || busy} onchange={(event: Event) => run(() => setAutoLaunchAfterDownload((event.currentTarget as HTMLElement & { selected: boolean }).selected))} aria-label={t("settingsPage.autoLaunchAfterDownload")}></md-switch>
         </label>
+        <div class="setting-row">
+          <span class="setting-copy">
+            <strong>{t("settingsPage.portableDirectory")}</strong>
+            <span>{t("settingsPage.portableDirectoryDesc")}</span>
+            {#if portableDirectory}
+              <span class="installer-cache-path">{portableDirectory}</span>
+            {/if}
+          </span>
+          <!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions -->
+          <md-outlined-button type="button" disabled={!ready || busy} onclick={() => void choosePortableDirectory()}>{t("settingsPage.choosePortableDirectory")}</md-outlined-button>
+        </div>
         {#if linuxPlatform && hostCapabilities?.flatpak === true}
           <div class="setting-row">
             <span class="setting-copy">

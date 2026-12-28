@@ -114,3 +114,29 @@ test("replace discards old apps and restores fields accepted by the app catalog"
   assert.deepEqual(restoreSources({ ...backup, sources: [] }, restored, "replace"), []);
   assert.throws(() => restoreSources(backup, [null], "merge"), /local app catalog/);
 });
+
+test("backups preserve installation mode but omit machine-specific portable paths", () => {
+  const source = {
+    ...fixture().sources[0],
+    installMode: "portable",
+    installDirectory: "/home/alice/Apps",
+    appIdentifier: "org.app",
+  };
+  const backup = createBackup({
+    sources: [source],
+    backgroundEnabled: true,
+    plugins: { portableDirectory: "/Users/alice/PortableApps", autoLaunchAfterDownload: true },
+  }, false);
+  const text = JSON.stringify(backup);
+  assert.equal(backup.sources[0].installMode, "portable");
+  assert.ok(!text.includes("installDirectory"));
+  assert.ok(!text.includes("/home/alice/Apps"));
+  assert.ok(!text.includes("portableDirectory"));
+  assert.ok(!text.includes("/Users/alice/PortableApps"));
+  assert.equal(backup.settings.plugins.autoLaunchAfterDownload, true);
+
+  assert.throws(
+    () => parseBackup(JSON.stringify({ ...fixture(), sources: [{ ...fixture().sources[0], installMode: "weird" }] })),
+    /installMode/,
+  );
+});

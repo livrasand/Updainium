@@ -12,7 +12,7 @@
   import DOMPurify from "dompurify";
   import "github-markdown-css";
   import { formats, isValidAssetPattern, matchingPatternAssets, type AssetPatternMode, type Platform } from "#lib/assets";
-  import { isAppImageAsset, isDebAsset, isRpmAsset, type TrackedSource } from "#lib/catalog";
+  import { isAppImageAsset, isDebAsset, isPortableSource, isRpmAsset, type TrackedSource } from "#lib/catalog";
 import { translateReleaseNotes } from "#lib/releaseNotes";
   import { isIgnored, getUpdateChannel } from "#lib/updateChannels";
   import { findReleaseWithAsset, orderedReleases, pickRelease, selectReleaseAsset } from "#lib/releaseCheck";
@@ -85,6 +85,8 @@ import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
   let editingSourceId = $state<string | null>(null);
   let sourceUrl = $state("");
   let sourceAppIdentifier = $state("");
+  let sourceInstallMode = $state<"auto" | "standard" | "portable">("auto");
+  let sourceInstallDirectory = $state("");
   let sourceLaunchArguments = $state("");
   let sourceLaunchEnvironment = $state("");
   let sourceExtension = $state("");
@@ -111,9 +113,12 @@ import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
   let uninstalling = $state<string | null>(null);
   let downloadProgress = $state<DownloadProgressEvent | null>(null);
   let downloadPaused = $state(false);
-  const openInstaller = (path: string) => invoke<void>("open_cached_installer", { path });
-  const openInstallerAfterDownload = (path: string) =>
-    getSetting("plugins.autoLaunchAfterDownload") === false ? Promise.resolve() : openInstaller(path);
+  const openInstaller = (path: string, directory?: string) =>
+    invoke<void>("open_cached_installer", { path, directory: directory ?? null });
+  const openInstallerAfterDownload = (path: string, source?: TrackedSource) =>
+    getSetting("plugins.autoLaunchAfterDownload") === false
+      ? Promise.resolve()
+      : openInstaller(path, source?.installMode === "standard" ? source.installDirectory : undefined);
   const installAppImage = async (
     source: TrackedSource,
     downloaded: { path: string; sha256: string; verified: boolean },
@@ -151,11 +156,50 @@ import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
     await invoke("install_deb_package", { path: downloaded.path });
     return true;
   };
+  const defaultPortableDirectory = async (): Promise<string> => {
+    const configured = getSetting("plugins.portableDirectory");
+    if (typeof configured === "string" && configured.trim()) return configured.trim();
+    return invoke<string>("portable_default_directory");
+  };
+  const installPortable = async (
+    source: TrackedSource,
+    downloaded: { path: string; sha256: string; verified: boolean },
+  ): Promise<Partial<TrackedSource> | false> => {
+    if (source.installMode !== "portable") return false;
+    const customDirectory = source.installDirectory?.trim();
+    const directory = customDirectory
+      ? customDirectory
+      : `${(await defaultPortableDirectory()).replace(/[\\/]+$/, "")}/${appNameFor(source).replace(/[^a-zA-Z0-9._-]/g, "_")}`;
+    const appName = appNameFor(source);
+    if (!(await requestConfirm(t("dialogs.portableInstallConfirm", { appName, directory }), {
+      title: t("dialogs.portableInstallTitle"),
+      actionLabel: t("actions.install"),
+    }))) {
+      throw new Error(t("download.cancelled"));
+    }
+    const result = await invoke<{ directory: string; installedPath: string | null; version: string }>(
+      "install_portable_app",
+      {
+        path: downloaded.path,
+        directory,
+        sourceId: source.id,
+        version: source.version || source.lastKnownInstalledVersion || "",
+        assetName: source.assetName,
+        appName: appNameFor(source),
+      },
+    );
+    return {
+      installMode: "portable",
+      installDirectory: result.directory,
+      installedPath: result.installedPath ?? undefined,
+    };
+  };
   const downloadManager = createDownloadManager({
     invoke,
     openPath: openInstallerAfterDownload,
     installAppImage,
     installPackage,
+    installPortable,
     onProgress: (progress) => {
       downloadProgress = {
         downloadId: progress.downloadId,
@@ -185,6 +229,7 @@ import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
   let filterNotInstalledOnly = $state(false);
   let filterSource = $state("");
   let filterCategory = $state("");
+  let filterInstallMode = $state<"all" | "standard" | "portable">("all");
   let primaryView = $state<"all" | "ignored">("all");
   let showAdvancedAddOptions = $state(false);
   let showViewsMenu = $state(false);
@@ -240,7 +285,8 @@ import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
         filterUpdatedOnly ||
         filterNotInstalledOnly ||
         filterSource ||
-        filterCategory,
+        filterCategory ||
+        filterInstallMode !== "all",
     ),
   );
 
@@ -253,6 +299,7 @@ import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
     filterNotInstalledOnly = false;
     filterSource = "";
     filterCategory = "";
+    filterInstallMode = "all";
     filterIntelOnly = false;
     filterDiscontinued = false;
     filterCheckFailures = false;
@@ -281,6 +328,8 @@ import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
   function openAddAppForm(): void {
     editingSourceId = null;
     sourceAppIdentifier = "";
+    sourceInstallMode = "auto";
+    sourceInstallDirectory = "";
     sourceExtension = "";
     sourceArchitecture = "auto";
     sourceAssetPattern = "";
@@ -328,6 +377,8 @@ import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
         if (filterCategory && (!appCategories[source.id] || !appCategories[source.id].includes(filterCategory))) {
           return false;
         }
+        if (filterInstallMode === "portable" && !isPortableSource(source)) return false;
+        if (filterInstallMode === "standard" && isPortableSource(source)) return false;
         const ignored = isIgnored(source);
         if (primaryView === "ignored" && !ignored) return false;
         if (primaryView === "all") {
@@ -765,6 +816,8 @@ const downloadStatusLabel = $derived(
         run: () => {
           editingSourceId = null;
           sourceAppIdentifier = "";
+          sourceInstallMode = "auto";
+          sourceInstallDirectory = "";
           sourceExtension = "";
           sourceArchitecture = "auto";
           sourceAssetPattern = "";
@@ -869,12 +922,16 @@ const downloadStatusLabel = $derived(
   }
 
   function installedLaunchPath(source: TrackedSource): string | null {
-    if (!isAppImageAsset(source)) return null;
+    if (!isAppImageAsset(source) && !isPortableSource(source)) return null;
     return source.installedPath ?? null;
   }
 
   function isAppImageInstalled(source: TrackedSource): boolean {
-    return Boolean(installedLaunchPath(source)) && isInstalled(source);
+    return isAppImageAsset(source) && Boolean(installedLaunchPath(source)) && isInstalled(source);
+  }
+
+  function isPortableInstalled(source: TrackedSource): boolean {
+    return Boolean(source.installDirectory) && isInstalled(source);
   }
 
   function parseResumeSessions(saved: string | null): Record<string, ResumeSession | undefined> {
@@ -976,6 +1033,7 @@ const downloadStatusLabel = $derived(
 
   async function detectAppIdentifier(source: TrackedSource): Promise<string | undefined> {
     if (source.appIdentifier) return source.appIdentifier;
+    if (isPortableSource(source) && source.installDirectory) return source.installDirectory;
     try {
       const appName = resolveProvider(source.url).reference.repositoryPath.split("/").at(-1) ?? "";
       const identifier = await invoke<string | null>("identify_installed_app_identifier", {
@@ -1125,6 +1183,8 @@ const downloadStatusLabel = $derived(
     editingSourceId = source.id;
     sourceUrl = source.url;
     sourceAppIdentifier = source.appIdentifier ?? "";
+    sourceInstallMode = source.installMode ?? "auto";
+    sourceInstallDirectory = source.installDirectory ?? "";
     sourceLaunchArguments = source.launchArguments ?? "";
     sourceLaunchEnvironment = source.launchEnvironment ?? "";
     sourceExtension = source.assetExtension ?? "";
@@ -1146,6 +1206,8 @@ const downloadStatusLabel = $derived(
     editDisabled = source.disabled ?? false;
     showAdvancedAddOptions = Boolean(
       source.appIdentifier ||
+        source.installMode ||
+        source.installDirectory ||
         source.launchArguments ||
         source.launchEnvironment ||
         source.assetExtension ||
@@ -1187,6 +1249,19 @@ const downloadStatusLabel = $derived(
         title: t("addApp.selectInstalledApp"),
       });
       if (typeof path === "string") await identifyAppFromPath(path);
+    } catch (error) {
+      showSnackbar(t("errors.couldNotSelectAppFile", { error: messageOf(error) }), 6000, "error");
+    }
+  }
+
+  async function chooseInstallDirectory(): Promise<void> {
+    try {
+      const path = await openFileDialog({
+        multiple: false,
+        directory: true,
+        title: t("addApp.installDirectory"),
+      });
+      if (typeof path === "string") sourceInstallDirectory = path;
     } catch (error) {
       showSnackbar(t("errors.couldNotSelectAppFile", { error: messageOf(error) }), 6000, "error");
     }
@@ -1246,6 +1321,8 @@ const downloadStatusLabel = $derived(
         repo: repo.repo,
         url: repo.url,
         appIdentifier: appIdentifier || undefined,
+        installMode: sourceInstallMode === "auto" ? undefined : sourceInstallMode,
+        installDirectory: sourceInstallDirectory.trim() || undefined,
         launchArguments,
         launchEnvironment,
         assetExtension: extension || undefined,
@@ -1278,6 +1355,8 @@ const downloadStatusLabel = $derived(
       editingSourceId = null;
       sourceUrl = "";
       sourceAppIdentifier = "";
+      sourceInstallMode = "auto";
+      sourceInstallDirectory = "";
       sourceLaunchArguments = "";
       sourceLaunchEnvironment = "";
       sourceExtension = "";
@@ -1403,6 +1482,7 @@ const downloadStatusLabel = $derived(
         openPath: openInstallerAfterDownload,
         installAppImage,
         installPackage,
+        installPortable,
         installedVersions,
         saveResumeSession: (source, session) => saveResumeSession(source, session as ResumeSession),
         deleteResumeSession,
@@ -1645,7 +1725,7 @@ const downloadStatusLabel = $derived(
 
   function canUninstall(source: TrackedSource): boolean {
     if (checking.includes(source.id) || anyOperationInFlight()) return false;
-    if (!source.appIdentifier) return isAppImageInstalled(source);
+    if (!source.appIdentifier) return isAppImageInstalled(source) || isPortableInstalled(source);
     if (installedCheckErrors.includes(source.id)) return isInstalled(source);
     if (installedVersions[source.id] === undefined) {
       return Boolean(source.lastKnownInstalledVersion);
@@ -1714,7 +1794,8 @@ const downloadStatusLabel = $derived(
 
   async function uninstallApp(source: TrackedSource): Promise<void> {
     const appImageInstalled = isAppImageInstalled(source);
-    if (!canUninstall(source) || (!source.appIdentifier && !appImageInstalled)) return;
+    const portableInstalled = isPortableInstalled(source);
+    if (!canUninstall(source) || (!source.appIdentifier && !appImageInstalled && !portableInstalled)) return;
     const appName = source.repo.split("/").at(-1) ?? source.repo;
     if (!(await requestConfirm(t("dialogs.uninstallConfirm", { appName }), { title: t("dialogs.uninstallApp"), actionLabel: t("actions.uninstall") }))) return;
     uninstalling = source.id;
@@ -1723,18 +1804,21 @@ const downloadStatusLabel = $derived(
       if (appImageInstalled) {
         const path = installedLaunchPath(source);
         if (path) await invoke("remove_installed_appimage", { path });
+      } else if (portableInstalled && source.installDirectory) {
+        await invoke("uninstall_portable_app", { directory: source.installDirectory });
       } else {
         await invoke("uninstall_app", { identifier: source.appIdentifier });
       }
       deleteResumeSession(source.id);
       sources = sources.map((item) =>
         item.id === source.id
-          ? appImageInstalled
+          ? appImageInstalled || portableInstalled
             ? {
                 ...item,
                 lastKnownInstalledVersion: undefined,
                 installedVersionSource: undefined,
                 installedPath: undefined,
+                installDirectory: portableInstalled ? undefined : item.installDirectory,
                 downloadPath: undefined,
                 downloadedSha256: undefined,
                 hashVerified: undefined,
@@ -1852,18 +1936,17 @@ const downloadStatusLabel = $derived(
         return;
       }
       const installedPath = isAppImageAsset(source) ? result.source.downloadPath : undefined;
-      sources = sources.map((item) =>
-        item.id === source.id
-          ? {
-              ...item,
-              downloadPath: result.source.downloadPath,
-              installedPath: installedPath ?? item.installedPath,
-              downloadedSha256: result.source.downloadedSha256,
-              hashVerified: result.source.hashVerified,
-              verificationStatus: result.source.verificationStatus,
-            }
-          : item,
-      );
+      const updatedSource: TrackedSource = {
+        ...source,
+        installMode: result.source.installMode,
+        installDirectory: result.source.installDirectory,
+        installedPath: installedPath ?? result.source.installedPath ?? source.installedPath,
+        downloadPath: result.source.downloadPath,
+        downloadedSha256: result.source.downloadedSha256,
+        hashVerified: result.source.hashVerified,
+        verificationStatus: result.source.verificationStatus,
+      };
+      sources = sources.map((item) => (item.id === source.id ? updatedSource : item));
       await persistSources();
       if (installedPath) {
         const installedVersion = source.version?.trim();
@@ -1880,8 +1963,8 @@ const downloadStatusLabel = $derived(
         if (installedVersion) installedVersions[source.id] = installedVersion;
         await persistSources();
       } else {
-        await checkInstalled(source);
-        void watchForInstallCompletion(source);
+        await checkInstalled(updatedSource);
+        void watchForInstallCompletion(updatedSource);
       }
     } catch (error) {
       const message = messageOf(error);
@@ -1935,6 +2018,10 @@ const downloadStatusLabel = $derived(
   }
 
   async function reopenDownloaded(source: TrackedSource): Promise<void> {
+    if (isPortableSource(source) && source.installedPath) {
+      await launchInstalledApp(source);
+      return;
+    }
     const path = source.installedPath ?? source.downloadPath;
     if (!path) return;
     try {
@@ -2408,6 +2495,7 @@ const downloadStatusLabel = $derived(
     filterNotInstalledOnly = false;
     filterSource = "";
     filterCategory = "";
+    filterInstallMode = "all";
     closeFilterSheet();
   }
 
@@ -2539,6 +2627,26 @@ const downloadStatusLabel = $derived(
                   </md-filled-tonal-button>
                 </div>
                 <p class="app-file-hint">{t("addApp.dragHint")}</p>
+                <md-outlined-select label={t("addApp.installMode")}
+                    value={sourceInstallMode}
+                    onchange={(event: Event) => { sourceInstallMode = (event.currentTarget as HTMLInputElement).value as typeof sourceInstallMode; }}
+                  >
+                    <md-select-option value="auto"><div slot="headline">{t("addApp.installModeAuto")}</div></md-select-option>
+                    <md-select-option value="standard"><div slot="headline">{t("addApp.installModeStandard")}</div></md-select-option>
+                    <md-select-option value="portable"><div slot="headline">{t("addApp.installModePortable")}</div></md-select-option>
+                  </md-outlined-select>
+                <div class="identifier-field-row">
+                  <md-outlined-text-field label={t("addApp.installDirectory")} type="text" value={sourceInstallDirectory} oninput={(event: Event) => { sourceInstallDirectory = (event.currentTarget as HTMLInputElement).value as typeof sourceInstallDirectory; }}></md-outlined-text-field>
+                  <!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions -->
+                  <md-filled-tonal-button
+                    class="identify-button"
+                    type="button"
+                    onclick={chooseInstallDirectory}
+                  >
+                    {t("addApp.chooseInstallDirectory")}
+                  </md-filled-tonal-button>
+                </div>
+                <p class="app-file-hint">{t("addApp.installDirectoryHint")}</p>
                 <md-outlined-text-field label={t("addApp.launchArguments")} type="text" autocomplete="off" value={sourceLaunchArguments} oninput={(event: Event) => { sourceLaunchArguments = (event.currentTarget as HTMLInputElement).value as typeof sourceLaunchArguments; }}></md-outlined-text-field>
                 <md-outlined-text-field label={t("addApp.launchEnvironment")} type="textarea" rows="3" value={sourceLaunchEnvironment} oninput={(event: Event) => { sourceLaunchEnvironment = (event.currentTarget as HTMLInputElement).value as typeof sourceLaunchEnvironment; }}></md-outlined-text-field>
                 <p class="app-file-hint">{t("addApp.launchEnvironmentHint")}</p>
@@ -3005,6 +3113,14 @@ const downloadStatusLabel = $derived(
                       <label><md-switch selected={filterFavorites} aria-label={t("menus.favorites")} onchange={(event: Event) => { filterFavorites = (event.currentTarget as HTMLElement & { selected: boolean }).selected; }}></md-switch><span class="filter-name">{t("menus.favorites")}</span><span class="filter-count">{favoriteIds.size}</span></label>
                       <!-- svelte-ignore a11y_label_has_associated_control -->
                       <label><md-switch selected={filterRecent} aria-label={t("menus.recent")} onchange={(event: Event) => { filterRecent = (event.currentTarget as HTMLElement & { selected: boolean }).selected; }}></md-switch><span class="filter-name">{t("menus.recent")}</span><span class="filter-count">{sources.filter((s) => isRecentSource(s, { now: new Date() })).length}</span></label>
+                      <div class="menu-section">
+                        <span class="menu-section-title">{t("filters.installMode")}</span>
+                        <div class="segmented" role="group" aria-label={t("filters.installMode")}>
+                          <button type="button" class:active={filterInstallMode === "all"} aria-pressed={filterInstallMode === "all"} onclick={() => { filterInstallMode = "all"; }}>{t("filters.allModes")}</button>
+                          <button type="button" class:active={filterInstallMode === "standard"} aria-pressed={filterInstallMode === "standard"} onclick={() => { filterInstallMode = "standard"; }}>{t("filters.standard")}</button>
+                          <button type="button" class:active={filterInstallMode === "portable"} aria-pressed={filterInstallMode === "portable"} onclick={() => { filterInstallMode = "portable"; }}>{t("filters.portable")}</button>
+                        </div>
+                      </div>
                     </div>
                   </div>
                   <div slot="actions">
@@ -3174,6 +3290,14 @@ const downloadStatusLabel = $derived(
               {#each allSources as src}
                 <md-select-option value={src}><div slot="headline">{src}</div></md-select-option>
               {/each}
+            </md-outlined-select>
+        </div>
+        <div class="filter-section">
+          <h3>{t("filters.installMode")}</h3>
+          <md-outlined-select label={t("filters.installMode")} value={filterInstallMode} onchange={(event: Event) => { filterInstallMode = (event.currentTarget as HTMLInputElement).value as typeof filterInstallMode; }}>
+              <md-select-option value="all"><div slot="headline">{t("filters.allModes")}</div></md-select-option>
+              <md-select-option value="standard"><div slot="headline">{t("filters.standard")}</div></md-select-option>
+              <md-select-option value="portable"><div slot="headline">{t("filters.portable")}</div></md-select-option>
             </md-outlined-select>
         </div>
         <div class="filter-section">

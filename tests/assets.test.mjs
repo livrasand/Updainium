@@ -271,3 +271,19 @@ test("a preferred package extension falls back when the release does not offer i
   assert.equal(assetForPlatform(assets, linux, ".deb"), assets[0]);
   assert.equal(assetForPlatform(assets, linux, ".rpm"), assets[0]);
 });
+
+test("portable asset classification distinguishes portable archives and executables from installers", async () => {
+  const { isPortableAsset, filterAssetsByInstallMode } = await import("../src/lib/assets.ts");
+  assert.equal(isPortableAsset("app-1.2.3-win-x64.zip"), true);
+  assert.equal(isPortableAsset("app-1.2.3-portable.exe"), true);
+  assert.equal(isPortableAsset("App-x64.exe"), true);
+  assert.equal(isPortableAsset("app-setup.exe"), false);
+  assert.equal(isPortableAsset("app-1.2.3-installer.exe"), false);
+  assert.equal(isPortableAsset("app-1.2.3.msi"), false);
+  assert.equal(isPortableAsset("app-1.2.3.AppImage"), false);
+
+  const list = [asset("app-setup.exe"), asset("app-portable.zip"), asset("app.msi")];
+  assert.deepEqual(filterAssetsByInstallMode(list, "auto"), list);
+  assert.deepEqual(filterAssetsByInstallMode(list, "portable").map((item) => item.name), ["app-portable.zip"]);
+  assert.deepEqual(filterAssetsByInstallMode(list, "standard").map((item) => item.name), ["app-setup.exe", "app.msi"]);
+});

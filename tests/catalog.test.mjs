@@ -83,3 +83,15 @@ test("a catalog with required fields dropped by normalization is still rejected"
   const restored = normalizeSavedSource({ ...validSource, id: null });
   assert.equal(isValidTrackedSource(restored), false);
 });
+
+test("install mode and custom directory fields are validated and classified", async () => {
+  const { isPortableSource } = await import("../src/lib/catalog.ts");
+  assert.equal(isValidTrackedSource({ ...validSource, installMode: "portable", installDirectory: "/opt/app" }), true);
+  assert.equal(isValidTrackedSource({ ...validSource, installMode: "invalid" }), false);
+  assert.equal(isValidTrackedSource({ ...validSource, installDirectory: 42 }), false);
+
+  assert.equal(isPortableSource({ installMode: "portable", assetName: "setup.exe" }), true);
+  assert.equal(isPortableSource({ installMode: "standard", assetName: "portable.zip" }), false);
+  assert.equal(isPortableSource({ installMode: "auto", assetName: "tool-portable.zip" }), true);
+  assert.equal(isPortableSource({ installMode: "auto", assetName: "app.msi" }), false);
+});
