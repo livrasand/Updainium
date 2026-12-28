@@ -20,7 +20,7 @@ export type DownloadState = {
 
 export type DownloadDependencies = {
   invoke: <T = unknown>(command: string, args?: Record<string, unknown>) => Promise<T>;
-  openPath: (path: string) => Promise<void>;
+  openPath: (path: string, source?: TrackedSource) => Promise<void>;
   onProgress?: (progress: DownloadProgress) => void;
   onStatusChange?: (downloadId: string, status: DownloadStatus) => void;
   saveResumeSession?: (source: TrackedSource, session: {
@@ -40,6 +40,11 @@ export type DownloadDependencies = {
     sha256: string;
     verified: boolean;
   }) => Promise<boolean>;
+  installPortable?: (source: TrackedSource, downloaded: {
+    path: string;
+    sha256: string;
+    verified: boolean;
+  }) => Promise<Partial<TrackedSource> | false>;
   now?: () => number;
 };
 
@@ -256,11 +261,25 @@ export function createDownloadManager(dependencies: DownloadDependencies) {
           }
         }
 
+        if (!installedWithCommand && dependencies.installPortable && working.installMode === "portable") {
+          try {
+            const portableResult = await dependencies.installPortable(working, downloaded);
+            if (portableResult) {
+              working = { ...working, ...portableResult };
+              installedWithCommand = true;
+            }
+          } catch (installError) {
+            const message = installError instanceof Error ? installError.message : String(installError);
+            setState(source.id, { status: "error", error: message, received: 0, total: null });
+            return { source: { ...working, error: message }, ok: false, error: message };
+          }
+        }
+
         const completedState = getState(source.id);
         setState(source.id, { status: "completed", received: completedState.total ?? 0, total: completedState.total });
 
         if (!installedWithCommand) {
-          await dependencies.openPath(working.downloadPath ?? downloaded.path);
+          await dependencies.openPath(working.downloadPath ?? downloaded.path, working);
         }
         return { source: working, ok: true };
       } catch (error) {

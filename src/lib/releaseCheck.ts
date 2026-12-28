@@ -2,6 +2,7 @@ import {
   assetForExtension,
   assetForPattern,
   assetForPlatform,
+  filterAssetsByInstallMode,
   isValidAssetPattern,
   normalizeAssetPatternMode,
   type Platform,
@@ -65,13 +66,14 @@ export function selectReleaseAsset(
   installedFormat?: string | null,
 ): ReleaseAsset | undefined {
   if (!platform) return undefined;
+  const candidates = filterAssetsByInstallMode(assets, source.installMode);
   if (source.assetPattern) {
     const mode = normalizeAssetPatternMode(source.assetPatternMode);
     if (!isValidAssetPattern(source.assetPattern, mode)) {
       throw new Error(t("errors.invalidAssetPattern"));
     }
     return assetForPattern(
-      assets,
+      candidates,
       source.assetPattern,
       mode,
       source.assetArchitecture ?? "auto",
@@ -81,7 +83,7 @@ export function selectReleaseAsset(
   }
   if (source.assetExtension) {
     return assetForExtension(
-      assets,
+      candidates,
       source.assetExtension,
       source.assetArchitecture ?? "auto",
       platform,
@@ -90,7 +92,7 @@ export function selectReleaseAsset(
   const preferredExtension = installedFormat
     ? `.${installedFormat}`
     : platform.packageFormat;
-  return platform ? assetForPlatform(assets, platform, preferredExtension) : undefined;
+  return platform ? assetForPlatform(candidates, platform, preferredExtension) : undefined;
 }
 
 export function orderedReleases(
@@ -223,6 +225,12 @@ export async function checkSourceFlow(
     }
 
     if (!asset) {
+      if (source.installMode === "portable" || source.installMode === "standard") {
+        const mode = source.installMode === "portable"
+          ? t("addApp.installModePortable")
+          : t("addApp.installModeStandard");
+        throw new Error(t("errors.noAssetForInstallMode", { mode }));
+      }
       if (source.assetPattern) {
         const offered = assets
           .slice(0, 5)

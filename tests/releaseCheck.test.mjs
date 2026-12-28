@@ -367,3 +367,24 @@ test("selectReleaseAsset keeps the installed package format instead of switching
   assert.equal(selectReleaseAsset(source, assets, platform, null)?.name, "app_1.2.3_amd64.AppImage");
   assert.equal(selectReleaseAsset(source, assets, platform)?.name, "app_1.2.3_amd64.AppImage");
 });
+
+test("selectReleaseAsset honors explicit installation mode and reports missing portable assets", async () => {
+  const windowsPlatform = { os: "windows", arch: "x86_64", packageFormat: ".exe" };
+  const assets = [
+    { name: "app-setup.exe", browser_download_url: "https://host/setup" },
+    { name: "app-portable.zip", browser_download_url: "https://host/portable" },
+  ];
+  assert.equal(selectReleaseAsset({ ...source, installMode: "portable" }, assets, windowsPlatform)?.name, "app-portable.zip");
+  assert.equal(selectReleaseAsset({ ...source, installMode: "standard" }, assets, windowsPlatform)?.name, "app-setup.exe");
+
+  const linuxPlatform = { os: "linux", arch: "x86_64", packageFormat: ".deb" };
+  const result = await checkSourceFlow({ ...source, installMode: "portable" }, linuxPlatform, {
+    fetchReleaseMetadata: async () => ({
+      tag_name: "v1.0.0",
+      published_at: "2026-11-16T00:00:00.000Z",
+      assets: [{ name: "app.deb", browser_download_url: "https://host/app.deb" }],
+    }),
+  });
+  assert.equal(result.ok, false);
+  assert.match(result.source.error, /portable/i);
+});

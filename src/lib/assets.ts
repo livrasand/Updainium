@@ -58,6 +58,28 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+const installerNamePattern =
+  /(^|[^a-z0-9])(setup|installer|install|bootstrapper)(?:$|[^a-z0-9])/i;
+const portableNamePattern = /(^|[^a-z0-9])portable(?:$|[^a-z0-9])/i;
+
+export function isPortableAsset(name: string): boolean {
+  const lower = name.toLowerCase();
+  return (
+    portableNamePattern.test(lower) ||
+    lower.endsWith(".zip") ||
+    (lower.endsWith(".exe") && !installerNamePattern.test(lower))
+  );
+}
+
+export function filterAssetsByInstallMode(
+  assets: ReleaseAsset[],
+  mode?: "auto" | "standard" | "portable",
+): ReleaseAsset[] {
+  if (mode === "portable") return assets.filter((asset) => isPortableAsset(asset.name));
+  if (mode === "standard") return assets.filter((asset) => !isPortableAsset(asset.name));
+  return assets;
+}
+
 export function normalizeAssetPatternMode(input: unknown): AssetPatternMode {
   return input === "exact" ? "exact" : "regex";
 }

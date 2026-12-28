@@ -18,6 +18,7 @@ mod github;
 mod host;
 pub mod ipc;
 mod packagekit;
+mod portable;
 mod process;
 use sha2::{Digest, Sha256};
 use tauri::{
@@ -357,6 +358,9 @@ pub fn run() {
             uninstall_app,
             install_appimage,
             remove_installed_appimage,
+            portable_default_directory,
+            install_portable_app,
+            uninstall_portable_app,
             download_release_asset,
             download_release_asset_resilient,
             cancel_download,
@@ -384,7 +388,11 @@ pub fn run() {
 }
 
 #[tauri::command]
-async fn open_cached_installer(app: tauri::AppHandle, path: String) -> Result<(), String> {
+async fn open_cached_installer(
+    app: tauri::AppHandle,
+    path: String,
+    directory: Option<String>,
+) -> Result<(), String> {
     let cache = fs::canonicalize(
         app.path()
             .app_cache_dir()
@@ -409,6 +417,29 @@ async fn open_cached_installer(app: tauri::AppHandle, path: String) -> Result<()
         .any(|directory| installer.starts_with(directory))
     {
         return Err("The installer is not managed by Updainium.".into());
+    }
+    if let Some(directory) = directory.as_deref().map(str::trim).filter(|value| !value.is_empty()) {
+        #[cfg(target_os = "windows")]
+        {
+            let target =
+                portable::clean_path(fs::canonicalize(directory).map_err(|error| error.to_string())?);
+            if !target.is_dir() {
+                return Err("The selected installation folder does not exist.".into());
+            }
+            if installer
+                .extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"))
+            {
+                use std::os::windows::process::CommandExt;
+                Command::new(&installer)
+                    .raw_arg(format!("/D={}", target.display()))
+                    .spawn()
+                    .map_err(|error| error.to_string())?;
+                return Ok(());
+            }
+        }
+        #[cfg(not(target_os = "windows"))]
+        let _ = directory;
     }
     #[cfg(target_os = "linux")]
     {
@@ -596,6 +627,62 @@ fn remove_installed_appimage(app: tauri::AppHandle, path: String) -> Result<(), 
     }
     #[allow(unreachable_code)]
     Err("AppImage removal is only supported on Linux.".into())
+}
+
+#[tauri::command]
+fn portable_default_directory(app: tauri::AppHandle) -> Result<String, String> {
+    let directory = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| error.to_string())?
+        .join("portable-apps");
+    fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
+    directory
+        .to_str()
+        .map(str::to_owned)
+        .ok_or_else(|| "The portable applications folder path is not valid.".into())
+}
+
+#[tauri::command]
+async fn install_portable_app(
+    app: tauri::AppHandle,
+    path: String,
+    directory: String,
+    source_id: String,
+    version: String,
+    asset_name: String,
+    app_name: String,
+) -> Result<portable::PortableInstallResult, String> {
+    let cache = portable::clean_path(
+        fs::canonicalize(cache_directory(&app)?).map_err(|error| error.to_string())?,
+    );
+    let config = portable::clean_path(
+        fs::canonicalize(
+            app.path()
+                .app_config_dir()
+                .map_err(|error| error.to_string())?,
+        )
+        .unwrap_or_else(|_| cache.clone()),
+    );
+    tauri::async_runtime::spawn_blocking(move || {
+        portable::install_from_cache(
+            &cache,
+            &path,
+            &directory,
+            &source_id,
+            &version,
+            &asset_name,
+            &app_name,
+            &[cache.clone(), config],
+        )
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+fn uninstall_portable_app(directory: String) -> Result<(), String> {
+    portable::uninstall_directory(&directory)
 }
 
 #[cfg_attr(not(unix), allow(dead_code))]
@@ -2041,6 +2128,9 @@ fn identify_linux_app_identifier(app_name: &str) -> Result<Option<String>, Strin
 #[tauri::command]
 async fn get_installed_app_version(identifier: String) -> Result<Option<String>, String> {
     validate_identifier(&identifier)?;
+    if let Some(version) = portable::installed_version(&identifier) {
+        return Ok(version);
+    }
     if is_executable_path_identifier(&identifier) {
         return Ok(None);
     }
@@ -2139,18 +2229,23 @@ pub(crate) fn validate_identifier(identifier: &str) -> Result<(), String> {
 }
 
 pub(crate) fn is_executable_path_identifier(identifier: &str) -> bool {
-    identifier.trim().starts_with('/')
+    let identifier = identifier.trim();
+    identifier.starts_with('/')
+        || (identifier.len() >= 3
+            && identifier.as_bytes()[0].is_ascii_alphabetic()
+            && identifier.as_bytes()[1] == b':'
+            && matches!(identifier.as_bytes()[2], b'\\' | b'/'))
 }
 
 fn validate_executable_path_identifier(path: &str) -> Result<(), String> {
     let rejects_shell_input = |character: char| {
         character.is_control()
-            || matches!(
-                character,
-                ';' | '|' | '&' | '$' | '>' | '<' | '`' | '"' | '\'' | '\\'
-            )
+            || matches!(character, ';' | '|' | '&' | '$' | '>' | '<' | '`' | '"' | '\'')
+            || (character == '\\' && !cfg!(target_os = "windows"))
     };
-    if path.chars().any(rejects_shell_input) || path.split('/').any(|segment| segment == "..") {
+    if path.chars().any(rejects_shell_input)
+        || path.split(['/', '\\']).any(|segment| segment == "..")
+    {
         return Err("The executable path contains unsupported characters.".into());
     }
     Ok(())
@@ -2472,7 +2567,7 @@ fn installed_linux_version(identifier: &str) -> Result<Option<String>, String> {
     }
 }
 
-fn sanitize_download_file_name(file_name: &str) -> Result<String, String> {
+pub(crate) fn sanitize_download_file_name(file_name: &str) -> Result<String, String> {
     let safe_name: String = file_name
         .chars()
         .map(|character| {
@@ -3198,6 +3293,14 @@ mod tests {
         assert!(validate_identifier("  /usr/bin/termix  ").is_ok());
         assert!(is_executable_path_identifier("/usr/bin/termix"));
         assert!(!is_executable_path_identifier("termix"));
+    }
+
+    #[test]
+    fn validate_identifier_accepts_windows_absolute_paths() {
+        assert!(is_executable_path_identifier(r"C:\Users\Alice\Portable Apps"));
+        assert!(validate_identifier(r"C:\Users\Alice\..\Windows").is_err());
+        #[cfg(target_os = "windows")]
+        assert!(validate_identifier(r"C:\Users\Alice\Portable Apps").is_ok());
     }
 
     #[test]

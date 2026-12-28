@@ -1,10 +1,12 @@
-import type { Architecture, AssetPatternMode } from "./assets";
+import { isPortableAsset, type Architecture, type AssetPatternMode } from "./assets.ts";
 
 export type TrackedSource = {
   id: string;
   repo: string;
   url: string;
   appIdentifier?: string;
+  installMode?: "auto" | "standard" | "portable";
+  installDirectory?: string;
   launchArguments?: string;
   launchEnvironment?: string;
   assetExtension?: string;
@@ -123,6 +125,15 @@ export function isNativePackageAsset(
   return isDebAsset(source) || isRpmAsset(source);
 }
 
+export function isPortableSource(
+  source: Pick<TrackedSource, "installMode" | "assetName"> | null | undefined,
+): boolean {
+  if (!source) return false;
+  if (source.installMode === "portable") return true;
+  if (source.installMode === "standard") return false;
+  return isPortableAsset(source.assetName ?? "");
+}
+
 export const removeSource = removeSourceFromCatalog;
 export const removeTrackedSource = removeSourceFromCatalog;
 export const removeApp = removeSourceFromCatalog;
@@ -165,6 +176,11 @@ export function isValidTrackedSource(value: unknown): value is TrackedSource {
     (source.assetPatternMode === undefined ||
       source.assetPatternMode === "exact" ||
       source.assetPatternMode === "regex") &&
+    (source.installMode === undefined ||
+      source.installMode === "auto" ||
+      source.installMode === "standard" ||
+      source.installMode === "portable") &&
+    (source.installDirectory === undefined || typeof source.installDirectory === "string") &&
     typeof source.version === "string" &&
     (source.releaseDate === undefined || typeof source.releaseDate === "string") &&
     (source.releaseNotes === undefined || typeof source.releaseNotes === "string") &&

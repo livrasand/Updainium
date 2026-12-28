@@ -263,3 +263,61 @@ test("DownloadManager pauses and resumes downloads", async () => {
 
   unsub();
 });
+
+test("portable assets use installPortable and skip opening the raw archive", async () => {
+  const opened = [];
+  const portableSource = {
+    ...source,
+    assetName: "app-portable.zip",
+    assetUrl: "https://host/app-portable.zip",
+    installMode: "portable",
+    installDirectory: "/portable/app",
+  };
+  const result = await downloadAndOpenFlow(portableSource, {
+    invoke: async (command) => {
+      if (command === "download_release_asset_resilient") {
+        return { path: "/cache/app-portable.zip", sha256: source.sha256, verified: true };
+      }
+      throw new Error(`unexpected command ${command}`);
+    },
+    openPath: async (path) => {
+      opened.push(path);
+    },
+    installPortable: async (item, downloaded) => ({
+      installDirectory: item.installDirectory,
+      installedPath: `${item.installDirectory}/app.exe`,
+    }),
+  });
+  assert.equal(result.ok, true);
+  assert.deepEqual(opened, []);
+  assert.equal(result.source.installedPath, "/portable/app/app.exe");
+  assert.equal(result.source.downloadPath, "/cache/app-portable.zip");
+});
+
+test("automatic mode keeps opening zip downloads without portable extraction", async () => {
+  const opened = [];
+  let portableCalls = 0;
+  const zipSource = {
+    ...source,
+    assetName: "app-macos.zip",
+    assetUrl: "https://host/app-macos.zip",
+  };
+  const result = await downloadAndOpenFlow(zipSource, {
+    invoke: async (command) => {
+      if (command === "download_release_asset_resilient") {
+        return { path: "/cache/app-macos.zip", sha256: source.sha256, verified: true };
+      }
+      throw new Error(`unexpected command ${command}`);
+    },
+    openPath: async (path) => {
+      opened.push(path);
+    },
+    installPortable: async () => {
+      portableCalls += 1;
+      return false;
+    },
+  });
+  assert.equal(result.ok, true);
+  assert.equal(portableCalls, 0);
+  assert.deepEqual(opened, ["/cache/app-macos.zip"]);
+});

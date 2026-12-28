@@ -1,6 +1,6 @@
 [package]
 name = "updainium"
-version = "1.8.1"
+version = "1.9.0-beta.1"
 description = "Get desktop app updates straight from the source"
 authors = ["livrasand"]
 edition = "2021"
@@ -30,6 +30,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 reqwest = { version = "0.13", features = ["json"] }
 sha2 = "0.10"
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 zstd = "0.13"
 futures-util = "0.3"
 tokio = { version = "1", features = ["time", "sync", "net"] }
