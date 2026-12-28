@@ -15,6 +15,7 @@ on:
         options:
           - stable
           - beta
+          - canary
       prerelease:
         description: Mark the GitHub release as a prerelease
         required: false
@@ -28,7 +29,7 @@ on:
       discussion_category:
         description: Discussion category used when "Create a discussion" is enabled (must already exist in the repository)
         required: false
-        default: Announcements
+        default: General
         type: string
 
 permissions:
