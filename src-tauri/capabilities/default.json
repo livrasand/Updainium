@@ -74,6 +74,9 @@
           "path": "$APPCONFIG/settings.json"
         },
         {
+          "path": "$APPCONFIG/catalog.json"
+        },
+        {
           "path": "$APPCONFIG/keymap.json"
         },
         {
@@ -120,6 +123,18 @@
         },
         {
           "path": "./themes/**"
+        },
+        {
+          "path": "$DOWNLOAD/**"
+        },
+        {
+          "path": "$DOCUMENT/**"
+        },
+        {
+          "path": "$DESKTOP/**"
+        },
+        {
+          "path": "$HOME/**"
         }
       ]
     },
@@ -128,6 +143,9 @@
       "allow": [
         {
           "path": "$APPCONFIG/settings.json"
+        },
+        {
+          "path": "$APPCONFIG/catalog.json"
         },
         {
           "path": "$APPCONFIG/keymap.json"
@@ -163,6 +181,9 @@
         },
         {
           "path": "$APPCONFIG/settings.json"
+        },
+        {
+          "path": "$APPCONFIG/catalog.json"
         },
         {
           "path": "$APPCONFIG/keymap.json"
@@ -279,6 +300,35 @@
       "allow": [
         {
           "path": "$APPCACHE/**"
+        },
+        {
+          "path": "$DOWNLOAD/**"
+        },
+        {
+          "path": "$DOCUMENT/**"
+        },
+        {
+          "path": "$DESKTOP/**"
+        },
+        {
+          "path": "$HOME/**"
+        }
+      ]
+    },
+    {
+      "identifier": "fs:allow-write-file",
+      "allow": [
+        {
+          "path": "$DOWNLOAD/**"
+        },
+        {
+          "path": "$DOCUMENT/**"
+        },
+        {
+          "path": "$DESKTOP/**"
+        },
+        {
+          "path": "$HOME/**"
         }
       ]
     },

@@ -1,4 +1,6 @@
 import { t } from "./i18n.ts";
+import { isValidTrackedSource, normalizeSavedSource } from "./catalog.ts";
+import { validateProfile, type Profile } from "./profiles/types.ts";
 
 export const backupFileName = "updainium-settings.json";
 export const maxBackupBytes = 5 * 1024 * 1024;
@@ -44,6 +46,8 @@ export type BackupConfig = {
   backgroundEnabled: boolean;
   mainBackups?: Record<string, string>;
   plugins?: Record<string, unknown>;
+  profiles?: Profile[];
+  activeProfileId?: string;
 };
 export type Backup = {
   format: "updainium-backup";
@@ -51,6 +55,8 @@ export type Backup = {
   exportedAt: string;
   settings: BackupSettings;
   sources: BackupSource[];
+  profiles?: Profile[];
+  activeProfileId?: string;
 };
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -125,12 +131,22 @@ export function parseBackup(text: string): Backup {
     }
     return result;
   });
+  const profiles = Array.isArray(value.profiles) ? value.profiles.map(parseProfile) : undefined;
   return { format: "updainium-backup", version: 1, exportedAt: value.exportedAt,
     settings: {
       backgroundEnabled: value.settings.backgroundEnabled, startOnLogin: value.settings.startOnLogin,
       ...(mainBackups ? { mainBackups } : {}),
       ...(plugins ? { plugins } : {}),
-    }, sources };
+    }, sources,
+    ...(profiles ? { profiles } : {}),
+    ...(profiles && typeof value.activeProfileId === "string" ? { activeProfileId: value.activeProfileId } : {}),
+  };
+}
+
+function parseProfile(value: unknown): Profile {
+  if (!validateProfile(value)) throw new Error(t("backup.notSupportedBackup"));
+  const apps = value.apps.map(normalizeSavedSource).filter(isValidTrackedSource);
+  return { ...value, apps, metadata: { ...value.metadata, appCount: apps.length } };
 }
 
 export function createBackup(config: BackupConfig, startOnLogin: boolean): Backup {
@@ -138,7 +154,9 @@ export function createBackup(config: BackupConfig, startOnLogin: boolean): Backu
     exportedAt: new Date().toISOString(),
     settings: { backgroundEnabled: config.backgroundEnabled, startOnLogin,
       mainBackups: config.mainBackups, plugins: config.plugins },
-    sources: config.sources }));
+    sources: config.sources,
+    profiles: config.profiles,
+    activeProfileId: config.activeProfileId }));
 }
 
 export function removeSourceFromCatalog(

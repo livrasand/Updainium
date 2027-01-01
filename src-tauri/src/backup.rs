@@ -11,14 +11,15 @@ pub fn validate_backup_size(content: &str) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn export_settings_file(app: tauri::AppHandle, content: String) -> Result<bool, String> {
+pub async fn export_settings_file(app: tauri::AppHandle, content: String, file_name: Option<String>) -> Result<bool, String> {
     validate_backup_size(&content)?;
+    let file_name = file_name.unwrap_or_else(|| "updainium-settings.json".to_string());
     tauri::async_runtime::spawn_blocking(move || {
         let selected = app
             .dialog()
             .file()
             .add_filter("JSON backup", &["json"])
-            .set_file_name("updainium-settings.json")
+            .set_file_name(file_name)
             .blocking_save_file();
         let Some(selected) = selected else {
             return Ok(false);

@@ -37,7 +37,7 @@ Updainium asks each enabled manager in parallel. Each check waits at most 5 seco
 Yes, if they are installed. Updainium checks the current version for the tool with the same name as the repository.
 
 **Which commands does Updainium run?**
-See the table in the [User Guide](package-managers.md#supported-managers).
+See the table in the [User Guide](overview.md#supported-managers).
 
 **Does this work on Windows and Linux?**
 The code is in place for all platforms, but it has only been tested on macOS so far.

@@ -22,6 +22,19 @@ pub fn add(cli: &Cli, url: &str) -> Result<i32, ErrorBody> {
         ));
     }
 
+    if let Some(name) = cli.profile.as_deref() {
+        let switched = ipc::request(
+            "profile_switch",
+            Some(serde_json::json!({ "name": name })),
+            timeout(cli),
+            !cli.no_launch,
+        )?;
+        if !switched.ok {
+            output::print(&switched, cli.json, cli.quiet, cli.verbose);
+            return Ok(exit_code_of(&switched));
+        }
+    }
+
     let envelope = ipc::request(
         "add",
         Some(serde_json::json!({ "url": url })),
@@ -38,7 +51,10 @@ pub fn list(
     page: u32,
     page_size: u32,
 ) -> Result<i32, ErrorBody> {
-    let mut apps = state::load_apps()?;
+    let mut apps = match cli.profile.as_deref() {
+        Some(name) => state::load_profile_apps(name)?,
+        None => state::load_apps()?,
+    };
     apply_filter(&mut apps, filter.as_deref())?;
     finish_list(cli, list_from(apps, page, page_size))
 }

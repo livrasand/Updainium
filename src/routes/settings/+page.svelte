@@ -9,7 +9,10 @@
   import { cacheGists, clearCachedGists, readCachedGists, chooseMainBackup, type Gist, type GistRevision } from "#lib/gists";
   import { getSetting, getSettings, loadSettings, setSetting, updateSettings, type Settings } from "#lib/settings.svelte";
   import { normalizeUpdateCheckInterval, updateCheckIntervals, type UpdateCheckInterval } from "#lib/updateSchedule";
+  import UpdateIntervalSlider from "#lib/components/UpdateIntervalSlider.svelte";
   import { allPackageManagers } from "../../lib/packageManagers/index.js";
+  import ProfilesSection from "./ProfilesSection.svelte";
+  import { backupCatalog, getActiveProfile, loadCatalog, restoreFromBackup, restoreProfilesFromBackup, updateProfileApps } from "#lib/profiles/storage";
   import { showSnackbar } from "#lib/snackbar.svelte";
   import type { PackageKitRoles } from "#lib/packagekit";
   import { clearReleaseNotesTranslationCache, preloadTranslationModel } from "#lib/releaseNotes";
@@ -275,7 +278,6 @@ import { locale, locales, t } from "#lib/i18n";
     weekly: t("settingsPage.updateChecksWeeklyDesc"),
     monthly: t("settingsPage.updateChecksMonthlyDesc"),
   };
-  const updateCheckIndex = $derived(updateCheckIntervals.indexOf(updateCheckInterval));
   let ready = $state(false);
   let busy = $state(false);
   let githubBusy = $state(false);
@@ -441,11 +443,14 @@ import { locale, locales, t } from "#lib/i18n";
   }
 
   async function backupContent(): Promise<string> {
+    const catalog = await loadCatalog();
     return JSON.stringify(createBackup({
-      sources: getSettings().sources,
+      sources: catalog.profiles[catalog.activeProfile].apps,
       backgroundEnabled: getSettings().backgroundEnabled,
       mainBackups: getSettings().mainBackups,
       plugins: getSettings().plugins,
+      profiles: Object.values(catalog.profiles),
+      activeProfileId: catalog.activeProfile,
     }, await invoke<boolean>("host_autostart_status")), null, 2);
   }
 
@@ -470,6 +475,7 @@ import { locale, locales, t } from "#lib/i18n";
     if (!pendingBackup) return;
     const backup = pendingBackup;
     const oldSettings = JSON.parse(JSON.stringify(getSettings())) as Settings;
+    const oldCatalog = await backupCatalog();
     const previousAutostart = await invoke<boolean>("host_autostart_status");
     const previousBackground = getSettings().backgroundEnabled;
     const autostartAvailable = hostCapabilities?.autostart !== false;
@@ -485,6 +491,8 @@ import { locale, locales, t } from "#lib/i18n";
           await invoke("set_background_mode", { enabled: backup.settings.backgroundEnabled });
         }
       }
+      if (backup.profiles?.length) await restoreProfilesFromBackup(backup.profiles, backup.activeProfileId, importMode);
+      await updateProfileApps((await getActiveProfile()).id, nextSources);
       await updateSettings((current) => ({
         ...current,
         sources: nextSources,
@@ -496,6 +504,7 @@ import { locale, locales, t } from "#lib/i18n";
     } catch (cause) {
       const rollbackErrors: string[] = [];
       try { await updateSettings(() => oldSettings); } catch (rollback) { rollbackErrors.push(messageOf(rollback)); }
+      try { await restoreFromBackup(oldCatalog); } catch (rollback) { rollbackErrors.push(messageOf(rollback)); }
       if (applyPreferences) {
         for (const restore of [
           ...(autostartAvailable ? [() => previousAutostart ? invoke("host_set_autostart", { enabled: true }) : invoke("host_set_autostart", { enabled: false })] : []),
@@ -951,56 +960,10 @@ import { locale, locales, t } from "#lib/i18n";
             <strong>{t("settingsPage.frequency")}: {updateCheckLabels[updateCheckInterval]}</strong>
             <span>{updateCheckDescriptions[updateCheckInterval]}</span>
           </span>
-          <div class="interval-slider" style="--fill: calc(16px + (100% - 32px) * {updateCheckIndex / (updateCheckIntervals.length - 1)});">
-            <div class="interval-control">
-              <div class="interval-track" aria-hidden="true">
-                {#each updateCheckIntervals as interval, index (interval)}
-                  <span class="interval-stop" class:reached={index <= updateCheckIndex} style="left: calc(16px + (100% - 32px) * {index / (updateCheckIntervals.length - 1)});"></span>
-                {/each}
-              </div>
-              <input
-                class="interval-input"
-                type="range"
-                min="0"
-                max={updateCheckIntervals.length - 1}
-                step="1"
-                value={updateCheckIndex}
-                disabled={!ready || busy}
-                aria-label={t("settingsPage.updateChecksFrequency")}
-                aria-valuetext={updateCheckLabels[updateCheckInterval]}
-                oninput={(event) => (updateCheckInterval = updateCheckIntervals[Number(event.currentTarget.value)])}
-                onchange={(event) => run(() => setUpdateCheckInterval(updateCheckIntervals[Number(event.currentTarget.value)]))}
-              />
-            </div>
-            <div class="interval-stops" aria-hidden="true">
-              {#each updateCheckIntervals as interval, index (interval)}
-                <span
-                  class:active={interval === updateCheckInterval}
-
-
-                  style="left: calc(16px + (100% - 32px) * {index / (updateCheckIntervals.length - 1)});"
-                >{updateCheckLabels[interval]}</span>
-              {/each}
-            </div>
+          <div class="interval-slot">
+            <UpdateIntervalSlider bind:value={updateCheckInterval} disabled={!ready || busy} onCommit={(interval) => run(() => setUpdateCheckInterval(interval))} />
           </div>
         </div>
-      </section>
-      <section class="settings-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="package-managers-heading" style="margin-top: 24px;">
-        <h2 id="package-managers-heading" class="md-typescale-title-medium"><span class="ms section-icon" aria-hidden="true">inventory_2</span>{t("settingsPage.packageManagers")}</h2>
-        <p class="section-guide">{t("guide.packageManagers")}</p>
-        <md-outlined-select label={t("settingsPage.packageManagerDefault")} value={packageManagerDefault} disabled={!ready || busy} onchange={(event: Event) => run(() => setPackageManagerDefault((event.currentTarget as HTMLInputElement).value as "source" | "package-manager"))}>
-          <md-select-option value="source"><div slot="headline">{t("settingsPage.packageManagerDefaultSource")}</div></md-select-option>
-          <md-select-option value="package-manager"><div slot="headline">{t("settingsPage.packageManagerDefaultPackageManager")}</div></md-select-option>
-        </md-outlined-select>
-        {#each allPackageManagers as manager (manager)}
-          <!-- svelte-ignore a11y_label_has_associated_control -->
-          <label class="setting-row">
-            <span class="setting-copy">
-              <strong>{manager}</strong>
-            </span>
-            <md-switch selected={!disabledPackageManagers.includes(manager)} disabled={!ready || busy} onchange={(event: Event) => run(() => setPackageManagerEnabled(manager, (event.currentTarget as HTMLElement & { selected: boolean }).selected))} aria-label={manager}></md-switch>
-          </label>
-        {/each}
       </section>
       <!-- Advanced settings toggle -->
       <div class="advanced-settings-toggle-row" style="margin-top: 32px;">
@@ -1019,6 +982,23 @@ import { locale, locales, t } from "#lib/i18n";
       </div>
 
       {#if showAdvancedSettings}
+        <section class="settings-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="package-managers-heading" style="margin-top: 24px;">
+          <h2 id="package-managers-heading" class="md-typescale-title-medium"><span class="ms section-icon" aria-hidden="true">inventory_2</span>{t("settingsPage.packageManagers")}</h2>
+          <p class="section-guide">{t("guide.packageManagers")}</p>
+          <md-outlined-select label={t("settingsPage.packageManagerDefault")} value={packageManagerDefault} disabled={!ready || busy} onchange={(event: Event) => run(() => setPackageManagerDefault((event.currentTarget as HTMLInputElement).value as "source" | "package-manager"))}>
+            <md-select-option value="source"><div slot="headline">{t("settingsPage.packageManagerDefaultSource")}</div></md-select-option>
+            <md-select-option value="package-manager"><div slot="headline">{t("settingsPage.packageManagerDefaultPackageManager")}</div></md-select-option>
+          </md-outlined-select>
+          {#each allPackageManagers as manager (manager)}
+            <!-- svelte-ignore a11y_label_has_associated_control -->
+            <label class="setting-row">
+              <span class="setting-copy">
+                <strong>{manager}</strong>
+              </span>
+              <md-switch selected={!disabledPackageManagers.includes(manager)} disabled={!ready || busy} onchange={(event: Event) => run(() => setPackageManagerEnabled(manager, (event.currentTarget as HTMLElement & { selected: boolean }).selected))} aria-label={manager}></md-switch>
+            </label>
+          {/each}
+        </section>
       <section class="settings-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="release-notes-translation-heading" style="margin-top: 24px;">
         <h2 id="release-notes-translation-heading" class="md-typescale-title-medium"><span class="ms section-icon" aria-hidden="true">notes</span>{t("settingsPage.releaseNotesTranslation")}</h2>
         <p class="section-guide">{t("guide.releaseNotesTranslation")}</p>
@@ -1204,6 +1184,10 @@ import { locale, locales, t } from "#lib/i18n";
         </div>
       </section>
       {/if}
+      <div inert={!!pendingBackup}>
+        <ProfilesSection />
+      </div>
+
       <section class="settings-group backup-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="backup-heading">
         <h2 id="backup-heading" class="md-typescale-title-medium"><span class="ms section-icon" aria-hidden="true">backup</span>{t("settingsPage.backups")}</h2>
         <div class="group-body">
@@ -1452,24 +1436,8 @@ import { locale, locales, t } from "#lib/i18n";
   .setting-row { display: flex; min-height: 86px; align-items: center; justify-content: space-between; gap: 24px; padding: 17px 26px; cursor: pointer; }
   .setting-row + .setting-row { border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent); }
   .interval-row { align-items: flex-start; }
-  .interval-slider { display: grid; flex: 0 0 320px; gap: 6px; min-width: 220px; padding-top: 4px; }
-  .interval-control { position: relative; height: 44px; }
-  .interval-track { position: absolute; top: 50%; right: 0; left: 0; height: 16px; transform: translateY(-50%); border-radius: 999px; background: linear-gradient(to right, var(--accent, #705394) var(--fill), #e2ddf6 var(--fill)); }
-  .interval-stop { position: absolute; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px; border-radius: 50%; background: var(--accent, #705394); }
-  .interval-stop.reached { background: #fff; }
-  .interval-input { position: absolute; inset: 0 14px; height: 100%; margin: 0; background: transparent; appearance: none; -webkit-appearance: none; cursor: pointer; }
-  .interval-input::-webkit-slider-runnable-track { height: 100%; background: transparent; }
-  .interval-input::-webkit-slider-thumb { -webkit-appearance: none; width: 4px; height: 28px; margin-top: 8px; border: 0; border-radius: 2px; background: var(--accent, #705394); }
-  .interval-input::-moz-range-track { height: 100%; background: transparent; }
-  .interval-input::-moz-range-thumb { width: 4px; height: 28px; margin-top: 8px; border: 0; border-radius: 2px; background: var(--accent, #705394); }
-  .interval-input:focus-visible { outline: none; }
-  .interval-input:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent, #705394) 25%, transparent); }
-  .interval-input:disabled { cursor: default; opacity: .5; }
-  .interval-stops { position: relative; height: 40px; font-size: 12px; color: var(--muted); }
-  .interval-stops span { position: absolute; top: 8px; transform: translateX(-50%); white-space: nowrap; width: 64px; text-align: center; letter-spacing: 0.3px; font-weight: 500; }
+  .interval-slot { flex: 0 0 320px; min-width: 220px; }
 
-
-  .interval-stops .active { color: var(--accent); font-weight: 600; }
   .setting-copy { display: grid; gap: 6px; }
   .setting-copy strong { color: var(--text); font-size: 15px; font-weight: 500; }
   .setting-copy span { color: var(--muted); font-size: 13px; line-height: 1.45; }
