@@ -156,7 +156,7 @@
             type="text"
             placeholder={t("logging.searchPlaceholder")}
             aria-label={t("logging.searchPlaceholder")}
-            on:input={handleSearch}
+            oninput={handleSearch}
             value={searchQuery}
           />
         </label>
@@ -173,8 +173,8 @@
       <div class="filters">
         <div class="filter-group">
           <label>{t("logging.dateRange")}</label>
-          <input type="date" bind:value={dateFrom} on:change={applyFilters} />
-          <input type="date" bind:value={dateTo} on:change={applyFilters} />
+          <input type="date" bind:value={dateFrom} onchange={applyFilters} />
+          <input type="date" bind:value={dateTo} onchange={applyFilters} />
         </div>
 
         <div class="filter-group">
@@ -185,7 +185,7 @@
                 <input
                   type="checkbox"
                   checked={selectedOperations.includes(op)}
-                  on:change={() => toggleOperation(op)}
+                  onchange={() => toggleOperation(op)}
                 />
                 <span>{op}</span>
               </label>
@@ -201,7 +201,7 @@
                 <input
                   type="checkbox"
                   checked={selectedResults.includes(res)}
-                  on:change={() => toggleResult(res)}
+                  onchange={() => toggleResult(res)}
                 />
                 <span>{res}</span>
               </label>
@@ -239,12 +239,12 @@
                 <td class="actions">
                   <md-icon-button
                     class="expand-btn"
-                    on:click={() => (expandedIndex = expandedIndex === idx ? null : idx)}
+                    onclick={() => (expandedIndex = expandedIndex === idx ? null : idx)}
                     aria-label={t("logging.expandDetails")}
                   >
                     <md-icon>{expandedIndex === idx ? "expand_less" : "expand_more"}</md-icon>
                   </md-icon-button>
-                  <md-icon-button class="copy-btn" on:click={() => copyLog(log)} aria-label={t("logging.copyToClipboard")}>
+                  <md-icon-button class="copy-btn" onclick={() => copyLog(log)} aria-label={t("logging.copyToClipboard")}>
                     <md-icon>content_copy</md-icon>
                   </md-icon-button>
                 </td>
@@ -297,14 +297,14 @@
       <div class="pagination">
         <button
           disabled={currentPage === 0}
-          on:click={() => (currentPage = currentPage - 1)}
+          onclick={() => (currentPage = currentPage - 1)}
         >
           {t("logging.previous")}
         </button>
         <span>{t("logging.pageOf", { current: currentPage + 1, total: totalPages })}</span>
         <button
           disabled={currentPage === totalPages - 1}
-          on:click={() => (currentPage = currentPage + 1)}
+          onclick={() => (currentPage = currentPage + 1)}
         >
           {t("logging.next")}
         </button>
@@ -318,8 +318,8 @@
         <h3>{t("logging.confirmClearTitle")}</h3>
         <p>{t("logging.confirmClearBody", { appName })}</p>
         <div class="confirm-actions">
-          <button type="button" on:click={cancelClearLogs}>{t("logging.cancel")}</button>
-          <button type="button" class="destructive" on:click={confirmClearLogs}>{t("logging.confirmClearAction")}</button>
+          <button type="button" onclick={cancelClearLogs}>{t("logging.cancel")}</button>
+          <button type="button" class="destructive" onclick={confirmClearLogs}>{t("logging.confirmClearAction")}</button>
         </div>
       </div>
     </div>
