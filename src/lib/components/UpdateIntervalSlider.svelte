@@ -54,9 +54,9 @@
 <style>
   .interval-slider { display: grid; width: 100%; gap: 6px; min-width: 220px; padding-top: 4px; }
   .interval-control { position: relative; height: 44px; }
-  .interval-track { position: absolute; top: 50%; right: 0; left: 0; height: 16px; transform: translateY(-50%); border-radius: 999px; background: linear-gradient(to right, var(--accent, #705394) var(--fill), #e2ddf6 var(--fill)); }
+  .interval-track { position: absolute; top: 50%; right: 0; left: 0; height: 16px; transform: translateY(-50%); border-radius: 999px; background: linear-gradient(to right, var(--accent, #705394) var(--fill), var(--surface-muted) var(--fill)); }
   .interval-stop { position: absolute; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px; border-radius: 50%; background: var(--accent, #705394); }
-  .interval-stop.reached { background: #fff; }
+  .interval-stop.reached { background: var(--md-sys-color-on-primary, #fff); }
   .interval-input { position: absolute; inset: 0 14px; height: 100%; margin: 0; background: transparent; appearance: none; -webkit-appearance: none; cursor: pointer; }
   .interval-input::-webkit-slider-runnable-track { height: 100%; background: transparent; }
   .interval-input::-webkit-slider-thumb { -webkit-appearance: none; width: 4px; height: 28px; margin-top: 8px; border: 0; border-radius: 2px; background: var(--accent, #705394); }

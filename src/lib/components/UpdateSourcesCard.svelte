@@ -19,7 +19,7 @@
   export let isDetecting: boolean = false;
 
   const getVersionLabel = (version: string | null): string => {
-    if (!version) return "Not detected";
+    if (!version) return t("detail.notDetected");
     return version;
   };
 
@@ -34,13 +34,13 @@
   };
 </script>
 
-<section class="detail-card update-sources-card" aria-label="Update sources">
-  <div class="detail-section-label">Update Sources</div>
+<section class="detail-card update-sources-card" aria-label={t("detail.updateSources")}>
+  <div class="detail-section-label">{t("detail.updateSources")}</div>
 
   {#if isDetecting}
     <div class="detecting-state">
       <md-icon class="spinning">progress_activity</md-icon>
-      <span>Detecting package managers...</span>
+      <span>{t("detail.detectingPackageManagers")}</span>
     </div>
   {:else}
     <div class="sources-grid">
@@ -82,7 +82,7 @@
             {#if isOutdated(manager.version, sourceVersion)}
               <div class="outdated-warning">
                 <md-icon>info</md-icon>
-                <span>Behind {sourceInfo.name} ({sourceVersion})</span>
+                <span>{t("detail.behindSource", { source: sourceInfo.name, version: sourceVersion })}</span>
               </div>
             {/if}
           </div>
@@ -157,8 +157,8 @@
     margin-top: 4px;
     padding: 4px 8px;
     font-size: 12px;
-    background-color: var(--md-sys-color-warning-container);
-    color: var(--md-sys-color-on-warning-container);
+    background-color: var(--md-sys-color-tertiary-container);
+    color: var(--md-sys-color-on-tertiary-container);
     border-radius: 4px;
   }
 

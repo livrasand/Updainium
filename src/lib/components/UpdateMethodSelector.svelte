@@ -3,6 +3,7 @@
   import type { DetectionResult, PackageManagerName as PM } from "../packageManagers";
   import PackageManagerBadge from "./PackageManagerBadge.svelte";
   import { sourceDisplay } from "../providers/display";
+  import { t } from "../i18n.ts";
 
   type PackageManagerNameType = PM;
 
@@ -18,7 +19,7 @@
 
 {#if hasMultipleSources}
   <div class="method-selector">
-    <div class="label">Choose update method:</div>
+    <div class="label">{t("packageManager.chooseMethod")}</div>
     <div class="methods">
       <label class="method-option">
         <input
@@ -28,7 +29,7 @@
           checked={selectedMethod === "source"}
           on:change={() => onMethodChange("source")}
         />
-        <div class="method-label">Download from {sourceInfo.name} (v{sourceVersion})</div>
+        <div class="method-label">{t("packageManager.downloadFromSource", { source: sourceInfo.name, version: sourceVersion })}</div>
       </label>
 
       {#each detectedManagers as manager (manager.packageManager)}

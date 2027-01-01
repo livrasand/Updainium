@@ -167,7 +167,7 @@
     background: var(--md-sys-color-surface);
     border: 1px solid var(--md-sys-color-outline);
     border-radius: 12px;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+    box-shadow: 0 4px 12px #0003;
     z-index: 1000;
     min-width: 200px;
     max-height: 300px;

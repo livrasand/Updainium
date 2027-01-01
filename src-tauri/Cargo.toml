@@ -37,6 +37,7 @@ tokio = { version = "1", features = ["time", "sync", "net"] }
 url = "2"
 percent-encoding = "2"
 getrandom = "0.3"
+chrono = { version = "0.4", features = ["serde"] }
 
 [target.'cfg(unix)'.dependencies]
 # Peer credential checks for the local IPC socket (SO_PEERCRED / getpeereid).
@@ -69,6 +70,9 @@ keyring = { version = "3.6", features = ["windows-native"] }
 keyring = { version = "3.6", features = ["sync-secret-service", "crypto-rust", "vendored"] }
 zbus = "4"
 
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt", "time", "sync"] }
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

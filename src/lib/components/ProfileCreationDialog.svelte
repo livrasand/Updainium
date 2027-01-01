@@ -70,7 +70,7 @@
         <md-outlined-text-field
           id="profile-name"
           type="text"
-          placeholder="e.g., Development, Production"
+          placeholder={t("profiles.namePlaceholder")}
           value={profileName}
           oninput={(e: Event) => (profileName = (e.target as HTMLInputElement).value)}
           disabled={loading}
@@ -129,11 +129,18 @@
       {#if profileType === "platform"}
         <div class="form-field">
           <label for="platform-type">{t("profiles.osLabel")}</label>
-          <select id="platform-type" bind:value={platformType} disabled={loading}>
-            <option value="macos">macOS</option>
-            <option value="linux">Linux</option>
-            <option value="windows">Windows</option>
-          </select>
+          <md-outlined-select
+            id="platform-type"
+            value={platformType}
+            disabled={loading}
+            onchange={(event: Event) => {
+              platformType = (event.currentTarget as HTMLInputElement).value as PlatformType;
+            }}
+          >
+            <md-select-option value="macos"><div slot="headline">{t("profiles.osMacos")}</div></md-select-option>
+            <md-select-option value="linux"><div slot="headline">{t("profiles.osLinux")}</div></md-select-option>
+            <md-select-option value="windows"><div slot="headline">{t("profiles.osWindows")}</div></md-select-option>
+          </md-outlined-select>
         </div>
       {/if}
 
@@ -155,10 +162,10 @@
 
       <div class="dialog-actions">
         <md-outlined-button type="button" onclick={onClose} disabled={loading}>
-          Cancel
+          {t("profiles.cancel")}
         </md-outlined-button>
         <md-filled-button type="button" onclick={handleCreate} disabled={loading}>
-          Create Profile
+          {t("profiles.create")}
         </md-filled-button>
       </div>
     </div>
@@ -169,7 +176,7 @@
   .dialog-backdrop {
     position: fixed;
     inset: 0;
-    background-color: rgba(0, 0, 0, 0.32);
+    background-color: #0006;
     z-index: 999;
   }
 
@@ -182,7 +189,7 @@
     background: var(--md-sys-color-surface);
     border: none;
     border-radius: 16px;
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.14);
+    box-shadow: 0 16px 64px #0004;
     max-width: 500px;
     width: 90%;
   }
@@ -214,25 +221,6 @@
   md-outlined-text-field,
   md-outlined-select {
     width: 100%;
-  }
-
-  select {
-    padding: 12px;
-    border: 1px solid var(--md-sys-color-outline);
-    border-radius: 8px;
-    background-color: var(--md-sys-color-surface);
-    color: var(--md-sys-color-on-surface);
-    font-size: 14px;
-    font-family: inherit;
-  }
-
-  select:focus {
-    outline: none;
-    border-color: var(--md-sys-color-primary);
-  }
-
-  select:disabled {
-    opacity: 0.5;
   }
 
   .radio-group {
@@ -273,8 +261,8 @@
 
   .error-message {
     padding: 12px;
-    background-color: rgba(244, 67, 54, 0.12);
-    color: #f44336;
+    background-color: var(--md-sys-color-error-container);
+    color: var(--md-sys-color-on-error-container);
     border-radius: 8px;
     font-size: 14px;
   }

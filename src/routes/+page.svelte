@@ -13,7 +13,7 @@
   import "github-markdown-css";
   import { formats, isValidAssetPattern, matchingPatternAssets, type AssetPatternMode, type Platform } from "#lib/assets";
   import { isAppImageAsset, isDebAsset, isPortableSource, isRpmAsset, type TrackedSource } from "#lib/catalog";
-  import { PackageManagerBadge, UpdateSourcesCard, UpdateMethodSelector, ProfileSelector } from "../lib/components/index.js";
+  import { PackageManagerBadge, UpdateSourcesCard, UpdateMethodSelector, ProfileSelector, LogViewer } from "../lib/components/index.js";
   import { allPackageManagers, detector, executor, UpdatePreferencesManager, UpdateMethodStorage, type DetectionResult, type PackageManagerName } from "../lib/packageManagers/index.js";
 import { translateReleaseNotes } from "#lib/releaseNotes";
   import { isIgnored, getUpdateChannel } from "#lib/updateChannels";
@@ -25,6 +25,7 @@ import { translateReleaseNotes } from "#lib/releaseNotes";
   import { loadUserPlugins, resolveProvider } from "#lib/registry";
   import { t } from "#lib/i18n";
   import { getSettings, getSetting, loadSettings, setSetting, updateSettings } from "#lib/settings.svelte";
+  import { applyLoggingConfig, getLogVerbosity, isLoggingEnabled, LogReader, type LogEntry } from "#lib/logging/index.ts";
   import { getActiveProfile, getTagColors, updateProfileApps, updateTagColors } from "#lib/profiles/storage";
   import { profileManager } from "#lib/profiles/manager";
   import { getTagColor, pickRandomTagColor, TAG_PALETTE } from "#lib/tags";
@@ -443,6 +444,19 @@ import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
       }),
   );
   const selectedSource = $derived(sources.find((source) => source.id === selectedSourceId));
+  let lastLogEntry = $state<LogEntry | null>(null);
+
+  async function refreshLastLogEntry(appId: string): Promise<void> {
+    const reader = await LogReader.create();
+    const [latest] = await reader.readAppLogs(appId, 1);
+    if (selectedSourceId === appId) lastLogEntry = latest ?? null;
+  }
+
+  $effect(() => {
+    const appId = selectedSourceId;
+    lastLogEntry = null;
+    if (appId) void refreshLastLogEntry(appId).catch((error) => console.error("Could not read app log:", error));
+  });
 
   function formatSha256(value: string): string {
     return value.toUpperCase().replace(/(..)/g, "$1:").replace(/:$/, "");
@@ -668,6 +682,7 @@ const downloadStatusLabel = $derived(
     }
     try {
       await loadSettings();
+      void applyLoggingConfig().catch((error) => console.error("Could not apply logging settings:", error));
       const osName = platform?.os;
       if (osName === "macos" || osName === "linux" || osName === "windows") {
         await profileManager.applyOsProfileOnFirstRun(osName);
@@ -712,7 +727,7 @@ const downloadStatusLabel = $derived(
     if (platform) {
       const activeSources = sources.filter((source) => source.disabled !== true);
       await Promise.all([
-        ...activeSources.map((source) => checkSource(source.id)),
+        ...activeSources.map((source) => checkSource(source.id, "automatic")),
         ...activeSources.map((source) => checkInstalled(source)),
       ]);
     }
@@ -841,7 +856,7 @@ const downloadStatusLabel = $derived(
       if (!ready) return;
       const interval = normalizeUpdateCheckInterval(activeProfileSettings.updateCheckInterval ?? getSetting("plugins.updateChecks.interval"));
       const lastCheckedAt = activeProfileSettings.lastCheckedAt;
-      if (isUpdateCheckDue(interval, lastCheckedAt, Date.now())) void runUpdateCheck({ notify: false });
+      if (isUpdateCheckDue(interval, lastCheckedAt, Date.now())) void runUpdateCheck({ notify: false, origin: "automatic" });
     }, 60_000);
     return () => clearInterval(timer);
   });
@@ -1191,7 +1206,7 @@ const downloadStatusLabel = $derived(
     }
   }
 
-  async function checkSource(id: string): Promise<void> {
+  async function checkSource(id: string, origin: "user" | "automatic" = "user"): Promise<void> {
     const source = sources.find((item) => item.id === id);
     if (!source || source.disabled === true || !platform || checking.includes(id)) return;
     checking = [...checking, id];
@@ -1300,11 +1315,17 @@ const downloadStatusLabel = $derived(
             }
           : item,
       );
+      recordAppLog(source, "check", "success", {
+        origin,
+        installedVersion: installedVersions[id] ?? undefined,
+        availableVersion: release.tag_name || release.name || undefined,
+      });
     } catch (error) {
       const detail = messageOf(error);
       sources = sources.map((item) =>
         item.id === id ? { ...item, checkedAt: new Date().toISOString(), error: detail } : item,
       );
+      recordAppLog(source, "check", "failure", { origin, errorMessage: detail });
       showSnackbar(t("errors.couldNotCheckRepo", { repo: source.repo, detail }), 6000, "error");
     } finally {
       checking = checking.filter((item) => item !== id);
@@ -1583,12 +1604,12 @@ const downloadStatusLabel = $derived(
     }
   }
 
-  async function runUpdateCheck(options: { notify: boolean }): Promise<void> {
+  async function runUpdateCheck(options: { notify: boolean; origin?: "user" | "automatic" }): Promise<void> {
     if (scheduledCheckRunning || checking.length > 0 || anyOperationInFlight() || !sources.length) return;
     scheduledCheckRunning = true;
     try {
       const targets = sources.filter((source) => source.disabled !== true && !isIgnored(source));
-      await Promise.all(targets.map((source) => refreshSource(source)));
+      await Promise.all(targets.map((source) => refreshSource(source, options.origin)));
       const updates = getEligibleUpdates(sources, installedVersions);
       const signature = availableUpdateSignature(updates);
       const previousSignature = activeProfileSettings.notifiedSignature;
@@ -1668,8 +1689,8 @@ const downloadStatusLabel = $derived(
     }
   }
 
-  async function refreshSource(source: TrackedSource): Promise<void> {
-    await Promise.all([checkSource(source.id), checkInstalled(source)]);
+  async function refreshSource(source: TrackedSource, origin: "user" | "automatic" = "user"): Promise<void> {
+    await Promise.all([checkSource(source.id, origin), checkInstalled(source)]);
   }
 
   async function checkInstalled(source: TrackedSource): Promise<void> {
@@ -1964,8 +1985,10 @@ const downloadStatusLabel = $derived(
       installedVersions[source.id] = undefined;
       await checkInstalled(source);
       showSnackbar(t("snackbar.appUninstalled", { appName }));
+      recordAppLog(source, "uninstall", "success");
     } catch (error) {
       setSourceError(source.id, t("errors.couldNotUninstallApp", { error: messageOf(error) }));
+      recordAppLog(source, "uninstall", "failure", { errorMessage: messageOf(error) });
     } finally {
       uninstalling = null;
     }
@@ -2052,6 +2075,41 @@ const downloadStatusLabel = $derived(
     return { apps, page: 1, pageSize: 100, total: apps.length, hasMore: false };
   }
 
+  function recordAppLog(
+    source: TrackedSource,
+    operation: "check" | "download" | "install" | "update" | "uninstall",
+    result: "success" | "failure",
+    details: {
+      origin?: "user" | "automatic";
+      installedVersion?: string;
+      availableVersion?: string;
+      updateMethod?: string;
+      errorMessage?: string;
+      downloadSize?: number;
+      downloadDuration?: number;
+      checksumValid?: boolean;
+    } = {},
+  ): void {
+    if (!isLoggingEnabled()) return;
+    const detailed = getLogVerbosity() !== "info";
+    void invoke("log_app_event", {
+      event: {
+        operation,
+        source: details.origin ?? "user",
+        appId: source.id,
+        appName: source.repo.split("/").at(-1) ?? source.repo,
+        result,
+        installedVersion: detailed ? details.installedVersion : undefined,
+        availableVersion: detailed ? details.availableVersion : undefined,
+        updateMethod: detailed ? details.updateMethod : undefined,
+        errorMessage: details.errorMessage,
+        downloadSize: detailed ? details.downloadSize : undefined,
+        downloadDuration: detailed ? details.downloadDuration : undefined,
+        checksumValid: detailed ? details.checksumValid : undefined,
+      },
+    }).then(() => refreshLastLogEntry(source.id)).catch((error) => console.error("Could not write app log:", error));
+  }
+
   async function updateWithPackageManager(source: TrackedSource, manager: PackageManagerName): Promise<void> {
     if (downloading || uninstalling) return;
     const appName = source.repo.split("/").pop() || source.repo;
@@ -2081,6 +2139,7 @@ const downloadStatusLabel = $derived(
       sources = sources.map((item) => (item.id === source.id ? updated : item));
       await persistSources();
       showSnackbar(t("packageManager.updated", { appName, manager }));
+      recordAppLog(source, "update", "success", { installedVersion: version ?? undefined, availableVersion: source.version, updateMethod: manager });
     } catch (error) {
       const message = messageOf(error);
       sources = sources.map((item) =>
@@ -2088,6 +2147,7 @@ const downloadStatusLabel = $derived(
       );
       await persistSources();
       setSourceError(source.id, t("packageManager.failed", { appName, manager, error: message }));
+      recordAppLog(source, "update", "failure", { availableVersion: source.version, updateMethod: manager, errorMessage: message });
     } finally {
       downloading = null;
     }
@@ -2109,10 +2169,23 @@ const downloadStatusLabel = $derived(
         : item,
     );
     try {
+      const startedAt = performance.now();
       const result = await downloadManager.downloadAndOpen(source);
+      if (result.ok || result.failedStage === "install") {
+        recordAppLog(source, "download", "success", {
+          availableVersion: source.version,
+          downloadSize: result.downloadedBytes,
+          downloadDuration: (performance.now() - startedAt) / 1000,
+          checksumValid: source.sha256 ? result.source.hashVerified === true : undefined,
+        });
+      }
       if (!result.ok && result.error !== t("download.cancelled")) {
         setSourceError(source.id, result.error ?? t("errors.downloadFailed"));
+        recordAppLog(source, result.failedStage === "install" ? "install" : "download", "failure", { availableVersion: source.version, errorMessage: result.error ?? undefined });
         return;
+      }
+      if (result.ok) {
+        recordAppLog(source, "install", "success", { availableVersion: source.version });
       }
       const installedPath = isAppImageAsset(source) ? result.source.downloadPath : undefined;
       const updatedSource: TrackedSource = {
@@ -2149,6 +2222,7 @@ const downloadStatusLabel = $derived(
       const message = messageOf(error);
       if (message !== t("download.cancelled")) {
         setSourceError(source.id, t("errors.downloadError", { error: message }));
+        recordAppLog(source, "download", "failure", { availableVersion: source.version, errorMessage: message });
       }
     } finally {
       downloading = null;
@@ -3193,6 +3267,21 @@ const downloadStatusLabel = $derived(
               <button class="category-chip tags-add" type="button" onclick={openTagSheet}><md-icon>add</md-icon>{t("tags.add")}</button>
             </div>
           </section>
+
+          <section class="detail-card logs-card" aria-label={t("logging.auditLog")}>
+            <div class="logs-header">
+              <h3 class="logs-title">{t("logging.auditLog")}</h3>
+              <span class="logs-subtitle">{t("logging.auditLogSubtitle")}</span>
+              <span class="logs-subtitle">
+                {#if lastLogEntry}
+                  {t("logging.lastEntry", { operation: lastLogEntry.operation, result: lastLogEntry.result, date: new Date(lastLogEntry.timestamp).toLocaleString() })}
+                {:else}
+                  {t("logging.noActivity")}
+                {/if}
+              </span>
+            </div>
+            <LogViewer appId={selectedSource.id} appName={selectedSource.repo.split("/").at(-1) ?? selectedSource.repo} />
+          </section>
         </section>
       {:else}
       <div class="page-heading">
@@ -3902,6 +3991,10 @@ const downloadStatusLabel = $derived(
   .verification-status-icon { flex-shrink: 0; }
   .verification-status strong { font-weight: 500; }
   .source-card { padding: 20px 24px; }
+  .logs-card { padding: 20px 24px; }
+  .logs-header { display: flex; flex-direction: column; gap: 4px; margin-bottom: 16px; }
+  .logs-title { color: var(--text); font-weight: 500; font-size: 16px; margin: 0; }
+  .logs-subtitle { color: var(--muted); font-size: 13px; }
   .detail-repository { display: block; overflow-wrap: anywhere; color: var(--md-sys-color-on-surface); font-size: 15px; font-style: italic; text-decoration: underline; text-underline-offset: 3px; }
   .detail-extension { margin-top: 8px; color: var(--md-sys-color-on-surface-variant); font-size: 14px; }
   .download-controls { display: flex; gap: 10px; margin: 16px -24px -19px; padding: 0 24px; }

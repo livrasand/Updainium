@@ -10,6 +10,8 @@
   import { getSetting, getSettings, loadSettings, setSetting, updateSettings, type Settings } from "#lib/settings.svelte";
   import { normalizeUpdateCheckInterval, updateCheckIntervals, type UpdateCheckInterval } from "#lib/updateSchedule";
   import UpdateIntervalSlider from "#lib/components/UpdateIntervalSlider.svelte";
+  import { LogViewer } from "#lib/components/index.js";
+  import { applyLoggingConfig, getLogVerbosity, getUtcOffsetMinutes, GLOBAL_LOG_ID, isLoggingEnabled, type LogVerbosity } from "#lib/logging/index.ts";
   import { allPackageManagers } from "../../lib/packageManagers/index.js";
   import ProfilesSection from "./ProfilesSection.svelte";
   import { backupCatalog, getActiveProfile, loadCatalog, restoreFromBackup, restoreProfilesFromBackup, updateProfileApps } from "#lib/profiles/storage";
@@ -34,6 +36,20 @@ import { locale, locales, t } from "#lib/i18n";
   let portableDirectory = $state("");
   let updateCheckInterval = $state<UpdateCheckInterval>("disabled");
   let releaseNotesTranslationEnabled = $state(false);
+  let loggingEnabled = $state(true);
+  let loggingMaxFileSizeMb = $state(5);
+  let loggingMaxRotatedFiles = $state(5);
+  let loggingAutoClearEnabled = $state(false);
+  let loggingAutoClearDays = $state(30);
+  let loggingVerbosity = $state<LogVerbosity>("info");
+  let loggingUtcOffsetMinutes = $state<number | null>(null);
+  const utcOffsetOptions = Array.from({ length: 27 }, (_, index) => -720 + index * 60);
+
+  function formatUtcOffset(minutes: number): string {
+    const sign = minutes < 0 ? "-" : "+";
+    const absolute = Math.abs(minutes);
+    return `UTC${sign}${String(Math.floor(absolute / 60)).padStart(2, "0")}:${String(absolute % 60).padStart(2, "0")}`;
+  }
   let releaseNotesTranslationLanguage = $state("en");
   let translationCacheStatus = $state("");
   type InstallerCacheInfo = {
@@ -671,6 +687,13 @@ import { locale, locales, t } from "#lib/i18n";
     updateCheckInterval = normalizeUpdateCheckInterval(getSetting("plugins.updateChecks.interval"));
     releaseNotesTranslationEnabled = getSetting("plugins.releaseNotes.enabled") === true;
     releaseNotesTranslationLanguage = (getSetting("plugins.releaseNotes.language") as string) || "en";
+    loggingEnabled = isLoggingEnabled();
+    loggingMaxFileSizeMb = Number(getSetting("plugins.logging.maxFileSizeMb") ?? 5);
+    loggingMaxRotatedFiles = Number(getSetting("plugins.logging.maxRotatedFiles") ?? 5);
+    loggingAutoClearEnabled = getSetting("plugins.logging.autoClearEnabled") === true;
+    loggingAutoClearDays = Number(getSetting("plugins.logging.autoClearDays") ?? 30);
+    loggingVerbosity = getLogVerbosity();
+    loggingUtcOffsetMinutes = getUtcOffsetMinutes();
     try {
       startOnLogin = await invoke<boolean>("host_autostart_status");
     } catch (cause) {
@@ -787,6 +810,46 @@ import { locale, locales, t } from "#lib/i18n";
       return;
     }
     releaseNotesTranslationConfirmOpen = true;
+  }
+
+  async function saveLoggingSetting(path: string, value: string | number | boolean | null): Promise<void> {
+    await setSetting(path, value);
+    await applyLoggingConfig();
+  }
+
+  async function setLoggingUtcOffsetMinutes(value: number | null): Promise<void> {
+    loggingUtcOffsetMinutes = value;
+    await saveLoggingSetting("plugins.logging.utcOffsetMinutes", value);
+  }
+
+  async function setLoggingEnabled(enabled: boolean): Promise<void> {
+    loggingEnabled = enabled;
+    await saveLoggingSetting("plugins.logging.enabled", enabled);
+  }
+
+  async function setLoggingMaxFileSizeMb(value: number): Promise<void> {
+    loggingMaxFileSizeMb = Math.min(100, Math.max(1, Math.round(value) || 5));
+    await saveLoggingSetting("plugins.logging.maxFileSizeMb", loggingMaxFileSizeMb);
+  }
+
+  async function setLoggingMaxRotatedFiles(value: number): Promise<void> {
+    loggingMaxRotatedFiles = Math.min(20, Math.max(1, Math.round(value) || 5));
+    await saveLoggingSetting("plugins.logging.maxRotatedFiles", loggingMaxRotatedFiles);
+  }
+
+  async function setLoggingAutoClearEnabled(enabled: boolean): Promise<void> {
+    loggingAutoClearEnabled = enabled;
+    await saveLoggingSetting("plugins.logging.autoClearEnabled", enabled);
+  }
+
+  async function setLoggingAutoClearDays(value: number): Promise<void> {
+    loggingAutoClearDays = Math.min(365, Math.max(1, Math.round(value) || 30));
+    await saveLoggingSetting("plugins.logging.autoClearDays", loggingAutoClearDays);
+  }
+
+  async function setLoggingVerbosity(level: LogVerbosity): Promise<void> {
+    loggingVerbosity = level;
+    await saveLoggingSetting("plugins.logging.verbosity", level);
   }
 
   async function setReleaseNotesTranslationEnabled(enabled: boolean): Promise<void> {
@@ -1348,6 +1411,105 @@ import { locale, locales, t } from "#lib/i18n";
           {/if}
         </div>
       </section>
+      <section class="settings-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="logging-heading" style="margin-top: 24px;">
+        <h2 id="logging-heading" class="md-typescale-title-medium"><span class="ms section-icon" aria-hidden="true">history</span>{t("settingsPage.loggingHeading")}</h2>
+        <div class="group-body">
+          <p>{t("settingsPage.loggingIntro")}</p>
+
+          <div class="logging-section">
+            <div class="logging-feature">
+              <div class="feature-header">
+                <md-switch selected={loggingEnabled} disabled={!ready || busy} onchange={(event: Event) => run(() => setLoggingEnabled((event.currentTarget as HTMLElement & { selected: boolean }).selected))} aria-label={t("settingsPage.loggingPerAppTitle")}></md-switch>
+                <div>
+                  <div class="feature-title">{t("settingsPage.loggingPerAppTitle")}</div>
+                  <div class="feature-secondary">{t("settingsPage.loggingPerAppSecondary")}</div>
+                </div>
+              </div>
+              <div class="feature-desc">{t("settingsPage.loggingPerAppDesc")}</div>
+            </div>
+          </div>
+
+          <div class="logging-section">
+            <div class="logging-config-grid">
+              <div class="config-item">
+                <label class="config-label">{t("settingsPage.loggingMaxFileSize")}</label>
+                <div class="config-input-group">
+                  <input type="number" min="1" max="100" value={loggingMaxFileSizeMb} disabled={!ready || busy} onchange={(event: Event) => run(() => setLoggingMaxFileSizeMb(Number((event.currentTarget as HTMLInputElement).value)))} />
+                  <span class="config-unit">{t("settingsPage.loggingMaxFileSizeUnit")}</span>
+                </div>
+                <div class="config-hint">{t("settingsPage.loggingMaxFileSizeHint")}</div>
+              </div>
+              <div class="config-item">
+                <label class="config-label">{t("settingsPage.loggingMaxRotatedFiles")}</label>
+                <div class="config-input-group">
+                  <input type="number" min="1" max="20" value={loggingMaxRotatedFiles} disabled={!ready || busy} onchange={(event: Event) => run(() => setLoggingMaxRotatedFiles(Number((event.currentTarget as HTMLInputElement).value)))} />
+                  <span class="config-unit">{t("settingsPage.loggingMaxRotatedFilesUnit")}</span>
+                </div>
+                <div class="config-hint">{t("settingsPage.loggingMaxRotatedFilesHint")}</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="logging-section">
+            <div class="logging-feature">
+              <div class="feature-header">
+                <md-switch selected={loggingAutoClearEnabled} disabled={!ready || busy} onchange={(event: Event) => run(() => setLoggingAutoClearEnabled((event.currentTarget as HTMLElement & { selected: boolean }).selected))} aria-label={t("settingsPage.loggingAutoClearTitle")}></md-switch>
+                <div>
+                  <div class="feature-title">{t("settingsPage.loggingAutoClearTitle")}</div>
+                  <div class="feature-secondary">{t("settingsPage.loggingAutoClearSecondary")}</div>
+                </div>
+              </div>
+              <div class="auto-clear-input">
+                <input type="number" min="1" max="365" value={loggingAutoClearDays} disabled={!ready || busy || !loggingAutoClearEnabled} onchange={(event: Event) => run(() => setLoggingAutoClearDays(Number((event.currentTarget as HTMLInputElement).value)))} />
+                <span>{t("settingsPage.loggingAutoClearDaysUnit")}</span>
+              </div>
+              <div class="feature-desc">{t("settingsPage.loggingAutoClearDesc")}</div>
+            </div>
+          </div>
+
+          <div class="logging-section">
+            <label class="config-label">{t("settingsPage.loggingVerbosityLabel")}</label>
+            <div class="verbosity-options">
+              <label class="verbosity-option">
+                <input type="radio" name="log-verbosity" value="info" checked={loggingVerbosity === "info"} disabled={!ready || busy} onchange={() => run(() => setLoggingVerbosity("info"))} />
+                <div class="verbosity-content">
+                  <span class="verbosity-title">{t("settingsPage.loggingVerbosityInfoTitle")}</span>
+                  <span class="verbosity-desc">{t("settingsPage.loggingVerbosityInfoDesc")}</span>
+                </div>
+              </label>
+              <label class="verbosity-option">
+                <input type="radio" name="log-verbosity" value="debug" checked={loggingVerbosity === "debug"} disabled={!ready || busy} onchange={() => run(() => setLoggingVerbosity("debug"))} />
+                <div class="verbosity-content">
+                  <span class="verbosity-title">{t("settingsPage.loggingVerbosityDebugTitle")}</span>
+                  <span class="verbosity-desc">{t("settingsPage.loggingVerbosityDebugDesc")}</span>
+                </div>
+              </label>
+              <label class="verbosity-option">
+                <input type="radio" name="log-verbosity" value="trace" checked={loggingVerbosity === "trace"} disabled={!ready || busy} onchange={() => run(() => setLoggingVerbosity("trace"))} />
+                <div class="verbosity-content">
+                  <span class="verbosity-title">{t("settingsPage.loggingVerbosityTraceTitle")}</span>
+                  <span class="verbosity-desc">{t("settingsPage.loggingVerbosityTraceDesc")}</span>
+                </div>
+              </label>
+            </div>
+          </div>
+
+          <div class="logging-section">
+            <md-outlined-select label={t("settingsPage.loggingTimezoneLabel")} value={loggingUtcOffsetMinutes === null ? "system" : String(loggingUtcOffsetMinutes)} disabled={!ready || busy} onchange={(event: Event) => { const value = (event.currentTarget as HTMLInputElement).value; run(() => setLoggingUtcOffsetMinutes(value === "system" ? null : Number(value))); }}>
+              <md-select-option value="system"><div slot="headline">{t("settingsPage.loggingTimezoneSystem")}</div></md-select-option>
+              {#each utcOffsetOptions as minutes (minutes)}
+                <md-select-option value={String(minutes)}><div slot="headline">{formatUtcOffset(minutes)}</div></md-select-option>
+              {/each}
+            </md-outlined-select>
+          </div>
+
+          <div class="logging-section logs-viewer-section">
+            <h3 class="logs-viewer-title">{t("settingsPage.loggingGlobalAuditLogTitle")}</h3>
+            <p class="logs-viewer-desc">{t("settingsPage.loggingGlobalAuditLogDesc")}</p>
+            <LogViewer appId={GLOBAL_LOG_ID} appName={t("settingsPage.loggingGlobalAuditLogAppName")} />
+          </div>
+        </div>
+      </section>
       {/if}<!-- end showAdvancedSettings -->
       {#if busy}<p role="status" class="busy-status">{t("settingsPage.working")}</p>{/if}
   </section>
@@ -1483,4 +1645,51 @@ import { locale, locales, t } from "#lib/i18n";
   md-icon.adv-chevron { display: inline-block; transition: transform .2s ease; }
   md-icon.adv-chevron.expanded { transform: rotate(180deg); }
   .group-body :global(md-outlined-text-field), .group-body :global(md-outlined-select) { display: flex; margin: 16px 0; }
+  .setting-label { display: flex; flex-direction: column; gap: 6px; margin: 16px 0; color: var(--text); font-size: 14px; }
+  .setting-label input { padding: 8px 12px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface-muted); color: var(--text); font-size: 14px; }
+  .setting-label input:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .radio-group { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
+  .radio-label { display: flex; align-items: center; gap: 8px; cursor: pointer; color: var(--text); font-size: 14px; }
+  .radio-label input { cursor: pointer; }
+  .radio-label span { user-select: none; }
+
+  .logging-section { margin: 20px 0; padding: 16px; background: var(--surface-muted); border-radius: 12px; }
+  .logging-section:first-of-type { margin-top: 0; }
+  .logs-viewer-section { margin-top: 24px; padding: 20px; }
+  .logs-viewer-title { color: var(--text); font-weight: 600; font-size: 15px; margin: 0 0 4px 0; }
+  .logs-viewer-desc { color: var(--muted); font-size: 13px; margin: 0 0 16px 0; }
+
+
+  .logging-feature { display: flex; flex-direction: column; gap: 12px; }
+  .feature-header { display: flex; align-items: flex-start; gap: 12px; }
+  .feature-header md-switch { flex: 0 0 auto; }
+  .feature-title { color: var(--text); font-weight: 500; font-size: 15px; }
+  .feature-secondary { color: var(--muted); font-size: 13px; margin-top: 2px; }
+  .feature-desc { color: var(--muted); font-size: 13px; line-height: 1.4; }
+
+  .auto-clear-input { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+  .auto-clear-input input { width: 60px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface); color: var(--text); font-size: 14px; }
+  .auto-clear-input span { color: var(--text); font-size: 14px; }
+
+  .logging-config-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .config-item { display: flex; flex-direction: column; gap: 8px; }
+  .config-label { color: var(--text); font-weight: 500; font-size: 14px; }
+  .config-input-group { display: flex; align-items: center; gap: 8px; }
+  .config-input-group input { width: 100%; padding: 8px 12px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface); color: var(--text); font-size: 14px; }
+  .config-input-group input:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .config-unit { color: var(--muted); font-size: 13px; }
+  .config-hint { color: var(--muted); font-size: 12px; line-height: 1.3; }
+
+  .verbosity-options { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+  .verbosity-option { display: flex; align-items: flex-start; gap: 12px; padding: 12px; cursor: pointer; border-radius: 8px; border: 1px solid transparent; transition: background-color 0.2s, border-color 0.2s; }
+  .verbosity-option:hover { background: var(--surface); }
+  .verbosity-option input { flex: 0 0 auto; margin-top: 3px; cursor: pointer; }
+  .verbosity-content { display: flex; flex-direction: column; gap: 2px; }
+  .verbosity-title { color: var(--text); font-weight: 500; font-size: 14px; }
+  .verbosity-desc { color: var(--muted); font-size: 12px; }
+
+  @media (max-width: 600px) {
+    .logging-config-grid { grid-template-columns: 1fr; }
+    .auto-clear-input { flex-wrap: wrap; }
+  }
 </style>
