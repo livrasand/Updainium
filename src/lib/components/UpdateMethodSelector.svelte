@@ -1,0 +1,107 @@
+<script lang="ts">
+  import { PackageManagerName } from "../packageManagers";
+  import type { DetectionResult, PackageManagerName as PM } from "../packageManagers";
+  import PackageManagerBadge from "./PackageManagerBadge.svelte";
+  import { sourceDisplay } from "../providers/display";
+
+  type PackageManagerNameType = PM;
+
+  export let detectedManagers: DetectionResult[] = [];
+  export let sourceUrl: string;
+  export let sourceVersion: string | null = null;
+  export let selectedMethod: PackageManagerNameType | "source" = "source";
+  export let onMethodChange: (method: PackageManagerNameType | "source") => void = () => {};
+
+  const hasMultipleSources = detectedManagers.length > 0;
+  $: sourceInfo = sourceDisplay(sourceUrl);
+</script>
+
+{#if hasMultipleSources}
+  <div class="method-selector">
+    <div class="label">Choose update method:</div>
+    <div class="methods">
+      <label class="method-option">
+        <input
+          type="radio"
+          name="update-method"
+          value="source"
+          checked={selectedMethod === "source"}
+          on:change={() => onMethodChange("source")}
+        />
+        <div class="method-label">Download from {sourceInfo.name} (v{sourceVersion})</div>
+      </label>
+
+      {#each detectedManagers as manager (manager.packageManager)}
+        <label class="method-option">
+          <input
+            type="radio"
+            name="update-method"
+            value={manager.packageManager}
+            checked={selectedMethod === manager.packageManager}
+            on:change={() => onMethodChange(manager.packageManager)}
+          />
+          <div class="method-label">
+            <span>{manager.packageManager}</span>
+            {#if manager.version}
+              <span class="version">v{manager.version}</span>
+            {/if}
+          </div>
+        </label>
+      {/each}
+    </div>
+  </div>
+{/if}
+
+<style>
+  .method-selector {
+    margin: 16px 0;
+  }
+
+  .label {
+    font-weight: 500;
+    margin-bottom: 12px;
+    font-size: 14px;
+  }
+
+  .methods {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .method-option {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px;
+    border-radius: 8px;
+    border: 1px solid var(--md-sys-color-outline-variant);
+    cursor: pointer;
+    transition: all 0.2s ease;
+  }
+
+  .method-option:hover {
+    background-color: var(--md-sys-color-surface-container-low);
+  }
+
+  .method-option input[type="radio"] {
+    cursor: pointer;
+  }
+
+  .method-option input[type="radio"]:checked ~ .method-label {
+    font-weight: 500;
+  }
+
+  .method-label {
+    flex: 1;
+    font-size: 14px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .version {
+    font-size: 12px;
+    color: var(--md-sys-color-on-surface-variant);
+  }
+</style>

@@ -9,6 +9,7 @@
   import { cacheGists, clearCachedGists, readCachedGists, chooseMainBackup, type Gist, type GistRevision } from "#lib/gists";
   import { getSetting, getSettings, loadSettings, setSetting, updateSettings, type Settings } from "#lib/settings.svelte";
   import { normalizeUpdateCheckInterval, updateCheckIntervals, type UpdateCheckInterval } from "#lib/updateSchedule";
+  import { allPackageManagers } from "../../lib/packageManagers/index.js";
   import { showSnackbar } from "#lib/snackbar.svelte";
   import type { PackageKitRoles } from "#lib/packagekit";
   import { clearReleaseNotesTranslationCache, preloadTranslationModel } from "#lib/releaseNotes";
@@ -24,6 +25,8 @@ import { locale, locales, t } from "#lib/i18n";
   let cliToolPath = $state("");
   let cliToolUnavailable = $state(false);
   let installDebWithCommand = $state(false);
+  let packageManagerDefault = $state<"source" | "package-manager">("source");
+  let disabledPackageManagers = $state<string[]>([]);
   let autoLaunchAfterDownload = $state(true);
   let portableDirectory = $state("");
   let updateCheckInterval = $state<UpdateCheckInterval>("disabled");
@@ -665,6 +668,8 @@ import { locale, locales, t } from "#lib/i18n";
       showSnackbar(messageOf(cause), 6000, "error");
     }
     installDebWithCommand = getSettings().installDebWithCommand;
+    packageManagerDefault = getSettings().packageManagerDefault;
+    disabledPackageManagers = getSettings().disabledPackageManagers;
     autoLaunchAfterDownload = getSetting("plugins.autoLaunchAfterDownload") !== false;
     try {
       const configured = getSetting("plugins.portableDirectory");
@@ -702,6 +707,19 @@ import { locale, locales, t } from "#lib/i18n";
     await updateSettings((current) => ({ ...current, installDebWithCommand: enabled }));
     installDebWithCommand = enabled;
     showSnackbar(t(enabled ? "settingsPage.installDebWithCommandEnabled" : "settingsPage.installDebWithCommandDisabled"));
+  }
+
+  async function setPackageManagerDefault(value: "source" | "package-manager"): Promise<void> {
+    await updateSettings((current) => ({ ...current, packageManagerDefault: value }));
+    packageManagerDefault = value;
+  }
+
+  async function setPackageManagerEnabled(name: string, enabled: boolean): Promise<void> {
+    const next = enabled
+      ? disabledPackageManagers.filter((item) => item !== name)
+      : [...disabledPackageManagers, name];
+    await updateSettings((current) => ({ ...current, disabledPackageManagers: next }));
+    disabledPackageManagers = next;
   }
 
   async function setAutoLaunchAfterDownload(enabled: boolean): Promise<void> {
@@ -966,6 +984,23 @@ import { locale, locales, t } from "#lib/i18n";
             </div>
           </div>
         </div>
+      </section>
+      <section class="settings-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="package-managers-heading" style="margin-top: 24px;">
+        <h2 id="package-managers-heading" class="md-typescale-title-medium"><span class="ms section-icon" aria-hidden="true">inventory_2</span>{t("settingsPage.packageManagers")}</h2>
+        <p class="section-guide">{t("guide.packageManagers")}</p>
+        <md-outlined-select label={t("settingsPage.packageManagerDefault")} value={packageManagerDefault} disabled={!ready || busy} onchange={(event: Event) => run(() => setPackageManagerDefault((event.currentTarget as HTMLInputElement).value as "source" | "package-manager"))}>
+          <md-select-option value="source"><div slot="headline">{t("settingsPage.packageManagerDefaultSource")}</div></md-select-option>
+          <md-select-option value="package-manager"><div slot="headline">{t("settingsPage.packageManagerDefaultPackageManager")}</div></md-select-option>
+        </md-outlined-select>
+        {#each allPackageManagers as manager (manager)}
+          <!-- svelte-ignore a11y_label_has_associated_control -->
+          <label class="setting-row">
+            <span class="setting-copy">
+              <strong>{manager}</strong>
+            </span>
+            <md-switch selected={!disabledPackageManagers.includes(manager)} disabled={!ready || busy} onchange={(event: Event) => run(() => setPackageManagerEnabled(manager, (event.currentTarget as HTMLElement & { selected: boolean }).selected))} aria-label={manager}></md-switch>
+          </label>
+        {/each}
       </section>
       <!-- Advanced settings toggle -->
       <div class="advanced-settings-toggle-row" style="margin-top: 32px;">

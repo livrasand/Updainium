@@ -22,3 +22,4 @@ vite.config.ts.timestamp-*
 
 # Tauri sidecar binaries
 /src-tauri/binaries/
+CLAUDE.md
