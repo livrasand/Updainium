@@ -13,6 +13,8 @@
   import "github-markdown-css";
   import { formats, isValidAssetPattern, matchingPatternAssets, type AssetPatternMode, type Platform } from "#lib/assets";
   import { isAppImageAsset, isDebAsset, isPortableSource, isRpmAsset, type TrackedSource } from "#lib/catalog";
+  import { PackageManagerBadge, UpdateSourcesCard, UpdateMethodSelector } from "../lib/components/index.js";
+  import { allPackageManagers, detector, executor, UpdatePreferencesManager, UpdateMethodStorage, type DetectionResult, type PackageManagerName } from "../lib/packageManagers/index.js";
 import { translateReleaseNotes } from "#lib/releaseNotes";
   import { isIgnored, getUpdateChannel } from "#lib/updateChannels";
   import { findReleaseWithAsset, orderedReleases, pickRelease, selectReleaseAsset } from "#lib/releaseCheck";
@@ -108,6 +110,9 @@ import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
   let checking = $state<string[]>([]);
   let downloading = $state<string | null>(null);
   let updateAllInProgress = $state(false);
+  let detectedManagers = $state<DetectionResult[]>([]);
+  let isDetectingManagers = $state(false);
+  let selectedUpdateMethod = $state<PackageManagerName | "source">("source");
   let updateAllProgress = $state<any>(null);
   let verifying = $state<string | null>(null);
   let uninstalling = $state<string | null>(null);
@@ -594,6 +599,51 @@ const downloadStatusLabel = $derived(
       localStorage.setItem(resumeStorageKey, JSON.stringify(resumeSessions));
     } catch (error) {
       showSnackbar(t("errors.couldNotSaveResume", { error: messageOf(error) }), 6000, "error");
+    }
+  });
+
+  async function detectPackageManagers() {
+    if (!selectedSource) {
+      detectedManagers = [];
+      return;
+    }
+
+    isDetectingManagers = true;
+    try {
+      const packageName = selectedSource.repo.split("/").pop() || "";
+      const settings = getSettings();
+      const enabledManagers = allPackageManagers.filter((manager) => !settings.disabledPackageManagers.includes(manager));
+      const results = await detector.detect(packageName, enabledManagers);
+      detectedManagers = results;
+
+      const stored = UpdateMethodStorage.loadPreferredMethod(selectedSource.id);
+      if (stored && (stored === "source" || results.some((result) => result.packageManager === stored))) {
+        selectedUpdateMethod = stored;
+      } else if (settings.packageManagerDefault === "package-manager" && results.length > 0) {
+        selectedUpdateMethod = results[0].packageManager;
+      } else {
+        selectedUpdateMethod = "source";
+      }
+    } catch (error) {
+      console.error("Package manager detection failed:", error);
+      detectedManagers = [];
+    } finally {
+      isDetectingManagers = false;
+    }
+  }
+
+  function handleUpdateMethodChange(method: PackageManagerName | "source") {
+    selectedUpdateMethod = method;
+    if (selectedSource) {
+      UpdateMethodStorage.savePreferredMethod(selectedSource.id, method);
+    }
+  }
+
+  $effect(() => {
+    if (selectedSourceId) {
+      detectPackageManagers();
+    } else {
+      detectedManagers = [];
     }
   });
 
@@ -1919,7 +1969,53 @@ const downloadStatusLabel = $derived(
     return { apps, page: 1, pageSize: 100, total: apps.length, hasMore: false };
   }
 
+  async function updateWithPackageManager(source: TrackedSource, manager: PackageManagerName): Promise<void> {
+    if (downloading || uninstalling) return;
+    const appName = source.repo.split("/").pop() || source.repo;
+    const [found] = await detector.detect(appName, [manager]);
+    if (!found) {
+      setSourceError(source.id, t("packageManager.notDetected", { manager }));
+      return;
+    }
+    if (!(await requestConfirm(t("packageManager.confirm", { appName, manager }), { actionLabel: t("actions.update") }))) return;
+
+    downloading = source.id;
+    try {
+      await executor.update(manager, appName);
+      const [installed] = await detector.detect(appName, [manager]);
+      const version = installed?.version ?? null;
+      if (version) installedVersions[source.id] = version;
+      const updated = UpdatePreferencesManager.recordUpdateAttempt(
+        {
+          ...source,
+          error: "",
+          lastKnownInstalledVersion: version ?? source.lastKnownInstalledVersion,
+          installedVersionSource: version ? "detected" : source.installedVersionSource,
+        },
+        manager,
+        true,
+      );
+      sources = sources.map((item) => (item.id === source.id ? updated : item));
+      await persistSources();
+      showSnackbar(t("packageManager.updated", { appName, manager }));
+    } catch (error) {
+      const message = messageOf(error);
+      sources = sources.map((item) =>
+        item.id === source.id ? UpdatePreferencesManager.recordUpdateAttempt(item, manager, false) : item,
+      );
+      await persistSources();
+      setSourceError(source.id, t("packageManager.failed", { appName, manager, error: message }));
+    } finally {
+      downloading = null;
+    }
+  }
+
   async function downloadAndOpen(source: TrackedSource): Promise<void> {
+    const preferredMethod = UpdateMethodStorage.loadPreferredMethod(source.id);
+    if (preferredMethod && preferredMethod !== "source") {
+      await updateWithPackageManager(source, preferredMethod);
+      return;
+    }
     if (!source.assetUrl || downloading || uninstalling) return;
     downloading = source.id;
     downloadPaused = false;
@@ -2746,7 +2842,7 @@ const downloadStatusLabel = $derived(
           <div class="detail-identity">
             <!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions -->
             <md-icon-button type="button" aria-label={t("dialogs.backToApps")} data-tooltip={t("dialogs.backToApps")} onclick={() => (selectedSourceId = null)}><md-icon>arrow_back</md-icon></md-icon-button>
-            <div class="detail-avatar" aria-hidden="true">
+            <div class="detail-avatar" class:has-icon={Boolean(selectedSource.iconUrl)} aria-hidden="true">
               {selectedSource.repo.split("/").at(-1)?.slice(0, 1).toUpperCase() ?? "A"}
               {#if selectedSource.iconUrl}
                 <img src={selectedSource.iconUrl} alt="" onerror={(event) => event.currentTarget.setAttribute("hidden", "")} />
@@ -2813,6 +2909,14 @@ const downloadStatusLabel = $derived(
               <md-text-button class="reopen-downloaded" type="button" onclick={() => reopenDownloaded(selectedSource)}><md-icon slot="icon">folder_open</md-icon>{t("actions.reopenDownloaded")}</md-text-button>
             {/if}
           </section>
+          <UpdateSourcesCard
+            detectedManagers={detectedManagers}
+            sourceUrl={selectedSource.url}
+            sourceVersion={selectedSource.version}
+            selectedMethod={selectedUpdateMethod}
+            onMethodChange={handleUpdateMethodChange}
+            isDetecting={isDetectingManagers}
+          />
 {#if selectedSource.version && selectedSource.version !== t("cards.unversionedRelease")}
             <section class="detail-card release-notes-card" aria-label={t("detail.releaseNotes")}>
               <div class="detail-section-label">{t("detail.releaseNotes")}</div>
@@ -2959,6 +3063,13 @@ const downloadStatusLabel = $derived(
                   </Button>
                 </div>
               {:else}
+                <UpdateMethodSelector
+                  detectedManagers={detectedManagers}
+                  sourceUrl={selectedSource.url}
+                  sourceVersion={selectedSource.version}
+                  selectedMethod={selectedUpdateMethod}
+                  onMethodChange={handleUpdateMethodChange}
+                />
                 <Button class="detail-download" variant="text" type="button" onclick={() => downloadAndOpen(selectedSource)} disabled={downloading !== null || uninstalling !== null}>
                   <svg xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px" fill="currentColor" aria-hidden="true"><path d="M480-320 280-520l56-58 104 104v-326h80v326l104-104 56 58-200 200ZM240-160q-33 0-56.5-23.5T160-240v-120h80v120h480v-120h80v120q0 33-23.5 56.5T720-160H240Z"/></svg>
                   {t("actions.downloadAsset")}
@@ -3551,9 +3662,10 @@ const downloadStatusLabel = $derived(
   .avatar-open-button { display: block; padding: 0; border: 0; border-radius: 16px; background: transparent; cursor: pointer; }
   .avatar-open-button:focus-visible { outline: 3px solid var(--md-sys-color-secondary); outline-offset: 3px; }
   .app-avatar { position: relative; display: grid; width: 52px; height: 52px; flex: 0 0 auto; place-items: center; border-radius: 16px; background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); font-size: 21px; font-weight: 500; }
-  .app-avatar.has-icon { background: transparent; }
+  .app-avatar.has-icon { background: var(--md-sys-color-surface-container-highest); color: transparent; }
   .app-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 16px; object-fit: contain; }
   .detail-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
+  .detail-avatar.has-icon { background: var(--md-sys-color-surface-container-highest); color: transparent; }
   .app-details { min-width: 0; flex: 1; }
   .app-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .app-name { display: block; overflow: hidden; margin: 0; color: var(--md-sys-color-on-surface); font-size: 16px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }

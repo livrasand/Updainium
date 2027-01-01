@@ -18,6 +18,7 @@ mod github;
 mod host;
 pub mod ipc;
 mod packagekit;
+mod package_managers;
 mod portable;
 mod process;
 use sha2::{Digest, Sha256};
@@ -380,7 +381,9 @@ pub fn run() {
             packagekit::packagekit_installed_version,
             packagekit::packagekit_install_files,
             packagekit::packagekit_remove_packages,
-            packagekit::packagekit_update_packages
+            packagekit::packagekit_update_packages,
+            package_managers::detect_package_manager,
+            package_managers::update_package_manager
         ])
         .manage(DownloadsState::default())
         .run(tauri::generate_context!())

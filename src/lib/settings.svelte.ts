@@ -9,6 +9,8 @@ export type Settings = {
   backgroundEnabled: boolean;
   startOnLogin: boolean;
   installDebWithCommand: boolean;
+  packageManagerDefault: "source" | "package-manager";
+  disabledPackageManagers: string[];
   mainBackups: Record<string, string>;
   plugins: Record<string, unknown>;
 };
@@ -28,6 +30,8 @@ export function createDefaultSettings(): Settings {
     backgroundEnabled: false,
     startOnLogin: false,
     installDebWithCommand: false,
+    packageManagerDefault: "source",
+    disabledPackageManagers: [],
     mainBackups: {},
     plugins: {},
   };
@@ -53,6 +57,10 @@ function parseSettings(input: unknown): Settings {
     backgroundEnabled: input.backgroundEnabled === true,
     startOnLogin: input.startOnLogin === true,
     installDebWithCommand: input.installDebWithCommand === true,
+    packageManagerDefault: input.packageManagerDefault === "package-manager" ? "package-manager" : "source",
+    disabledPackageManagers: Array.isArray(input.disabledPackageManagers)
+      ? input.disabledPackageManagers.filter((item): item is string => typeof item === "string")
+      : [],
     mainBackups,
     plugins: record(input.plugins) ? input.plugins : {},
   };

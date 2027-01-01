@@ -391,6 +391,12 @@
     "verificationFailedStatus": "Verification failed",
     "verified": "Verified"
   },
+  "packageManager": {
+    "confirm": "Update {appName} with {manager}? Updainium will run the update command from {manager}.",
+    "updated": "{appName} was updated with {manager}.",
+    "failed": "Could not update {appName} with {manager}: {error}",
+    "notDetected": "{manager} no longer finds this app installed."
+  },
   "settingsPage": {
     "title": "Settings",
     "subtitle": "Manage general preferences, backups, and advanced tools",
@@ -407,6 +413,10 @@
     "background": "Keep running in the background",
     "startOnLogin": "Start when the system starts",
     "updateChecks": "Automatic update checks",
+    "packageManagers": "Package managers",
+    "packageManagerDefault": "Default update source",
+    "packageManagerDefaultSource": "The app's own source (GitHub, GitLab, Codeberg, …)",
+    "packageManagerDefaultPackageManager": "Package manager when available",
     "frequency": "Frequency",
     "releaseNotesTranslation": "Release notes translation",
     "translateReleaseNotes": "Translate release notes locally",
@@ -920,6 +930,7 @@
     "language": "Change the language used in the interface.",
     "appBehavior": "Choose whether Updainium keeps running in the background and how it starts.",
     "updateChecks": "How often Updainium looks for new versions of your apps.",
+    "packageManagers": "Apps installed with a package manager can be updated with it. You confirm every update.",
     "releaseNotesTranslation": "Translate release notes into your language. Optional, for advanced users."
   }
 }

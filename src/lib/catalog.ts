@@ -1,4 +1,5 @@
 import { isPortableAsset, type Architecture, type AssetPatternMode } from "./assets.ts";
+import type { UpdateSource } from "./packageManagers/types.ts";
 
 export type TrackedSource = {
   id: string;
@@ -76,6 +77,13 @@ export type TrackedSource = {
   lastUpdated?: string;
   discontinuedAt?: string;
   archivedAt?: string;
+  preferredUpdateMethod?: UpdateSource;
+  lastUpdateMethod?: UpdateSource;
+  updateMethodHistory?: Array<{
+    method: UpdateSource;
+    date: string;
+    success: boolean;
+  }>;
 };
 
 const architectureValues = ["auto", "x86_64", "aarch64", "x86", "arm"];
