@@ -308,6 +308,19 @@
   :global(:root) { color-scheme: light; }
   :global(html) { background: #fff8ff; }
   :global(html.dark) { color-scheme: dark; background: #151217; }
+  @supports not (backdrop-filter: blur(1px)) {
+    :global(:root) { --glass-fill: var(--md-sys-color-surface-container-high); }
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    :global(:root) { --glass-fill: var(--md-sys-color-surface-container-high); --glass-blur: none; }
+  }
+  :global(.glass) {
+    background: var(--glass-fill);
+    border: 1px solid var(--glass-edge);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 30%, transparent);
+  }
   .app-tooltip {
     position: fixed;
     z-index: 2147483000;
@@ -381,6 +394,9 @@
     --state-warning-container: #ffdcae;
     --state-info: #1f5a8c;
     --state-info-container: #d6e7f9;
+    --glass-fill: color-mix(in srgb, var(--md-sys-color-surface-container-high) 86%, transparent);
+    --glass-edge: color-mix(in srgb, var(--md-sys-color-outline-variant) 70%, transparent);
+    --glass-blur: blur(20px) saturate(150%);
 
     --md-ref-typeface-brand: "Roboto", sans-serif;
     --md-ref-typeface-plain: "Roboto", sans-serif;

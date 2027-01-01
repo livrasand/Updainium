@@ -3344,7 +3344,7 @@ const downloadStatusLabel = $derived(
       <div class="list-heading">
         <div class="list-heading-title"><h2 class="md-typescale-title-medium">{t("library.yourLibrary")}</h2><span class="list-count">{selectionMode ? t("library.selectedCount", { count: selectedAppIds.size }) : t("library.appCount", { count: visibleSources.length })}</span></div>
         <div class="search-and-controls">
-          <div class="search-box">
+          <div class="search-box glass">
             <label class="search-input">
               <span class="ms" aria-hidden="true">search</span>
               <input bind:value={filter} placeholder={t("library.search")} aria-label={t("library.search")} />
@@ -3540,7 +3540,7 @@ const downloadStatusLabel = $derived(
 
   {#if showFilterSheet}
     <button class="bottom-sheet-overlay" onclick={closeFilterSheet} aria-label={t("dialogs.closeFilterSheet")}></button>
-    <section class="bottom-sheet filter-sheet" aria-labelledby="filter-title">
+    <section class="bottom-sheet glass filter-sheet" aria-labelledby="filter-title">
       <div class="sheet-header">
         <h2 id="filter-title">{t("dialogs.filterApps")}</h2>
         <!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions -->
@@ -3611,7 +3611,7 @@ const downloadStatusLabel = $derived(
 
 {#if showActionsSheet && selectionMode && selectedAppIds.size > 0}
     <button class="bottom-sheet-overlay" onclick={() => { showActionsSheet = false; }} aria-label={t("dialogs.closeActionsSheet")}></button>
-    <section class="bottom-sheet actions-sheet" aria-labelledby="actions-title">
+    <section class="bottom-sheet glass actions-sheet" aria-labelledby="actions-title">
       <div class="sheet-header">
         <h2 id="actions-title">{t("dialogs.actionsTitle", { count: selectedAppIds.size })}</h2>
         <!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions -->
@@ -3654,7 +3654,7 @@ const downloadStatusLabel = $derived(
 
   {#if tagSheetOpen}
     <button class="bottom-sheet-overlay" onclick={() => (tagSheetOpen = false)} aria-label={t("actions.close")}></button>
-    <section class="bottom-sheet tags-sheet" aria-labelledby="tags-title">
+    <section class="bottom-sheet glass tags-sheet" aria-labelledby="tags-title">
       <div class="sheet-header">
         <h2 id="tags-title">{t("tags.title")}</h2>
         <md-icon-button type="button" onclick={() => (tagSheetOpen = false)} aria-label={t("actions.close")} data-tooltip={t("actions.close")}><md-icon>close</md-icon></md-icon-button>
@@ -3797,7 +3797,7 @@ const downloadStatusLabel = $derived(
   .search-and-controls { display: flex; flex: 1; align-items: center; justify-content: flex-end; gap: var(--space-16); }
   .search-box {
     display: flex; width: min(460px, 100%); height: 56px; align-items: center; justify-content: space-between; gap: var(--space-8);
-    padding: 0 var(--space-8) 0 var(--space-16); border-radius: 28px; background: var(--md-sys-color-surface-container-high); color: var(--md-sys-color-on-surface-variant);
+    padding: 0 var(--space-8) 0 var(--space-16); border-radius: 28px; color: var(--md-sys-color-on-surface-variant);
   }
   .search-input { display: flex; min-width: 0; flex: 1 1 auto; align-items: center; gap: var(--space-16); }
   .search-input > .ms { font-size: 22px; color: var(--md-sys-color-on-surface-variant); }
@@ -4014,7 +4014,7 @@ const downloadStatusLabel = $derived(
   .bottom-sheet-overlay { position: fixed; inset: 0; z-index: 100; margin: 0; padding: 0; border: 0; background: color-mix(in srgb, var(--md-sys-color-scrim) 32%, transparent); animation: fade-in .2s ease-out; cursor: pointer; }
   .bottom-sheet {
     position: fixed; right: 0; bottom: 0; left: 0; z-index: 101; display: flex; max-height: 85vh; flex-direction: column;
-    border-radius: 28px 28px 0 0; background: var(--md-sys-color-surface-container-low); color: var(--md-sys-color-on-surface);
+    border-radius: 28px 28px 0 0; color: var(--md-sys-color-on-surface);
     animation: slide-up .3s cubic-bezier(.2, 0, 0, 1);
   }
   .bottom-sheet::before { align-self: center; width: 32px; height: 4px; margin-top: var(--space-16); border-radius: 999px; background: var(--md-sys-color-on-surface-variant); opacity: .4; content: ""; }
@@ -4156,7 +4156,7 @@ const downloadStatusLabel = $derived(
   .content { width: min(940px, 100%); padding: var(--space-48) var(--space-32) 110px; }
   h1 { font-size: var(--text-title); font-weight: 400; letter-spacing: -.5px; }
   .list-heading { margin: var(--space-24) 0 var(--space-32); }
-  .search-box { width: 100%; height: 58px; border-radius: 28px; background: var(--md-sys-color-surface-container-highest); }
+  .search-box { width: 100%; height: 58px; border-radius: 28px; }
   .search-box input { font-size: var(--text-headline); }
   :global(.app-card) { min-height: 108px; border-radius: 24px; background: var(--md-sys-color-surface-container); }
   :global(.app-card:not(.app-card--selected):hover) { background: var(--md-sys-color-surface-container-high); }

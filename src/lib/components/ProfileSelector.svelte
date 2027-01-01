@@ -77,7 +77,7 @@
   {/if}
 
   {#if isOpen}
-    <div class="profile-menu" role="listbox">
+    <div class="profile-menu glass" role="listbox">
       {#each profiles as profile (profile.id)}
         <button
           class="profile-item"
@@ -164,10 +164,7 @@
     top: 100%;
     left: 0;
     margin-top: var(--space-8);
-    background: var(--md-sys-color-surface);
-    border: 1px solid var(--md-sys-color-outline);
     border-radius: 12px;
-    box-shadow: 0 4px 12px #0003;
     z-index: 1000;
     min-width: 200px;
     max-height: 300px;
