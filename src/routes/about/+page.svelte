@@ -88,37 +88,37 @@
 </dialog>
 
 <style>
-  .content { width: min(880px, 100%); margin: 0 auto; padding: 72px 52px 60px; }
-  .page-heading { display: flex; align-items: center; gap: 15px; margin-bottom: 34px; }
+  .content { width: min(880px, 100%); margin: 0 auto; padding: 72px var(--space-48) var(--space-48); }
+  .page-heading { display: flex; align-items: center; gap: var(--space-16); margin-bottom: var(--space-32); }
   .back-button { display: grid; width: 38px; height: 38px; flex: 0 0 auto; place-items: center; border-radius: 50%; color: var(--text); text-decoration: none; transition: background .16s ease, transform .16s ease; }
   .back-button:hover { background: var(--surface-muted); }
   .back-button:active { transform: translateX(-2px); }
   .back-button svg { width: 23px; height: 23px; fill: currentColor; stroke: none; }
   h1, h2 { margin: 0; color: var(--text); font-weight: 500; }
-  .about-hero { display: grid; justify-items: center; gap: 8px; padding: 36px 24px; border: 1px solid var(--border); border-radius: 24px; background: var(--surface); text-align: center; }
+  .about-hero { display: grid; justify-items: center; gap: var(--space-8); padding: var(--space-32) var(--space-24); border: 1px solid var(--border); border-radius: 24px; background: var(--surface); text-align: center; }
   .about-logo { width: 112px; height: 112px; }
   .about-name { font-size: 28px; letter-spacing: -.5px; }
   .about-version { color: var(--muted); font-size: 14px; }
-  .about-love { margin: 10px 0 0; color: var(--muted); font-size: 14px; }
+  .about-love { margin: var(--space-8) 0 0; color: var(--muted); font-size: 14px; }
   .about-love svg { fill: #e0245e; vertical-align: -3px; }
-  .about-list { display: grid; gap: 10px; margin-top: 24px; }
-  .about-row { display: flex; width: 100%; align-items: center; gap: 16px; padding: 16px 20px; border: 1px solid var(--border); border-radius: 20px; background: var(--surface); color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: background .16s ease, border-color .16s ease; }
+  .about-list { display: grid; gap: var(--space-8); margin-top: var(--space-24); }
+  .about-row { display: flex; width: 100%; align-items: center; gap: var(--space-16); padding: var(--space-16) var(--space-24); border: 1px solid var(--border); border-radius: 20px; background: var(--surface); color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: background .16s ease, border-color .16s ease; }
   .about-row:hover { background: var(--surface-muted); border-color: var(--accent); }
   .about-icon { display: grid; width: 40px; height: 40px; flex: 0 0 auto; place-items: center; border-radius: 12px; background: var(--surface-muted); }
   .about-icon svg { fill: currentColor; }
   .about-symbol { font-size: 24px; color: var(--text); }
-  .about-copy { display: grid; gap: 4px; }
+  .about-copy { display: grid; gap: var(--space-8); }
   .about-copy strong { font-size: 15px; font-weight: 500; }
   .about-copy span { color: var(--muted); font-size: 13px; line-height: 1.45; }
   .about-dialog { width: min(620px, calc(100vw - 40px)); max-height: calc(100vh - 48px); padding: 0; border: 1px solid var(--border); border-radius: 24px; color: var(--text); background: var(--surface-raised); box-shadow: 0 16px 64px #0004; }
   .about-dialog::backdrop { background: #0006; }
-  .about-dialog h2 { padding: 22px 26px 12px; font-size: 20px; }
-  .about-dialog-body { padding: 0 26px; overflow-y: auto; }
-  .about-dialog-body p { margin: 0 0 14px; color: var(--muted); font-size: 14px; line-height: 1.6; text-align: justify; }
-  .about-dialog-actions { display: flex; justify-content: flex-end; padding: 4px 18px 18px; }
+  .about-dialog h2 { padding: var(--space-24) var(--space-24) var(--space-16); font-size: 20px; }
+  .about-dialog-body { padding: 0 var(--space-24); overflow-y: auto; }
+  .about-dialog-body p { margin: 0 0 var(--space-16); color: var(--muted); font-size: 14px; line-height: 1.6; text-align: justify; }
+  .about-dialog-actions { display: flex; justify-content: flex-end; padding: var(--space-8) var(--space-16) var(--space-16); }
   @media (max-width: 760px) {
-    .content { padding: 48px 20px 40px; }
-    .page-heading { margin-bottom: 24px; }
+    .content { padding: var(--space-48) var(--space-24) var(--space-48); }
+    .page-heading { margin-bottom: var(--space-24); }
     .back-button { width: 34px; height: 34px; }
     h1 { font-size: 30px; }
   }

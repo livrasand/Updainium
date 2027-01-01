@@ -924,7 +924,7 @@ import { locale, locales, t } from "#lib/i18n";
         </div>
       </div>
 
-      <section class="settings-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="language-heading" style="margin-bottom: 24px;">
+      <section class="settings-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="language-heading" style="margin-bottom: var(--space-24);">
         <h2 id="language-heading" class="md-typescale-title-medium"><span class="ms section-icon" aria-hidden="true">translate</span>{t("settingsPage.language")}</h2>
         <p class="section-guide">{t("guide.language")}</p>
         <div class="group-body">
@@ -1015,7 +1015,7 @@ import { locale, locales, t } from "#lib/i18n";
           </label>
         {/if}
       </section>
-      <section class="settings-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="update-checks-heading" style="margin-top: 24px;">
+      <section class="settings-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="update-checks-heading" style="margin-top: var(--space-24);">
         <h2 id="update-checks-heading" class="md-typescale-title-medium"><span class="ms section-icon" aria-hidden="true">schedule</span>{t("settingsPage.updateChecks")}</h2>
         <p class="section-guide">{t("guide.updateChecks")}</p>
         <div class="setting-row interval-row">
@@ -1029,7 +1029,7 @@ import { locale, locales, t } from "#lib/i18n";
         </div>
       </section>
       <!-- Advanced settings toggle -->
-      <div class="advanced-settings-toggle-row" style="margin-top: 32px;">
+      <div class="advanced-settings-toggle-row" style="margin-top: var(--space-32);">
         <!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions -->
         <md-outlined-button
           class="adv-toggle"
@@ -1045,7 +1045,7 @@ import { locale, locales, t } from "#lib/i18n";
       </div>
 
       {#if showAdvancedSettings}
-        <section class="settings-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="package-managers-heading" style="margin-top: 24px;">
+        <section class="settings-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="package-managers-heading" style="margin-top: var(--space-24);">
           <h2 id="package-managers-heading" class="md-typescale-title-medium"><span class="ms section-icon" aria-hidden="true">inventory_2</span>{t("settingsPage.packageManagers")}</h2>
           <p class="section-guide">{t("guide.packageManagers")}</p>
           <md-outlined-select label={t("settingsPage.packageManagerDefault")} value={packageManagerDefault} disabled={!ready || busy} onchange={(event: Event) => run(() => setPackageManagerDefault((event.currentTarget as HTMLInputElement).value as "source" | "package-manager"))}>
@@ -1062,7 +1062,7 @@ import { locale, locales, t } from "#lib/i18n";
             </label>
           {/each}
         </section>
-      <section class="settings-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="release-notes-translation-heading" style="margin-top: 24px;">
+      <section class="settings-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="release-notes-translation-heading" style="margin-top: var(--space-24);">
         <h2 id="release-notes-translation-heading" class="md-typescale-title-medium"><span class="ms section-icon" aria-hidden="true">notes</span>{t("settingsPage.releaseNotesTranslation")}</h2>
         <p class="section-guide">{t("guide.releaseNotesTranslation")}</p>
         <div class="group-body">
@@ -1137,11 +1137,11 @@ import { locale, locales, t } from "#lib/i18n";
             <md-outlined-button type="button" disabled={busy} onclick={clearTranslationCache}>{t("settingsPage.clearTranslationCacheBtn")}</md-outlined-button>
           </div>
           {#if translationCacheStatus}
-            <p style="margin: 0 26px 18px; font-size: 13px;">{translationCacheStatus}</p>
+            <p style="margin: 0 var(--space-24) var(--space-16); font-size: 13px;">{translationCacheStatus}</p>
           {/if}
         </div>
       </section>
-      <section class="settings-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="installer-cache-heading" style="margin-top: 24px;">
+      <section class="settings-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="installer-cache-heading" style="margin-top: var(--space-24);">
         <h2 id="installer-cache-heading" class="md-typescale-title-medium"><span class="ms section-icon" aria-hidden="true">download</span>{t("settingsPage.installerCache")}</h2>
         <div class="group-body">
           <p>{t("settingsPage.installerCacheDesc")}</p>
@@ -1169,7 +1169,7 @@ import { locale, locales, t } from "#lib/i18n";
         </div>
       </section>
       {#if linuxPlatform}
-      <section class="settings-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="packagekit-heading" style="margin-top: 24px;">
+      <section class="settings-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="packagekit-heading" style="margin-top: var(--space-24);">
         <h2 id="packagekit-heading" class="md-typescale-title-medium"><span class="ms section-icon" aria-hidden="true">package_2</span>{t("packagekit.title")}</h2>
         <div class="group-body">
           <p>{t("packagekit.subtitle")}</p>
@@ -1178,7 +1178,7 @@ import { locale, locales, t } from "#lib/i18n";
           {:else if !packagekit.available}
             <p role="status" aria-live="polite">{t("packagekit.notAvailable")}</p>
             {#if hostCapabilities?.flatpak}
-              <div class="actions" style="margin-top: 12px;">
+              <div class="actions" style="margin-top: var(--space-16);">
                 <!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions -->
                 <md-filled-tonal-button type="button" disabled={packagekit.busy} onclick={selectAndInstallPackageFiles}>
                   {t("packagekit.installFiles")}
@@ -1189,14 +1189,14 @@ import { locale, locales, t } from "#lib/i18n";
             {/if}
           {:else if packagekit.roles}
             <p role="status" aria-live="polite">{t("packagekit.available")}</p>
-            <ul style="margin: 12px 0 0; padding-left: 22px; color: var(--muted); font-size: 13px;">
+            <ul style="margin: var(--space-16) 0 0; padding-left: var(--space-24); color: var(--muted); font-size: 13px;">
               <li>{packagekit.roles.resolve ? t("packagekit.resolve") : t("packagekit.notSupported")}</li>
               <li>{packagekit.roles.installFiles ? t("packagekit.installFiles") : t("packagekit.notSupported")}</li>
               <li>{packagekit.roles.removePackages ? t("packagekit.removePackages") : t("packagekit.notSupported")}</li>
               <li>{packagekit.roles.updatePackages ? t("packagekit.updatePackages") : t("packagekit.notSupported")}</li>
             </ul>
             <md-outlined-text-field label={t("packagekit.packageNameLabel")} disabled={packagekit.busy} autocomplete="off" spellcheck="false" value={packageQuery} oninput={(event: Event) => { packageQuery = (event.currentTarget as HTMLInputElement).value as typeof packageQuery; }}></md-outlined-text-field>
-            <div class="actions" style="margin-top: 16px;">
+            <div class="actions" style="margin-top: var(--space-16);">
               <!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions -->
               <md-filled-tonal-button type="button" disabled={packagekit.busy || !packagekit.roles?.resolve || !packageQuery.trim()} onclick={() => void resolvePackage(packageQuery.trim())}>
                 {t("packagekit.resolve")}
@@ -1220,22 +1220,22 @@ import { locale, locales, t } from "#lib/i18n";
             </div>
           {/if}
           {#if packagekit.status === "in-progress"}
-            <p role="status" aria-live="polite" style="margin-top: 12px;">{packagekit.operation}</p>
+            <p role="status" aria-live="polite" style="margin-top: var(--space-16);">{packagekit.operation}</p>
           {:else if packagekit.status === "success"}
-            <p role="status" aria-live="polite" style="margin-top: 12px; color: var(--accent);">{packagekit.message}</p>
+            <p role="status" aria-live="polite" style="margin-top: var(--space-16); color: var(--accent);">{packagekit.message}</p>
           {:else if packagekit.status === "failed"}
-            <p role="status" aria-live="polite" style="margin-top: 12px; color: #b45309;">{packagekit.message}</p>
+            <p role="status" aria-live="polite" style="margin-top: var(--space-16); color: #b45309;">{packagekit.message}</p>
           {:else if packagekit.status === "cancelled"}
-            <p role="status" aria-live="polite" style="margin-top: 12px;">{t("packagekit.cancelled")}</p>
+            <p role="status" aria-live="polite" style="margin-top: var(--space-16);">{t("packagekit.cancelled")}</p>
           {:else if packagekit.status === "timed-out"}
-            <p role="status" aria-live="polite" style="margin-top: 12px; color: #b45309;">{t("packagekit.timedOut")}</p>
+            <p role="status" aria-live="polite" style="margin-top: var(--space-16); color: #b45309;">{t("packagekit.timedOut")}</p>
           {:else if packagekit.status === "unsupported"}
-            <p role="status" aria-live="polite" style="margin-top: 12px; color: #b45309;">{t("packagekit.useSystemPackageManager")}</p>
+            <p role="status" aria-live="polite" style="margin-top: var(--space-16); color: #b45309;">{t("packagekit.useSystemPackageManager")}</p>
           {:else if packagekit.status === "opened"}
-            <p role="status" aria-live="polite" style="margin-top: 12px;">{packagekit.message}</p>
+            <p role="status" aria-live="polite" style="margin-top: var(--space-16);">{packagekit.message}</p>
           {/if}
           {#if packagekit.packages.length > 0}
-            <ul style="margin: 12px 0 0; padding: 0; list-style: none; display: grid; gap: 8px;">
+            <ul style="margin: var(--space-16) 0 0; padding: 0; list-style: none; display: grid; gap: var(--space-8);">
               {#each packagekit.packages as item (item.packageId)}
                 <li style="font-size: 13px;">
                   <strong>{item.name}</strong> {item.version} <span style="color: var(--muted);">({item.arch})</span>
@@ -1411,7 +1411,7 @@ import { locale, locales, t } from "#lib/i18n";
           {/if}
         </div>
       </section>
-      <section class="settings-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="logging-heading" style="margin-top: 24px;">
+      <section class="settings-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="logging-heading" style="margin-top: var(--space-24);">
         <h2 id="logging-heading" class="md-typescale-title-medium"><span class="ms section-icon" aria-hidden="true">history</span>{t("settingsPage.loggingHeading")}</h2>
         <div class="group-body">
           <p>{t("settingsPage.loggingIntro")}</p>
@@ -1553,67 +1553,67 @@ import { locale, locales, t } from "#lib/i18n";
   .settings-page { min-height: 100vh; }
   .github-progress { width: min(440px, calc(100vw - 40px)); padding: 0; border: 1px solid var(--border); border-radius: 24px; color: var(--text); background: var(--surface-raised); box-shadow: 0 16px 64px #0004; }
   .github-progress::backdrop { background: #0006; }
-  .progress-track { height: 4px; overflow: hidden; border-radius: 4px; background: var(--surface-muted); margin-top: 12px; }
+  .progress-track { height: 4px; overflow: hidden; border-radius: 4px; background: var(--surface-muted); margin-top: var(--space-16); }
   .progress-track span { display: block; height: 100%; background: var(--accent); animation: github-progress 1.2s ease-in-out infinite alternate; }
   .progress-track span[style] { animation: none; transition: width 0.2s ease; }
   @keyframes github-progress { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
   @media (prefers-reduced-motion: reduce) { .progress-track span { animation: none; width: 100%; } }
-  .backup-group { margin-top: 24px; }
-  .group-body { padding: 0 26px 24px; }
+  .backup-group { margin-top: var(--space-24); }
+  .group-body { padding: 0 var(--space-24) var(--space-24); }
   .group-body p { color: var(--muted); line-height: 1.55; }
-  .group-body .installer-cache-summary { margin: 12px 0 0; color: var(--text); font-weight: 500; }
-  .group-body .installer-cache-path { margin: 6px 0 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow-wrap: anywhere; }
-  .group-body ul { padding-left: 22px; line-height: 1.7; overflow-wrap: anywhere; }
-  .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+  .group-body .installer-cache-summary { margin: var(--space-16) 0 0; color: var(--text); font-weight: 500; }
+  .group-body .installer-cache-path { margin: var(--space-8) 0 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow-wrap: anywhere; }
+  .group-body ul { padding-left: var(--space-24); line-height: 1.7; overflow-wrap: anywhere; }
+  .actions { display: flex; flex-wrap: wrap; gap: var(--space-8); margin-top: var(--space-16); }
   input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-  .check-field { display: flex; align-items: center; gap: 10px; margin: 20px 0 0; }
-  .account-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; }
-  .additional-backup { margin-top: 24px; }
+  .check-field { display: flex; align-items: center; gap: var(--space-8); margin: var(--space-24) 0 0; }
+  .account-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-16); margin-top: var(--space-16); }
+  .additional-backup { margin-top: var(--space-24); }
   .additional-backup summary { cursor: pointer; color: var(--muted); }
-  .upload-confirm { margin-top: 18px; padding: 4px 16px 16px; border: 1px solid var(--border); border-radius: 16px; overflow-wrap: anywhere; }
+  .upload-confirm { margin-top: var(--space-16); padding: var(--space-8) var(--space-16) var(--space-16); border: 1px solid var(--border); border-radius: 16px; overflow-wrap: anywhere; }
   .group-body .warning { color: #b45309; }
   .busy-status { color: var(--muted); }
-  .content { width: min(880px, 100%); margin: 0 auto; padding: 72px 52px 60px; }
-  .page-heading { display: flex; align-items: center; gap: 15px; margin-bottom: 34px; }
+  .content { width: min(880px, 100%); margin: 0 auto; padding: 72px var(--space-48) var(--space-48); }
+  .page-heading { display: flex; align-items: center; gap: var(--space-16); margin-bottom: var(--space-32); }
   .back-button { display: grid; width: 38px; height: 38px; flex: 0 0 auto; place-items: center; border-radius: 50%; color: var(--text); text-decoration: none; transition: background .16s ease, transform .16s ease; }
   .back-button:hover { background: var(--surface-muted); }
   .back-button:active { transform: translateX(-2px); }
   .back-button svg { width: 23px; height: 23px; fill: currentColor; stroke: none; }
   h1 { margin: 0; color: var(--text); font-size: 36px; font-weight: 500; letter-spacing: -.8px; }
-  .page-heading p { margin: 9px 0 0; color: var(--muted); font-size: 14px; }
+  .page-heading p { margin: var(--space-8) 0 0; color: var(--muted); font-size: 14px; }
   .settings-group { max-width: 760px; overflow: hidden; border: 1px solid transparent; border-radius: 24px; background: var(--surface); }
   .settings-group { transition: opacity .2s ease; }
-  .release-notes-translation-legend { margin: 12px 0 0; padding: 0; color: var(--muted, #56515d); font-size: 13px; line-height: 1.5; }
+  .release-notes-translation-legend { margin: var(--space-16) 0 0; padding: 0; color: var(--muted, #56515d); font-size: 13px; line-height: 1.5; }
   .release-notes-translation-dialog { width: min(480px, calc(100vw - 40px)); padding: 0; border: 1px solid var(--border); border-radius: 24px; color: var(--text); background: var(--surface-raised); box-shadow: 0 16px 64px #0004; }
   .release-notes-translation-dialog::backdrop { background: #0006; }
-  .release-notes-translation-dialog h2 { margin: 0; padding: 22px 26px 12px; color: var(--text); font-size: 20px; font-weight: 500; }
-  .release-notes-translation-dialog .group-body { padding: 0 26px 24px; }
-  .release-notes-translation-dialog .group-body p { color: var(--muted); line-height: 1.55; margin: 0 0 12px; }
+  .release-notes-translation-dialog h2 { margin: 0; padding: var(--space-24) var(--space-24) var(--space-16); color: var(--text); font-size: 20px; font-weight: 500; }
+  .release-notes-translation-dialog .group-body { padding: 0 var(--space-24) var(--space-24); }
+  .release-notes-translation-dialog .group-body p { color: var(--muted); line-height: 1.55; margin: 0 0 var(--space-16); }
   .settings-group.review-dimmed { opacity: .3; }
   .review-panel { border-color: var(--accent); box-shadow: 0 4px 24px color-mix(in srgb, var(--accent) 12%, transparent); scroll-margin-top: 24px; }
   @media (prefers-reduced-motion: reduce) {
     .settings-group { transition: none; }
   }
-  h2 { margin: 0; padding: 22px 26px 12px; color: var(--text); font-size: 20px; font-weight: 500; }
-  .setting-row { display: flex; min-height: 86px; align-items: center; justify-content: space-between; gap: 24px; padding: 17px 26px; cursor: pointer; }
+  h2 { margin: 0; padding: var(--space-24) var(--space-24) var(--space-16); color: var(--text); font-size: 20px; font-weight: 500; }
+  .setting-row { display: flex; min-height: 86px; align-items: center; justify-content: space-between; gap: var(--space-24); padding: var(--space-16) var(--space-24); cursor: pointer; }
   .setting-row + .setting-row { border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent); }
   .interval-row { align-items: flex-start; }
   .interval-slot { flex: 0 0 320px; min-width: 220px; }
 
-  .setting-copy { display: grid; gap: 6px; }
+  .setting-copy { display: grid; gap: var(--space-8); }
   .setting-copy strong { color: var(--text); font-size: 15px; font-weight: 500; }
   .setting-copy span { color: var(--muted); font-size: 13px; line-height: 1.45; }
   @media (max-width: 760px) {
-    .content { padding: 48px 20px 40px; }
-    .page-heading { margin-bottom: 24px; }
+    .content { padding: var(--space-48) var(--space-24) var(--space-48); }
+    .page-heading { margin-bottom: var(--space-24); }
     .back-button { width: 34px; height: 34px; }
     h1 { font-size: 30px; }
     .settings-group { border-radius: 24px; }
-    h2 { padding: 19px 20px 10px; }
-    .setting-row { min-height: 78px; gap: 14px; padding: 15px 20px; }
+    h2 { padding: var(--space-16) var(--space-24) var(--space-8); }
+    .setting-row { min-height: 78px; gap: var(--space-16); padding: var(--space-16) var(--space-24); }
   }
   @media (max-width: 420px) {
-    .content { padding: 32px 16px; }
+    .content { padding: var(--space-32) var(--space-16); }
     .setting-row { align-items: flex-start; }
     .setting-copy span { max-width: 250px; }
   }
@@ -1622,7 +1622,7 @@ import { locale, locales, t } from "#lib/i18n";
     display: flex;
     flex-direction: column;
     align-items: stretch;
-    gap: 8px;
+    gap: var(--space-8);
   }
   .advanced-settings-toggle-row .adv-toggle {
     width: 100%;
@@ -1640,48 +1640,48 @@ import { locale, locales, t } from "#lib/i18n";
     line-height: 1.5;
   }
 
-  .section-icon { display: inline-flex; vertical-align: -5px; margin-right: 8px; font-size: 22px; color: var(--accent); }
-  .section-guide { margin: 0 0 14px; padding: 0 26px; color: var(--muted); font-size: 14px; line-height: 1.55; }
+  .section-icon { display: inline-flex; vertical-align: -5px; margin-right: var(--space-8); font-size: 22px; color: var(--accent); }
+  .section-guide { margin: 0 0 var(--space-16); padding: 0 var(--space-24); color: var(--muted); font-size: 14px; line-height: 1.55; }
   md-icon.adv-chevron { display: inline-block; transition: transform .2s ease; }
   md-icon.adv-chevron.expanded { transform: rotate(180deg); }
-  .group-body :global(md-outlined-text-field), .group-body :global(md-outlined-select) { display: flex; margin: 16px 0; }
-  .setting-label { display: flex; flex-direction: column; gap: 6px; margin: 16px 0; color: var(--text); font-size: 14px; }
-  .setting-label input { padding: 8px 12px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface-muted); color: var(--text); font-size: 14px; }
+  .group-body :global(md-outlined-text-field), .group-body :global(md-outlined-select) { display: flex; margin: var(--space-16) 0; }
+  .setting-label { display: flex; flex-direction: column; gap: var(--space-8); margin: var(--space-16) 0; color: var(--text); font-size: 14px; }
+  .setting-label input { padding: var(--space-8) var(--space-16); border: 1px solid var(--border); border-radius: 4px; background: var(--surface-muted); color: var(--text); font-size: 14px; }
   .setting-label input:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .radio-group { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
-  .radio-label { display: flex; align-items: center; gap: 8px; cursor: pointer; color: var(--text); font-size: 14px; }
+  .radio-group { display: flex; flex-direction: column; gap: var(--space-16); margin-top: var(--space-16); }
+  .radio-label { display: flex; align-items: center; gap: var(--space-8); cursor: pointer; color: var(--text); font-size: 14px; }
   .radio-label input { cursor: pointer; }
   .radio-label span { user-select: none; }
 
-  .logging-section { margin: 20px 0; padding: 16px; background: var(--surface-muted); border-radius: 12px; }
+  .logging-section { margin: var(--space-24) 0; padding: var(--space-16); background: var(--surface-muted); border-radius: 12px; }
   .logging-section:first-of-type { margin-top: 0; }
-  .logs-viewer-section { margin-top: 24px; padding: 20px; }
-  .logs-viewer-title { color: var(--text); font-weight: 600; font-size: 15px; margin: 0 0 4px 0; }
-  .logs-viewer-desc { color: var(--muted); font-size: 13px; margin: 0 0 16px 0; }
+  .logs-viewer-section { margin-top: var(--space-24); padding: var(--space-24); }
+  .logs-viewer-title { color: var(--text); font-weight: 600; font-size: 15px; margin: 0 0 var(--space-8) 0; }
+  .logs-viewer-desc { color: var(--muted); font-size: 13px; margin: 0 0 var(--space-16) 0; }
 
 
-  .logging-feature { display: flex; flex-direction: column; gap: 12px; }
-  .feature-header { display: flex; align-items: flex-start; gap: 12px; }
+  .logging-feature { display: flex; flex-direction: column; gap: var(--space-16); }
+  .feature-header { display: flex; align-items: flex-start; gap: var(--space-16); }
   .feature-header md-switch { flex: 0 0 auto; }
   .feature-title { color: var(--text); font-weight: 500; font-size: 15px; }
   .feature-secondary { color: var(--muted); font-size: 13px; margin-top: 2px; }
   .feature-desc { color: var(--muted); font-size: 13px; line-height: 1.4; }
 
-  .auto-clear-input { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
-  .auto-clear-input input { width: 60px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface); color: var(--text); font-size: 14px; }
+  .auto-clear-input { display: flex; align-items: center; gap: var(--space-8); margin: var(--space-8) 0; }
+  .auto-clear-input input { width: 60px; padding: var(--space-8) var(--space-8); border: 1px solid var(--border); border-radius: 4px; background: var(--surface); color: var(--text); font-size: 14px; }
   .auto-clear-input span { color: var(--text); font-size: 14px; }
 
-  .logging-config-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-  .config-item { display: flex; flex-direction: column; gap: 8px; }
+  .logging-config-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-16); }
+  .config-item { display: flex; flex-direction: column; gap: var(--space-8); }
   .config-label { color: var(--text); font-weight: 500; font-size: 14px; }
-  .config-input-group { display: flex; align-items: center; gap: 8px; }
-  .config-input-group input { width: 100%; padding: 8px 12px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface); color: var(--text); font-size: 14px; }
+  .config-input-group { display: flex; align-items: center; gap: var(--space-8); }
+  .config-input-group input { width: 100%; padding: var(--space-8) var(--space-16); border: 1px solid var(--border); border-radius: 4px; background: var(--surface); color: var(--text); font-size: 14px; }
   .config-input-group input:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
   .config-unit { color: var(--muted); font-size: 13px; }
   .config-hint { color: var(--muted); font-size: 12px; line-height: 1.3; }
 
-  .verbosity-options { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
-  .verbosity-option { display: flex; align-items: flex-start; gap: 12px; padding: 12px; cursor: pointer; border-radius: 8px; border: 1px solid transparent; transition: background-color 0.2s, border-color 0.2s; }
+  .verbosity-options { display: flex; flex-direction: column; gap: var(--space-8); margin-top: var(--space-16); }
+  .verbosity-option { display: flex; align-items: flex-start; gap: var(--space-16); padding: var(--space-16); cursor: pointer; border-radius: 8px; border: 1px solid transparent; transition: background-color 0.2s, border-color 0.2s; }
   .verbosity-option:hover { background: var(--surface); }
   .verbosity-option input { flex: 0 0 auto; margin-top: 3px; cursor: pointer; }
   .verbosity-content { display: flex; flex-direction: column; gap: 2px; }

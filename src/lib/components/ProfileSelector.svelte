@@ -116,8 +116,8 @@
   .profile-button {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 8px 12px;
+    gap: var(--space-8);
+    padding: var(--space-8) var(--space-16);
     background: transparent;
     border: 1px solid var(--md-sys-color-outline);
     border-radius: 8px;
@@ -163,7 +163,7 @@
     position: absolute;
     top: 100%;
     left: 0;
-    margin-top: 4px;
+    margin-top: var(--space-8);
     background: var(--md-sys-color-surface);
     border: 1px solid var(--md-sys-color-outline);
     border-radius: 12px;
@@ -177,9 +177,9 @@
   .profile-item {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: var(--space-16);
     width: 100%;
-    padding: 12px 16px;
+    padding: var(--space-16) var(--space-16);
     background: transparent;
     border: none;
     text-align: left;
@@ -215,7 +215,7 @@
   .item-type {
     font-size: 12px;
     opacity: 0.7;
-    margin: 0 4px;
+    margin: 0 var(--space-8);
   }
 
   .checkmark {

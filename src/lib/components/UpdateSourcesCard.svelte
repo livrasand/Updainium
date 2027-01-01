@@ -95,15 +95,15 @@
 <style>
   .detail-card {
     overflow: hidden;
-    margin-top: 12px;
-    padding: 20px 24px;
+    margin-top: var(--space-16);
+    padding: var(--space-24) var(--space-24);
     border-radius: 24px;
     background: var(--md-sys-color-surface-container-low);
     color: var(--md-sys-color-on-surface);
   }
 
   .detail-section-label {
-    margin-bottom: 8px;
+    margin-bottom: var(--space-8);
     color: var(--md-sys-color-on-surface-variant);
     font-size: 12px;
     font-weight: 500;
@@ -113,8 +113,8 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 12px;
-    padding: 20px;
+    gap: var(--space-16);
+    padding: var(--space-24);
     color: var(--md-sys-color-on-surface-variant);
   }
 
@@ -134,8 +134,8 @@
   .sources-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-    gap: 12px;
-    padding: 16px 0;
+    gap: var(--space-16);
+    padding: var(--space-16) 0;
   }
 
   .source-button {
@@ -153,9 +153,9 @@
   .outdated-warning {
     display: flex;
     align-items: center;
-    gap: 4px;
-    margin-top: 4px;
-    padding: 4px 8px;
+    gap: var(--space-8);
+    margin-top: var(--space-8);
+    padding: var(--space-8) var(--space-8);
     font-size: 12px;
     background-color: var(--md-sys-color-tertiary-container);
     color: var(--md-sys-color-on-tertiary-container);
@@ -169,8 +169,8 @@
   .github-badge {
     display: flex;
     align-items: center;
-    gap: 12px;
-    padding: 12px;
+    gap: var(--space-16);
+    padding: var(--space-16);
     border-radius: 12px;
     border: 1px solid var(--md-sys-color-outline-variant);
     background-color: var(--md-sys-color-surface);

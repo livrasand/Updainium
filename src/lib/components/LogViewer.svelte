@@ -149,26 +149,23 @@
     <div class="empty">{t("logging.noLogsAvailable")}</div>
   {:else}
     <div class="log-header">
-      <div class="log-actions">
-        <input
-          type="text"
-          placeholder={t("logging.searchPlaceholder")}
-          class="search-input"
-          on:input={handleSearch}
-          value={searchQuery}
-        />
-        <button class="action-btn" type="button" on:click={() => (filterOpen = !filterOpen)} aria-label={t("logging.filters")}>
-          <md-icon>tune</md-icon>
-        </button>
-        <button class="action-btn" type="button" on:click={() => exportLogs("json")} aria-label={t("logging.exportJson")}>
-          <md-icon>description</md-icon>
-        </button>
-        <button class="action-btn" type="button" on:click={() => exportLogs("csv")} aria-label={t("logging.exportCsv")}>
-          <md-icon>table_chart</md-icon>
-        </button>
-        <button class="action-btn destructive" type="button" on:click={openClearConfirm} aria-label={t("logging.clearLogs")}>
-          <md-icon>delete</md-icon>
-        </button>
+      <div class="search-box">
+        <label class="search-input">
+          <span class="ms" aria-hidden="true">search</span>
+          <input
+            type="text"
+            placeholder={t("logging.searchPlaceholder")}
+            aria-label={t("logging.searchPlaceholder")}
+            on:input={handleSearch}
+            value={searchQuery}
+          />
+        </label>
+        <div class="control-buttons">
+          <md-icon-button type="button" aria-label={t("logging.filters")} data-tooltip={t("logging.filters")} onclick={() => (filterOpen = !filterOpen)}><md-icon>tune</md-icon></md-icon-button>
+          <md-icon-button type="button" aria-label={t("logging.exportJson")} data-tooltip={t("logging.exportJson")} onclick={() => exportLogs("json")}><md-icon>description</md-icon></md-icon-button>
+          <md-icon-button type="button" aria-label={t("logging.exportCsv")} data-tooltip={t("logging.exportCsv")} onclick={() => exportLogs("csv")}><md-icon>table_chart</md-icon></md-icon-button>
+          <md-icon-button type="button" aria-label={t("logging.clearLogs")} data-tooltip={t("logging.clearLogs")} onclick={openClearConfirm}><md-icon>delete</md-icon></md-icon-button>
+        </div>
       </div>
     </div>
 
@@ -216,7 +213,7 @@
 
     <div class="logs-list">
       {#if paginatedLogs.length === 0}
-        <div class="empty">{t("logging.noLogsMatchFilters")}</div>
+        <div class="empty">{logs.length === 0 ? t("logging.noActivity") : t("logging.noLogsMatchFilters")}</div>
       {:else}
         <table class="logs-table">
           <thead>
@@ -333,12 +330,12 @@
   .log-viewer {
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: var(--space-16);
   }
 
   .loading,
   .empty {
-    padding: 32px;
+    padding: var(--space-32);
     text-align: center;
     color: var(--md-sys-color-outline);
   }
@@ -346,73 +343,31 @@
   .log-header {
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: var(--space-16);
   }
 
-  .log-actions {
-    display: flex;
-    gap: 8px;
-    flex-wrap: wrap;
+  .search-box {
+    display: flex; width: 100%; height: 56px; align-items: center; justify-content: space-between; gap: var(--space-8);
+    padding: 0 var(--space-8) 0 var(--space-16); border-radius: 28px; background: var(--md-sys-color-surface-container-high); color: var(--md-sys-color-on-surface-variant);
   }
-
-  .search-input {
-    flex: 1;
-    min-width: 200px;
-    padding: 8px;
-    border: 1px solid var(--md-sys-color-outline);
-    border-radius: 4px;
-    font-size: 14px;
-  }
-
-  .action-btn {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 8px 16px;
-    border: 1px solid var(--md-sys-color-outline);
-    background: var(--md-sys-color-surface);
-    border-radius: 4px;
-    cursor: pointer;
-    font-size: 14px;
-    transition: background-color 0.2s, border-color 0.2s;
-    color: var(--md-sys-color-on-surface);
-  }
-
-  .action-btn:hover {
-    background: var(--md-sys-color-surface-bright);
-    border-color: var(--md-sys-color-primary);
-  }
-
-  .action-btn:active {
-    background: var(--md-sys-color-surface-dim);
-  }
-
-  .action-btn.destructive {
-    border-color: var(--md-sys-color-error);
-    color: var(--md-sys-color-error);
-  }
-
-  .action-btn.destructive:hover {
-    background: rgba(var(--md-sys-color-error), 0.1);
-  }
-
-  .action-btn md-icon {
-    font-size: 20px;
-  }
-
+  .search-input { display: flex; min-width: 0; flex: 1 1 auto; align-items: center; gap: var(--space-16); }
+  .search-input > .ms { font-size: 22px; color: var(--md-sys-color-on-surface-variant); }
+  .search-input input { width: 100%; min-width: 0; border: 0; outline: none; background: transparent; color: var(--md-sys-color-on-surface); font-size: 16px; }
+  .search-input input::placeholder { color: var(--md-sys-color-on-surface-variant); opacity: 1; }
+  .control-buttons { display: flex; align-items: center; gap: var(--space-8); }
   .filters {
-    padding: 16px;
+    padding: var(--space-16);
     background: var(--md-sys-color-surface-dim);
     border-radius: 8px;
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-    gap: 16px;
+    gap: var(--space-16);
   }
 
   .filter-group {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: var(--space-8);
   }
 
   .filter-group label {
@@ -421,7 +376,7 @@
   }
 
   .filter-group input[type="date"] {
-    padding: 8px;
+    padding: var(--space-8);
     border: 1px solid var(--md-sys-color-outline);
     border-radius: 4px;
     font-size: 14px;
@@ -430,13 +385,13 @@
   .filter-options {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--space-8);
   }
 
   .checkbox-label {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--space-8);
     font-size: 14px;
     cursor: pointer;
   }
@@ -446,8 +401,8 @@
   }
 
   .logs-list {
-    border: 1px solid var(--md-sys-color-outline);
-    border-radius: 8px;
+    border-radius: 16px;
+    background: var(--md-sys-color-surface-container-high);
     overflow: hidden;
   }
 
@@ -456,7 +411,6 @@
     border-collapse: collapse;
     font-size: 13px;
     font-family: "Roboto Mono", monospace;
-    background: var(--md-sys-color-surface-dim);
   }
 
   .logs-table thead {
@@ -465,7 +419,7 @@
   }
 
   .logs-table th {
-    padding: 12px;
+    padding: var(--space-16);
     text-align: left;
     font-weight: 700;
     color: var(--md-sys-color-outline);
@@ -474,7 +428,7 @@
   }
 
   .logs-table td {
-    padding: 12px;
+    padding: var(--space-16);
     border-bottom: 1px solid var(--md-sys-color-outline-variant);
   }
 
@@ -516,12 +470,12 @@
 
   .actions {
     display: flex;
-    gap: 4px;
+    gap: var(--space-8);
   }
 
   :global(.expand-btn),
   :global(.copy-btn) {
-    padding: 4px 8px;
+    padding: var(--space-8) var(--space-8);
     background: none;
     border: none;
     cursor: pointer;
@@ -537,13 +491,13 @@
   }
 
   .details-content {
-    padding: 16px;
+    padding: var(--space-16);
   }
 
   .details-content dl {
     display: grid;
     grid-template-columns: max-content 1fr;
-    gap: 8px 16px;
+    gap: var(--space-8) var(--space-16);
   }
 
   .details-content dt {
@@ -565,11 +519,11 @@
     display: flex;
     justify-content: center;
     align-items: center;
-    gap: 16px;
+    gap: var(--space-16);
   }
 
   .pagination button {
-    padding: 8px 16px;
+    padding: var(--space-8) var(--space-16);
     border: 1px solid var(--md-sys-color-outline);
     background: var(--md-sys-color-surface);
     border-radius: 4px;
@@ -601,31 +555,31 @@
   .confirm-dialog {
     background: var(--md-sys-color-surface);
     border-radius: 12px;
-    padding: 32px;
+    padding: var(--space-32);
     max-width: 400px;
     box-shadow: 0 16px 64px #0004;
   }
 
   .confirm-dialog h3 {
-    margin: 0 0 16px 0;
+    margin: 0 0 var(--space-16) 0;
     font-size: 20px;
     color: var(--md-sys-color-on-surface);
   }
 
   .confirm-dialog p {
-    margin: 0 0 24px 0;
+    margin: 0 0 var(--space-24) 0;
     color: var(--md-sys-color-outline);
     line-height: 1.5;
   }
 
   .confirm-actions {
     display: flex;
-    gap: 16px;
+    gap: var(--space-16);
     justify-content: flex-end;
   }
 
   .confirm-actions button {
-    padding: 8px 24px;
+    padding: var(--space-8) var(--space-24);
     border: 1px solid var(--md-sys-color-outline);
     border-radius: 4px;
     background: var(--md-sys-color-surface-dim);

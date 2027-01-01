@@ -195,10 +195,10 @@
   }
 
   .dialog-content {
-    padding: 32px;
+    padding: var(--space-32);
     display: flex;
     flex-direction: column;
-    gap: 20px;
+    gap: var(--space-24);
   }
 
   h2 {
@@ -209,7 +209,7 @@
   .form-field {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: var(--space-8);
   }
 
   label {
@@ -226,14 +226,14 @@
   .radio-group {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: var(--space-16);
   }
 
   .radio-label {
     display: flex;
     align-items: center;
-    gap: 12px;
-    padding: 12px;
+    gap: var(--space-16);
+    padding: var(--space-16);
     border-radius: 8px;
     border: 1px solid var(--md-sys-color-outline);
     cursor: pointer;
@@ -260,7 +260,7 @@
   }
 
   .error-message {
-    padding: 12px;
+    padding: var(--space-16);
     background-color: var(--md-sys-color-error-container);
     color: var(--md-sys-color-on-error-container);
     border-radius: 8px;
@@ -269,8 +269,8 @@
 
   .dialog-actions {
     display: flex;
-    gap: 12px;
+    gap: var(--space-16);
     justify-content: flex-end;
-    margin-top: 12px;
+    margin-top: var(--space-16);
   }
 </style>

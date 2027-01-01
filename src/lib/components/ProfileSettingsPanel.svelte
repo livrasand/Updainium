@@ -191,8 +191,8 @@
   .settings-panel {
     display: flex;
     flex-direction: column;
-    gap: 20px;
-    padding: 20px;
+    gap: var(--space-24);
+    padding: var(--space-24);
     background-color: var(--md-sys-color-surface-container-low);
     border-radius: 12px;
   }
@@ -205,7 +205,7 @@
   .setting-group {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: var(--space-8);
   }
 
   .setting-group label {
@@ -214,7 +214,7 @@
     color: var(--md-sys-color-on-surface);
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--space-8);
   }
 
   md-outlined-text-field {
@@ -226,8 +226,8 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 12px;
-    padding: 40px 20px;
+    gap: var(--space-16);
+    padding: var(--space-48) var(--space-24);
     color: var(--md-sys-color-on-surface-variant);
   }
 

@@ -55,26 +55,26 @@
 
 <style>
   .method-selector {
-    margin: 16px 0;
+    margin: var(--space-16) 0;
   }
 
   .label {
     font-weight: 500;
-    margin-bottom: 12px;
+    margin-bottom: var(--space-16);
     font-size: 14px;
   }
 
   .methods {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: var(--space-8);
   }
 
   .method-option {
     display: flex;
     align-items: center;
-    gap: 12px;
-    padding: 12px;
+    gap: var(--space-16);
+    padding: var(--space-16);
     border-radius: 8px;
     border: 1px solid var(--md-sys-color-outline-variant);
     cursor: pointer;

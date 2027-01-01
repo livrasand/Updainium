@@ -248,7 +248,7 @@
   }
 
   th {
-    padding: 12px 16px;
+    padding: var(--space-16) var(--space-16);
     text-align: left;
     font-size: 12px;
     font-weight: 600;
@@ -270,7 +270,7 @@
   }
 
   td {
-    padding: 12px 16px;
+    padding: var(--space-16) var(--space-16);
     color: var(--md-sys-color-on-surface);
     font-size: 14px;
   }
@@ -282,7 +282,7 @@
   .name-content {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--space-8);
   }
 
   .name-content md-icon {
@@ -293,7 +293,7 @@
 
   .badge {
     font-size: 12px;
-    padding: 2px 8px;
+    padding: 2px var(--space-8);
     background-color: var(--md-sys-color-secondary);
     color: var(--md-sys-color-on-secondary);
     border-radius: 4px;
@@ -302,7 +302,7 @@
   .type-badge {
     display: inline-block;
     font-size: 12px;
-    padding: 4px 8px;
+    padding: var(--space-8) var(--space-8);
     border-radius: 4px;
     background-color: var(--md-sys-color-tertiary-container);
     color: var(--md-sys-color-on-tertiary-container);
@@ -324,7 +324,7 @@
 
   .actions-cell {
     display: flex;
-    gap: 4px;
+    gap: var(--space-8);
   }
 
   md-outlined-text-field {
