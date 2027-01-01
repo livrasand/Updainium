@@ -1224,13 +1224,13 @@ import { locale, locales, t } from "#lib/i18n";
           {:else if packagekit.status === "success"}
             <p role="status" aria-live="polite" style="margin-top: var(--space-16); color: var(--accent);">{packagekit.message}</p>
           {:else if packagekit.status === "failed"}
-            <p role="status" aria-live="polite" style="margin-top: var(--space-16); color: #b45309;">{packagekit.message}</p>
+            <p role="status" aria-live="polite" style="margin-top: var(--space-16); color: var(--state-warning);">{packagekit.message}</p>
           {:else if packagekit.status === "cancelled"}
             <p role="status" aria-live="polite" style="margin-top: var(--space-16);">{t("packagekit.cancelled")}</p>
           {:else if packagekit.status === "timed-out"}
-            <p role="status" aria-live="polite" style="margin-top: var(--space-16); color: #b45309;">{t("packagekit.timedOut")}</p>
+            <p role="status" aria-live="polite" style="margin-top: var(--space-16); color: var(--state-warning);">{t("packagekit.timedOut")}</p>
           {:else if packagekit.status === "unsupported"}
-            <p role="status" aria-live="polite" style="margin-top: var(--space-16); color: #b45309;">{t("packagekit.useSystemPackageManager")}</p>
+            <p role="status" aria-live="polite" style="margin-top: var(--space-16); color: var(--state-warning);">{t("packagekit.useSystemPackageManager")}</p>
           {:else if packagekit.status === "opened"}
             <p role="status" aria-live="polite" style="margin-top: var(--space-16);">{packagekit.message}</p>
           {/if}
@@ -1571,7 +1571,7 @@ import { locale, locales, t } from "#lib/i18n";
   .additional-backup { margin-top: var(--space-24); }
   .additional-backup summary { cursor: pointer; color: var(--muted); }
   .upload-confirm { margin-top: var(--space-16); padding: var(--space-8) var(--space-16) var(--space-16); border: 1px solid var(--border); border-radius: 16px; overflow-wrap: anywhere; }
-  .group-body .warning { color: #b45309; }
+  .group-body .warning { color: var(--state-warning); }
   .busy-status { color: var(--muted); }
   .content { width: min(880px, 100%); margin: 0 auto; padding: 72px var(--space-48) var(--space-48); }
   .page-heading { display: flex; align-items: center; gap: var(--space-16); margin-bottom: var(--space-32); }

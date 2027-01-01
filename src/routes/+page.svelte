@@ -4005,18 +4005,12 @@ const downloadStatusLabel = $derived(
   .reopen-downloaded { --md-text-button-label-text-size: 13px; --md-text-button-label-text-color: var(--md-sys-color-on-surface-variant); --md-text-button-hover-label-text-color: var(--md-sys-color-on-surface); --md-text-button-icon-size: 16px; margin-top: var(--space-8); margin-left: -12px; }
   .detail-actions { display: flex; align-items: center; gap: var(--space-8); margin-top: var(--space-16); padding: var(--space-16) var(--space-16); border-radius: 28px; background: var(--md-sys-color-surface-container-low); }
   .detail-action { display: grid; justify-items: center; }
-  .detail-install-button { min-width: 104px; height: 44px; margin-left: auto; padding: 0 var(--space-24); border: 0; border-radius: 22px; background: #e9dcff; color: #4e3973; font-size: var(--text-body); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-8); }
-  .detail-install-button:hover:not(:disabled) { background: #ddcaff; }
+  .detail-install-button { min-width: 104px; height: 44px; margin-left: auto; padding: 0 var(--space-24); border: 0; border-radius: 22px; background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); font-size: var(--text-body); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-8); }
+  .detail-install-button:hover:not(:disabled) { background: color-mix(in srgb, var(--md-sys-color-primary-container) 88%, var(--md-sys-color-on-primary-container)); }
   .detail-install-button:disabled { opacity: .48; cursor: not-allowed; }
-  .detail-install-button.destructive { background: #fbdcdc; color: #8a2b2b; }
-  .detail-install-button.destructive:hover:not(:disabled) { background: #f6c9c9; }
-  .detail-install-button .button-spinner { border-color: rgb(78 57 115 / 30%); border-top-color: #4e3973; }
-  :global(html.dark) .detail-install-button { background: #503d70; color: #f2e9ff; }
-  :global(html.dark) .detail-install-button:hover:not(:disabled) { background: #624b88; }
-  :global(html.dark) .detail-install-button.destructive { background: #6e3232; color: #ffdede; }
-  :global(html.dark) .detail-install-button.destructive:hover:not(:disabled) { background: #824040; }
-  :global(html.dark) .detail-install-button .button-spinner { border-color: rgb(242 233 255 / 30%); border-top-color: #f2e9ff; }
-
+  .detail-install-button.destructive { background: var(--md-sys-color-error-container); color: var(--md-sys-color-on-error-container); }
+  .detail-install-button.destructive:hover:not(:disabled) { background: color-mix(in srgb, var(--md-sys-color-error-container) 88%, var(--md-sys-color-on-error-container)); }
+    
   .bottom-sheet-overlay { position: fixed; inset: 0; z-index: 100; margin: 0; padding: 0; border: 0; background: color-mix(in srgb, var(--md-sys-color-scrim) 32%, transparent); animation: fade-in .2s ease-out; cursor: pointer; }
   .bottom-sheet {
     position: fixed; right: 0; bottom: 0; left: 0; z-index: 101; display: flex; max-height: 85vh; flex-direction: column;
@@ -4054,7 +4048,7 @@ const downloadStatusLabel = $derived(
   .tags-swatches { display: flex; flex-wrap: wrap; gap: var(--space-8); }
   .tags-swatch { width: 28px; height: 28px; border-radius: 50%; border: 2px solid transparent; padding: 0; cursor: pointer; }
   .tags-swatch.selected { border-color: var(--md-sys-color-on-surface); }
-  .tags-error { padding: var(--space-16); background-color: rgba(244, 67, 54, 0.12); color: #f44336; border-radius: 8px; font-size: var(--text-body); }
+  .tags-error { padding: var(--space-16); background-color: var(--md-sys-color-error-container); color: var(--md-sys-color-on-error-container); border-radius: 8px; font-size: var(--text-body); }
   .tags-actions { display: flex; gap: var(--space-16); justify-content: flex-end; margin-top: var(--space-8); }
   .action-list { display: grid; gap: var(--space-8); }
   .action-item { display: flex; width: 100%; min-height: 56px; align-items: center; gap: var(--space-16); padding: 0 var(--space-16); border: 0; border-radius: 16px; background: transparent; color: var(--md-sys-color-on-surface); font-size: var(--text-body); text-align: left; cursor: pointer; transition: background-color .2s cubic-bezier(.2, 0, 0, 1); }

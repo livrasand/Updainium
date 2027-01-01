@@ -375,6 +375,12 @@
     --md-sys-color-inverse-primary: #d2b7ff;
     --md-sys-color-scrim: #000000;
     --md-sys-color-shadow: #000000;
+    --state-success: #1b6b34;
+    --state-success-container: #d7f2dc;
+    --state-warning: #7a4300;
+    --state-warning-container: #ffdcae;
+    --state-info: #1f5a8c;
+    --state-info-container: #d6e7f9;
 
     --md-ref-typeface-brand: "Roboto", sans-serif;
     --md-ref-typeface-plain: "Roboto", sans-serif;
@@ -464,6 +470,12 @@
       --md-sys-color-inverse-surface: #e6e1e5;
       --md-sys-color-inverse-on-surface: #322f35;
       --md-sys-color-inverse-primary: #705394;
+      --state-success: #9ed9a8;
+      --state-success-container: #1f4a2b;
+      --state-warning: #f2c27c;
+      --state-warning-container: #5a3a0f;
+      --state-info: #a9cdf5;
+      --state-info-container: #1f3d5c;
   }
   :global(md-icon-button) { --md-icon-button-icon-color: var(--md-sys-color-primary); --md-icon-button-state-layer-width: 44px; --md-icon-button-state-layer-height: 44px; }
 
