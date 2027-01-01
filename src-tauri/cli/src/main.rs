@@ -80,6 +80,14 @@ fn run(cli: &Cli) -> Result<(), ErrorBody> {
         Command::ProfileDelete { name } => profiles_cli::delete_profile(cli, name)?,
         Command::ProfileExport { name } => profiles_cli::export_profile(cli, name)?,
         Command::ProfileImport { file_path } => profiles_cli::import_profile(cli, file_path)?,
+        Command::Log {
+            app_id,
+            limit,
+            export,
+            clear,
+            global,
+            operation,
+        } => commands::log(cli, app_id, limit, export, *clear, *global, operation)?,
     };
     if code != 0 {
         std::process::exit(code);

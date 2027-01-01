@@ -161,9 +161,9 @@
   }
 </script>
 
-<section class="settings-group" aria-labelledby="profiles-heading" style="margin-top: 24px;">
+<section class="settings-group" aria-labelledby="profiles-heading" style="margin-top: var(--space-24);">
   <h2 id="profiles-heading" class="md-typescale-title-medium">
-    <svg class="section-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="24px" width="24px" fill="currentColor" aria-hidden="true"><path d="M5,17.85q1.35-1.33 3.14-2.09T12,15t3.86,0.76T19,17.85V5H5V17.85Zm9.48-5.88Q15.5,10.95 15.5,9.5T14.48,7.02T12,6T9.53,7.02T8.5,9.5t1.03,2.47T12,13t2.48-1.03ZM5,21q-0.83,0-1.41-0.59T3,19V5Q3,4.17 3.59,3.59T5,3H19q0.83,0 1.41,0.59T21,5V19q0,0.82-0.59,1.41T19,21H5Zm1.73-2H17.28q-1.1-0.98-2.49-1.49T12,17T9.19,17.51Q7.78,18.02 6.73,19Zm4.21-8.44Q10.5,10.13 10.5,9.5t0.44-1.06T12,8t1.06,0.44T13.5,9.5t-0.44,1.06T12,11t-1.06-0.44ZM12,11.43Z"/></svg>
+    <md-icon aria-hidden="true">group</md-icon>
     {t("settingsPage.profiles")}
   </h2>
   <p class="section-guide">{t("guide.profiles")}</p>
@@ -238,12 +238,12 @@
 
 <style>
   .settings-group { max-width: 760px; overflow: hidden; border: 1px solid transparent; border-radius: 24px; background: var(--surface); }
-  h2 { margin: 0; padding: 22px 26px 12px; color: var(--text); font-size: 20px; font-weight: 500; }
-  .section-icon { display: inline-flex; vertical-align: -5px; margin-right: 8px; font-size: 22px; color: var(--accent); }
-  .section-guide { margin: 0 0 14px; padding: 0 26px; color: var(--muted); font-size: 14px; line-height: 1.55; }
+  h2 { margin: 0; padding: var(--space-24) var(--space-24) var(--space-16); color: var(--text); font-size: var(--text-headline); font-weight: 500; }
+  .section-icon { display: inline-flex; vertical-align: -5px; margin-right: var(--space-8); font-size: 22px; color: var(--accent); }
+  .section-guide { margin: 0 0 var(--space-16); padding: 0 var(--space-24); color: var(--muted); font-size: var(--text-body); line-height: 1.5; }
 
   .loading {
-    padding: 20px;
+    padding: var(--space-24);
     text-align: center;
     color: var(--md-sys-color-on-surface-variant);
   }
@@ -251,48 +251,48 @@
   .profiles-container {
     display: flex;
     flex-direction: column;
-    gap: 24px;
-    margin-top: 16px;
-    padding: 0 26px 24px;
+    gap: var(--space-24);
+    margin-top: var(--space-16);
+    padding: 0 var(--space-24) var(--space-24);
   }
 
   .profiles-info {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-    gap: 16px;
+    gap: var(--space-16);
   }
 
   .info-card {
-    padding: 16px;
+    padding: var(--space-16);
     border-radius: 12px;
     border: 1px solid var(--md-sys-color-outline);
     background-color: var(--md-sys-color-surface-container-low);
   }
 
   .info-label {
-    font-size: 12px;
+    font-size: var(--text-caption);
     color: var(--md-sys-color-on-surface-variant);
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
+    text-transform: none;
+    letter-spacing: 0;
   }
 
   .info-value {
-    font-size: 20px;
+    font-size: var(--text-headline);
     font-weight: 500;
     color: var(--md-sys-color-on-surface);
-    margin-top: 4px;
+    margin-top: var(--space-8);
   }
 
   .info-detail {
-    font-size: 12px;
+    font-size: var(--text-caption);
     color: var(--md-sys-color-on-surface-variant);
-    margin-top: 4px;
+    margin-top: var(--space-8);
   }
 
   .profiles-list {
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: var(--space-16);
   }
 
   .list-header {
@@ -308,7 +308,7 @@
   .profiles-settings {
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: var(--space-16);
   }
 
   .profiles-settings h3 {

@@ -13,7 +13,7 @@
   import "github-markdown-css";
   import { formats, isValidAssetPattern, matchingPatternAssets, type AssetPatternMode, type Platform } from "#lib/assets";
   import { isAppImageAsset, isDebAsset, isPortableSource, isRpmAsset, type TrackedSource } from "#lib/catalog";
-  import { PackageManagerBadge, UpdateSourcesCard, UpdateMethodSelector, ProfileSelector } from "../lib/components/index.js";
+  import { PackageManagerBadge, UpdateSourcesCard, UpdateMethodSelector, ProfileSelector, LogViewer } from "../lib/components/index.js";
   import { allPackageManagers, detector, executor, UpdatePreferencesManager, UpdateMethodStorage, type DetectionResult, type PackageManagerName } from "../lib/packageManagers/index.js";
 import { translateReleaseNotes } from "#lib/releaseNotes";
   import { isIgnored, getUpdateChannel } from "#lib/updateChannels";
@@ -25,6 +25,7 @@ import { translateReleaseNotes } from "#lib/releaseNotes";
   import { loadUserPlugins, resolveProvider } from "#lib/registry";
   import { t } from "#lib/i18n";
   import { getSettings, getSetting, loadSettings, setSetting, updateSettings } from "#lib/settings.svelte";
+  import { applyLoggingConfig, getLogVerbosity, isLoggingEnabled, LogReader, type LogEntry } from "#lib/logging/index.ts";
   import { getActiveProfile, getTagColors, updateProfileApps, updateTagColors } from "#lib/profiles/storage";
   import { profileManager } from "#lib/profiles/manager";
   import { getTagColor, pickRandomTagColor, TAG_PALETTE } from "#lib/tags";
@@ -443,6 +444,19 @@ import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
       }),
   );
   const selectedSource = $derived(sources.find((source) => source.id === selectedSourceId));
+  let lastLogEntry = $state<LogEntry | null>(null);
+
+  async function refreshLastLogEntry(appId: string): Promise<void> {
+    const reader = await LogReader.create();
+    const [latest] = await reader.readAppLogs(appId, 1);
+    if (selectedSourceId === appId) lastLogEntry = latest ?? null;
+  }
+
+  $effect(() => {
+    const appId = selectedSourceId;
+    lastLogEntry = null;
+    if (appId) void refreshLastLogEntry(appId).catch((error) => console.error("Could not read app log:", error));
+  });
 
   function formatSha256(value: string): string {
     return value.toUpperCase().replace(/(..)/g, "$1:").replace(/:$/, "");
@@ -668,6 +682,7 @@ const downloadStatusLabel = $derived(
     }
     try {
       await loadSettings();
+      void applyLoggingConfig().catch((error) => console.error("Could not apply logging settings:", error));
       const osName = platform?.os;
       if (osName === "macos" || osName === "linux" || osName === "windows") {
         await profileManager.applyOsProfileOnFirstRun(osName);
@@ -712,7 +727,7 @@ const downloadStatusLabel = $derived(
     if (platform) {
       const activeSources = sources.filter((source) => source.disabled !== true);
       await Promise.all([
-        ...activeSources.map((source) => checkSource(source.id)),
+        ...activeSources.map((source) => checkSource(source.id, "automatic")),
         ...activeSources.map((source) => checkInstalled(source)),
       ]);
     }
@@ -841,7 +856,7 @@ const downloadStatusLabel = $derived(
       if (!ready) return;
       const interval = normalizeUpdateCheckInterval(activeProfileSettings.updateCheckInterval ?? getSetting("plugins.updateChecks.interval"));
       const lastCheckedAt = activeProfileSettings.lastCheckedAt;
-      if (isUpdateCheckDue(interval, lastCheckedAt, Date.now())) void runUpdateCheck({ notify: false });
+      if (isUpdateCheckDue(interval, lastCheckedAt, Date.now())) void runUpdateCheck({ notify: false, origin: "automatic" });
     }, 60_000);
     return () => clearInterval(timer);
   });
@@ -1191,7 +1206,7 @@ const downloadStatusLabel = $derived(
     }
   }
 
-  async function checkSource(id: string): Promise<void> {
+  async function checkSource(id: string, origin: "user" | "automatic" = "user"): Promise<void> {
     const source = sources.find((item) => item.id === id);
     if (!source || source.disabled === true || !platform || checking.includes(id)) return;
     checking = [...checking, id];
@@ -1300,11 +1315,17 @@ const downloadStatusLabel = $derived(
             }
           : item,
       );
+      recordAppLog(source, "check", "success", {
+        origin,
+        installedVersion: installedVersions[id] ?? undefined,
+        availableVersion: release.tag_name || release.name || undefined,
+      });
     } catch (error) {
       const detail = messageOf(error);
       sources = sources.map((item) =>
         item.id === id ? { ...item, checkedAt: new Date().toISOString(), error: detail } : item,
       );
+      recordAppLog(source, "check", "failure", { origin, errorMessage: detail });
       showSnackbar(t("errors.couldNotCheckRepo", { repo: source.repo, detail }), 6000, "error");
     } finally {
       checking = checking.filter((item) => item !== id);
@@ -1583,12 +1604,12 @@ const downloadStatusLabel = $derived(
     }
   }
 
-  async function runUpdateCheck(options: { notify: boolean }): Promise<void> {
+  async function runUpdateCheck(options: { notify: boolean; origin?: "user" | "automatic" }): Promise<void> {
     if (scheduledCheckRunning || checking.length > 0 || anyOperationInFlight() || !sources.length) return;
     scheduledCheckRunning = true;
     try {
       const targets = sources.filter((source) => source.disabled !== true && !isIgnored(source));
-      await Promise.all(targets.map((source) => refreshSource(source)));
+      await Promise.all(targets.map((source) => refreshSource(source, options.origin)));
       const updates = getEligibleUpdates(sources, installedVersions);
       const signature = availableUpdateSignature(updates);
       const previousSignature = activeProfileSettings.notifiedSignature;
@@ -1668,8 +1689,8 @@ const downloadStatusLabel = $derived(
     }
   }
 
-  async function refreshSource(source: TrackedSource): Promise<void> {
-    await Promise.all([checkSource(source.id), checkInstalled(source)]);
+  async function refreshSource(source: TrackedSource, origin: "user" | "automatic" = "user"): Promise<void> {
+    await Promise.all([checkSource(source.id, origin), checkInstalled(source)]);
   }
 
   async function checkInstalled(source: TrackedSource): Promise<void> {
@@ -1964,8 +1985,10 @@ const downloadStatusLabel = $derived(
       installedVersions[source.id] = undefined;
       await checkInstalled(source);
       showSnackbar(t("snackbar.appUninstalled", { appName }));
+      recordAppLog(source, "uninstall", "success");
     } catch (error) {
       setSourceError(source.id, t("errors.couldNotUninstallApp", { error: messageOf(error) }));
+      recordAppLog(source, "uninstall", "failure", { errorMessage: messageOf(error) });
     } finally {
       uninstalling = null;
     }
@@ -2052,6 +2075,41 @@ const downloadStatusLabel = $derived(
     return { apps, page: 1, pageSize: 100, total: apps.length, hasMore: false };
   }
 
+  function recordAppLog(
+    source: TrackedSource,
+    operation: "check" | "download" | "install" | "update" | "uninstall",
+    result: "success" | "failure",
+    details: {
+      origin?: "user" | "automatic";
+      installedVersion?: string;
+      availableVersion?: string;
+      updateMethod?: string;
+      errorMessage?: string;
+      downloadSize?: number;
+      downloadDuration?: number;
+      checksumValid?: boolean;
+    } = {},
+  ): void {
+    if (!isLoggingEnabled()) return;
+    const detailed = getLogVerbosity() !== "info";
+    void invoke("log_app_event", {
+      event: {
+        operation,
+        source: details.origin ?? "user",
+        appId: source.id,
+        appName: source.repo.split("/").at(-1) ?? source.repo,
+        result,
+        installedVersion: detailed ? details.installedVersion : undefined,
+        availableVersion: detailed ? details.availableVersion : undefined,
+        updateMethod: detailed ? details.updateMethod : undefined,
+        errorMessage: details.errorMessage,
+        downloadSize: detailed ? details.downloadSize : undefined,
+        downloadDuration: detailed ? details.downloadDuration : undefined,
+        checksumValid: detailed ? details.checksumValid : undefined,
+      },
+    }).then(() => refreshLastLogEntry(source.id)).catch((error) => console.error("Could not write app log:", error));
+  }
+
   async function updateWithPackageManager(source: TrackedSource, manager: PackageManagerName): Promise<void> {
     if (downloading || uninstalling) return;
     const appName = source.repo.split("/").pop() || source.repo;
@@ -2081,6 +2139,7 @@ const downloadStatusLabel = $derived(
       sources = sources.map((item) => (item.id === source.id ? updated : item));
       await persistSources();
       showSnackbar(t("packageManager.updated", { appName, manager }));
+      recordAppLog(source, "update", "success", { installedVersion: version ?? undefined, availableVersion: source.version, updateMethod: manager });
     } catch (error) {
       const message = messageOf(error);
       sources = sources.map((item) =>
@@ -2088,6 +2147,7 @@ const downloadStatusLabel = $derived(
       );
       await persistSources();
       setSourceError(source.id, t("packageManager.failed", { appName, manager, error: message }));
+      recordAppLog(source, "update", "failure", { availableVersion: source.version, updateMethod: manager, errorMessage: message });
     } finally {
       downloading = null;
     }
@@ -2109,10 +2169,23 @@ const downloadStatusLabel = $derived(
         : item,
     );
     try {
+      const startedAt = performance.now();
       const result = await downloadManager.downloadAndOpen(source);
+      if (result.ok || result.failedStage === "install") {
+        recordAppLog(source, "download", "success", {
+          availableVersion: source.version,
+          downloadSize: result.downloadedBytes,
+          downloadDuration: (performance.now() - startedAt) / 1000,
+          checksumValid: source.sha256 ? result.source.hashVerified === true : undefined,
+        });
+      }
       if (!result.ok && result.error !== t("download.cancelled")) {
         setSourceError(source.id, result.error ?? t("errors.downloadFailed"));
+        recordAppLog(source, result.failedStage === "install" ? "install" : "download", "failure", { availableVersion: source.version, errorMessage: result.error ?? undefined });
         return;
+      }
+      if (result.ok) {
+        recordAppLog(source, "install", "success", { availableVersion: source.version });
       }
       const installedPath = isAppImageAsset(source) ? result.source.downloadPath : undefined;
       const updatedSource: TrackedSource = {
@@ -2149,6 +2222,7 @@ const downloadStatusLabel = $derived(
       const message = messageOf(error);
       if (message !== t("download.cancelled")) {
         setSourceError(source.id, t("errors.downloadError", { error: message }));
+        recordAppLog(source, "download", "failure", { availableVersion: source.version, errorMessage: message });
       }
     } finally {
       downloading = null;
@@ -3045,11 +3119,11 @@ const downloadStatusLabel = $derived(
             <div class="verification-status" style={selectedSource.verificationStatus === "verified" || selectedSource.hashVerified === true ? "color: var(--md-sys-color-primary);" : selectedSource.verificationStatus === "failed" || selectedSource.hashVerified === false ? "color: var(--status-error);" : ""}>
               {t("cards.integrityStatus")}
               {#if selectedSource.verificationStatus === "verified" || selectedSource.hashVerified === true}
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" class="verification-status-icon" height="16px" width="16px" fill="currentColor" aria-hidden="true"><path d="M8.6,22.5L6.7,19.3L3.1,18.5l0.35-3.7L1,12L3.45,9.2L3.1,5.5L6.7,4.7L8.6,1.5L12,2.95L15.4,1.5l1.9,3.2l3.6,0.8L20.55,9.2L23,12l-2.45,2.8l0.35,3.7l-3.6,0.8l-1.9,3.2L12,21.05L8.6,22.5Zm0.85-2.55L12,18.85l2.6,1.1l1.4-2.4l2.75-0.65L18.5,14.1L20.35,12L18.5,9.85l0.25-2.8L16,6.45l-1.45-2.4L12,5.15L9.4,4.05L8,6.45L5.25,7.05L5.5,9.85L3.65,12L5.5,14.1L5.25,16.95L8,17.55l1.45,2.4ZM12,12Zm-1.05,3.55L16.6,9.9L15.2,8.45L10.95,12.7L8.8,10.6L7.4,12l3.55,3.55Z"/></svg>
+                <md-icon aria-hidden="true">verified</md-icon>
               {:else if selectedSource.verificationStatus === "failed" || selectedSource.hashVerified === false}
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" class="verification-status-icon" height="16px" width="16px" fill="currentColor" aria-hidden="true"><path d="M14.65,11.85L16.6,9.9L15.2,8.45l-1.97,1.97l1.42,1.43Zm6.2,6.2l-2.2-2.2L18.5,14.1L20.35,12L18.5,9.85l0.25-2.8L16,6.45l-1.45-2.4L12,5.15L9.4,4.05L8.48,5.65L7,4.17L8.6,1.5L12,2.95L15.4,1.5l1.9,3.2l3.6,0.8L20.55,9.2L23,12l-2.45,2.8l0.3,3.25Zm-11.4,1.9L12,18.85l2.6,1.1l0.95-1.6l-3.7-3.7l-0.9,0.9L7.4,12l1.4-1.4l2.15,2.1l-0.53,0.53L5.35,8.15L5.5,9.85L3.65,12L5.5,14.1L5.25,16.95L8,17.55l1.45,2.4ZM8.6,22.5L6.7,19.3L3.1,18.5l0.35-3.7L1,12L3.45,9.2L3.15,5.95L1.4,4.2L2.8,2.8L21.2,21.2l-1.4,1.4L17,19.8l-1.6,2.7L12,21.05L8.6,22.5Zm4.63-12.08ZM9.6,12.4Z"/></svg>
+                <md-icon aria-hidden="true">gpp_bad</md-icon>
               {:else if selectedSource.sha256}
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" class="verification-status-icon" height="16px" width="16px" fill="currentColor" aria-hidden="true"><path d="M8.06,13.06Q8.5,12.63 8.5,12T8.06,10.94T7,10.5T5.94,10.94T5.5,12t0.44,1.06T7,13.5t1.06-0.44Zm5,0Q13.5,12.63 13.5,12t-0.44-1.06T12,10.5t-1.06,0.44T10.5,12t0.44,1.06T12,13.5t1.06-0.44Zm5,0Q18.5,12.63 18.5,12t-0.44-1.06T17,10.5t-1.06,0.44T15.5,12t0.44,1.06T17,13.5t1.06-0.44ZM12,22q-2.07,0-3.9-0.79q-1.82-0.79-3.17-2.14Q3.58,17.73 2.79,15.9T2,12Q2,9.92 2.79,8.1Q3.58,6.27 4.93,4.93Q6.28,3.57 8.1,2.79Q9.93,2 12,2t3.9,0.79t3.17,2.14q1.35,1.35 2.14,3.17Q22,9.92 22,12t-0.79,3.9t-2.14,3.17q-1.35,1.35-3.17,2.14T12,22Zm0-2q3.35,0 5.68-2.32T20,12T17.68,6.32T12,4T6.33,6.32T4,12t2.33,5.68T12,20Zm0-8Z"/></svg>
+                <md-icon aria-hidden="true">gpp_maybe</md-icon>
               {/if}
               <strong>
                 {selectedSource.verificationStatus === "verified" || selectedSource.hashVerified === true
@@ -3063,7 +3137,7 @@ const downloadStatusLabel = $derived(
             </div>
             {#if isInstalled(selectedSource)}
             <!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions -->
-            <md-outlined-button type="button" title={t("actions.verifyChecksum")} disabled={verifying !== null} style={verifying !== null ? "opacity:0.6;pointer-events:none;cursor:not-allowed;margin-top:12px;" : "margin-top:12px;"} onclick={() => verifySource(selectedSource)}>
+            <md-outlined-button type="button" title={t("actions.verifyChecksum")} disabled={verifying !== null} style={verifying !== null ? "opacity:0.6;pointer-events:none;cursor:not-allowed;margin-top: var(--space-16);" : "margin-top: var(--space-16);"} onclick={() => verifySource(selectedSource)}>
               <md-icon slot="icon">verified_user</md-icon>
               {verifying === selectedSource.id ? t("actions.verifying") : t("actions.verifyChecksum")}
             </md-outlined-button>
@@ -3118,7 +3192,7 @@ const downloadStatusLabel = $derived(
                       onclick={() => resumeDownload(selectedSource)}
                       disabled={uninstalling !== null}
                     >
-                      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="20px" width="20px" fill="#1f1f1f" aria-hidden="true"><path d="M8,19V5l11,7L8,19Zm2-7Zm0,3.35L15.25,12L10,8.65v6.7Z"/></svg>
+                      <md-icon aria-hidden="true">play_arrow</md-icon>
                       {t("actions.resume")}
                     </Button>
                   {:else}
@@ -3129,7 +3203,7 @@ const downloadStatusLabel = $derived(
                       onclick={() => pauseDownload(selectedSource)}
                       disabled={uninstalling !== null}
                     >
-                      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="20px" width="20px" fill="#1f1f1f" aria-hidden="true"><path d="M13,19V5h6V19H13ZM5,19V5h6V19H5Zm10-2h2V7H15V17ZM7,17H9V7H7V17ZM7,7V17V7Zm8,0V17V7Z"/></svg>
+                      <md-icon aria-hidden="true">pause</md-icon>
                       {t("actions.pause")}
                     </Button>
                   {/if}
@@ -3140,7 +3214,7 @@ const downloadStatusLabel = $derived(
                     onclick={() => cancelDownload(selectedSource)}
                     disabled={uninstalling !== null}
                   >
-                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="20px" width="20px" fill="#b00020" aria-hidden="true"><path d="M8,8v8V8ZM6,18V6H18V18H6Zm2-2h8V8H8v8Z"/></svg>
+                    <md-icon aria-hidden="true">stop</md-icon>
                     {t("actions.cancel")}
                   </Button>
                 </div>
@@ -3153,7 +3227,7 @@ const downloadStatusLabel = $derived(
                   onMethodChange={handleUpdateMethodChange}
                 />
                 <Button class="detail-download" variant="text" type="button" onclick={() => downloadAndOpen(selectedSource)} disabled={downloading !== null || uninstalling !== null}>
-                  <svg xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px" fill="currentColor" aria-hidden="true"><path d="M480-320 280-520l56-58 104 104v-326h80v326l104-104 56 58-200 200ZM240-160q-33 0-56.5-23.5T160-240v-120h80v120h480v-120h80v120q0 33-23.5 56.5T720-160H240Z"/></svg>
+                  <md-icon aria-hidden="true">download</md-icon>
                   {t("actions.downloadAsset")}
                 </Button>
               {/if}
@@ -3186,12 +3260,27 @@ const downloadStatusLabel = $derived(
                 <span class="category-badge" style="--tag-color: {getTagColor(tag, tagColors)};">
                   {tag}
                   <button class="tag-remove" type="button" aria-label={t("tags.remove")} onclick={() => removeTagFromSource(tag)}>
-                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="16px" width="16px" fill="currentColor" aria-hidden="true"><path d="M5,13V11H19v2H5Z"/></svg>
+                    <md-icon aria-hidden="true">remove</md-icon>
                   </button>
                 </span>
               {/each}
               <button class="category-chip tags-add" type="button" onclick={openTagSheet}><md-icon>add</md-icon>{t("tags.add")}</button>
             </div>
+          </section>
+
+          <section class="detail-card logs-card" aria-label={t("logging.auditLog")}>
+            <div class="logs-header">
+              <h3 class="logs-title">{t("logging.auditLog")}</h3>
+              <span class="logs-subtitle">{t("logging.auditLogSubtitle")}</span>
+              <span class="logs-subtitle">
+                {#if lastLogEntry}
+                  {t("logging.lastEntry", { operation: lastLogEntry.operation, result: lastLogEntry.result, date: new Date(lastLogEntry.timestamp).toLocaleString() })}
+                {:else}
+                  {t("logging.noActivity")}
+                {/if}
+              </span>
+            </div>
+            <LogViewer appId={selectedSource.id} appName={selectedSource.repo.split("/").at(-1) ?? selectedSource.repo} />
           </section>
         </section>
       {:else}
@@ -3217,7 +3306,7 @@ const downloadStatusLabel = $derived(
           ><md-icon class:spinning={checking.length > 0}>sync</md-icon></md-icon-button>
           <md-icon-button href="/settings" aria-label={t("cards.settings")} data-tooltip={t("cards.settings")}><md-icon>settings</md-icon></md-icon-button>
           <ProfileSelector compact onswitch={handleProfileSwitch} refreshKey={profileRefreshKey} />
-          <md-icon-button href="/about" aria-label="About" data-tooltip="About"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="24px" width="24px" fill="currentColor" aria-hidden="true"><path d="M11,17h2V11H11v6Zm1.71-8.29Q13,8.42 13,8q0-0.43-0.29-0.71T12,7T11.29,7.29T11,8q0,0.42 0.29,0.71T12,9t0.71-0.29ZM12,22q-2.07,0-3.9-0.79q-1.82-0.79-3.17-2.14Q3.58,17.73 2.79,15.9T2,12Q2,9.92 2.79,8.1Q3.58,6.27 4.93,4.93Q6.28,3.57 8.1,2.79Q9.93,2 12,2t3.9,0.79t3.17,2.14q1.35,1.35 2.14,3.17Q22,9.92 22,12t-0.79,3.9t-2.14,3.17q-1.35,1.35-3.17,2.14T12,22Zm0-2q3.35,0 5.68-2.32T20,12T17.68,6.32T12,4T6.33,6.32T4,12t2.33,5.68T12,20Zm0-8Z"/></svg></md-icon-button>
+          <md-icon-button href="/about" aria-label="About" data-tooltip="About"><md-icon aria-hidden="true">info</md-icon></md-icon-button>
           <!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions -->
           <md-fab class="add-button" variant="primary" label={selectionMode ? t("cards.actions") : t("actions.add")} onclick={() => {
             if (selectionMode) {
@@ -3234,19 +3323,19 @@ const downloadStatusLabel = $derived(
       <div class="summary-row">
         <div class="summary-card">
           <span class="summary-icon purple">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1.5"></rect><rect x="14" y="4" width="6" height="6" rx="1.5"></rect><rect x="4" y="14" width="6" height="6" rx="1.5"></rect><rect x="14" y="14" width="6" height="6" rx="1.5"></rect></svg>
+            <md-icon aria-hidden="true">apps</md-icon>
           </span>
           <div><span class="summary-label">{t("library.inYourLibrary")}</span><strong>{sources.length}</strong></div>
         </div>
         <div class="summary-card">
           <span class="summary-icon green">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"></path></svg>
+            <md-icon aria-hidden="true">check</md-icon>
           </span>
           <div><span class="summary-label">{t("library.withReleaseDetected")}</span><strong>{sources.filter((source) => source.assetUrl).length}</strong></div>
         </div>
         <div class="summary-card platform-summary">
           <span class="summary-icon blue">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"></rect><path d="M8 21h8M12 17v4"></path></svg>
+            <md-icon aria-hidden="true">computer</md-icon>
           </span>
           <div><span class="summary-label">{t("library.installersFor", { platform: platformName })}</span></div>
         </div>
@@ -3255,7 +3344,7 @@ const downloadStatusLabel = $derived(
       <div class="list-heading">
         <div class="list-heading-title"><h2 class="md-typescale-title-medium">{t("library.yourLibrary")}</h2><span class="list-count">{selectionMode ? t("library.selectedCount", { count: selectedAppIds.size }) : t("library.appCount", { count: visibleSources.length })}</span></div>
         <div class="search-and-controls">
-          <div class="search-box">
+          <div class="search-box glass">
             <label class="search-input">
               <span class="ms" aria-hidden="true">search</span>
               <input bind:value={filter} placeholder={t("library.search")} aria-label={t("library.search")} />
@@ -3352,7 +3441,7 @@ const downloadStatusLabel = $derived(
       {#if !sources.length}
         <div class="empty-state">
           <div class="empty-state-icon" aria-hidden="true">
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M4.59,19.41Q4,18.83 4,18t0.59-1.41T6,16q0.83,0 1.41,0.59Q8,17.18 8,18T7.41,19.41T6,20T4.59,19.41Zm6,0Q10,18.83 10,18t0.59-1.41T12,16t1.41,0.59Q14,17.18 14,18t-0.59,1.41T12,20t-1.41-0.59Zm6,0Q16,18.83 16,18t0.59-1.41T18,16t1.41,0.59Q20,17.18 20,18t-0.59,1.41T18,20t-1.41-0.59Zm-12-6Q4,12.83 4,12t0.59-1.41T6,10q0.83,0 1.41,0.59Q8,11.18 8,12T7.41,13.41T6,14T4.59,13.41Zm6,0Q10,12.83 10,12t0.59-1.41T12,10t1.41,0.59Q14,11.18 14,12t-0.59,1.41T12,14t-1.41-0.59Zm6,0Q16,12.83 16,12t0.59-1.41T18,10t1.41,0.59Q20,11.18 20,12t-0.59,1.41T18,14t-1.41-0.59Zm-12-6Q4,6.82 4,6T4.59,4.59T6,4Q6.83,4 7.41,4.59Q8,5.18 8,6T7.41,7.41T6,8T4.59,7.41Zm6,0Q10,6.82 10,6t0.59-1.41T12,4t1.41,0.59Q14,5.18 14,6T13.41,7.41T12,8T10.59,7.41Zm6,0Q16,6.82 16,6t0.59-1.41T18,4t1.41,0.59Q20,5.18 20,6T19.41,7.41T18,8T16.59,7.41Z"/></svg>
+            <md-icon aria-hidden="true">apps</md-icon>
           </div>
           <h3 class="empty-state-title">{t("library.emptyStateTitle")}</h3>
           <p>{t("library.emptyState")}</p>
@@ -3451,7 +3540,7 @@ const downloadStatusLabel = $derived(
 
   {#if showFilterSheet}
     <button class="bottom-sheet-overlay" onclick={closeFilterSheet} aria-label={t("dialogs.closeFilterSheet")}></button>
-    <section class="bottom-sheet filter-sheet" aria-labelledby="filter-title">
+    <section class="bottom-sheet glass filter-sheet" aria-labelledby="filter-title">
       <div class="sheet-header">
         <h2 id="filter-title">{t("dialogs.filterApps")}</h2>
         <!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions -->
@@ -3522,7 +3611,7 @@ const downloadStatusLabel = $derived(
 
 {#if showActionsSheet && selectionMode && selectedAppIds.size > 0}
     <button class="bottom-sheet-overlay" onclick={() => { showActionsSheet = false; }} aria-label={t("dialogs.closeActionsSheet")}></button>
-    <section class="bottom-sheet actions-sheet" aria-labelledby="actions-title">
+    <section class="bottom-sheet glass actions-sheet" aria-labelledby="actions-title">
       <div class="sheet-header">
         <h2 id="actions-title">{t("dialogs.actionsTitle", { count: selectedAppIds.size })}</h2>
         <!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions -->
@@ -3531,31 +3620,31 @@ const downloadStatusLabel = $derived(
       <div class="sheet-content">
         <div class="action-list">
           <button class="action-item destructive" type="button" onclick={batchDelete}>
-            <svg xmlns="http://www.w3.org/2000/svg" height="20px" viewBox="0 -960 960 960" width="20px" fill="currentColor" aria-hidden="true"><path d="M280-120q-33 0-56.5-23.5T200-200v-520h-40v-80h200v-40h240v40h200v80h-40v520q0 33-23.5 56.5T680-120H280Zm400-600H280v520h400v-520ZM360-280h80v-360h-80v360Zm160 0h80v-360h-80v360ZM280-720v520-520Z"/></svg>
+            <md-icon aria-hidden="true">delete</md-icon>
             <span>{t("cards.delete")}</span>
           </button>
           <button class="action-item" type="button" onclick={batchCheckRelease}>
-            <svg xmlns="http://www.w3.org/2000/svg" height="20px" viewBox="0 -960 960 960" width="20px" fill="currentColor" aria-hidden="true"><path d="M204-318q-22-38-33-78t-11-82q0-134 93-228t227-94h7l-64-64 56-56 160 160-160 160-56-56 64-64h-7q-100 0-170 70.5T240-478q0 26 6 51t18 49l-60 60ZM481-40 321-200l160-160 56 56-64 64h7q100 0 170-70.5T720-482q0-26-6-51t-18-49l60-60q22 38 33 78t11 82q0 134-93 228t-227 94h-7l64 64-56 56Z"/></svg>
+            <md-icon aria-hidden="true">sync</md-icon>
             <span>{t("cards.recheckRelease")}</span>
           </button>
           <button class="action-item" type="button" onclick={batchInstallOrUpdate}>
-            <svg xmlns="http://www.w3.org/2000/svg" height="20px" viewBox="0 -960 960 960" width="20px" fill="currentColor" aria-hidden="true"><path d="M480-320 280-520l56-58 104 104v-326h80v326l104-104 56 58-200 200ZM240-160q-33 0-56.5-23.5T160-240v-120h80v120h480v-120h80v120q0 33-23.5 56.5T720-160H240Z"/></svg>
+            <md-icon aria-hidden="true">download</md-icon>
             <span>{t("cards.installOrUpdate")}</span>
           </button>
           <button class="action-item" type="button" onclick={batchPin}>
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="20px" width="20px" fill="currentColor" aria-hidden="true"><path d="M16,12l2,2v2H13v6l-1,1l-1-1V16H6V14l2-2V5H7V3H17V5H16v7ZM8.85,14h6.3L14,12.85V5H10v7.85L8.85,14ZM12,14Z"/></svg>
+            <md-icon aria-hidden="true">push_pin</md-icon>
             <span>{t("cards.pinToTop")}</span>
           </button>
           <button class="action-item" type="button" onclick={batchUnpin}>
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="20px" width="20px" fill="currentColor" aria-hidden="true"><path d="M17,3V5H16v8.17l-2-2V5H10V7.18L7.83,5L7,4.17V3H17ZM12,23l-1-1V16H6V14l2-2V10.85L1.4,4.2L2.8,2.8L21.2,21.2l-1.45,1.4L13.15,16H13v6l-1,1ZM8.85,14h2.3l-1.1-1.1L10,12.85L8.85,14ZM12,9.17ZM10.05,12.9Z"/></svg>
+            <md-icon aria-hidden="true">keep_off</md-icon>
             <span>{t("cards.unpin")}</span>
           </button>
           <button class="action-item" type="button" onclick={batchFavorite}>
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="20px" width="20px" fill="currentColor" aria-hidden="true"><path d="M11,11.48ZM11,21L7.83,18.15q-1.8-1.63-3.09-2.9t-2.12-2.4T1.39,10.68Q1,9.63 1,8.48Q1,6.13 2.58,4.56T6.5,3Q7.8,3 8.98,3.55T11,5.1q0.85-1 2.03-1.55T15.5,3q2.03,0 3.4,1.14T20.78,7q0,0-0.34,0T19.71,7T18.99,7T18.65,7Q18.2,6 17.33,5.5T15.5,5q-1.27,0-2.2,0.69T11.58,7.5H10.43Q9.65,6.38 8.66,5.69Q7.68,5 6.5,5Q5.08,5 4.04,5.99Q3,6.97 3,8.48Q3,9.3 3.35,10.15T4.6,12.11q0.9,1.11 2.45,2.6T11,18.3q0.65-0.57 1.53-1.32t1.4-1.32t1.4-1.25q0,0 0.22,0.22q0.22,0.23 0.49,0.49t0.49,0.49t0.23,0.22q-0.55,0.5-1.4,1.24t-1.5,1.31L11,21Zm7-4V14H15V12h3V9h2v3h3v2H20v3H18Z"/></svg>
+            <md-icon aria-hidden="true">heart_plus</md-icon>
             <span>{t("cards.markFavorite")}</span>
           </button>
           <button class="action-item" type="button" onclick={batchUnfavorite}>
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="20px" width="20px" fill="currentColor" aria-hidden="true"><path d="M11,11.48ZM11,21L7.83,18.15q-1.8-1.63-3.09-2.9t-2.12-2.4T1.39,10.68Q1,9.63 1,8.48Q1,6.13 2.58,4.56T6.5,3Q7.8,3 8.98,3.55T11,5.1q0.85-1 2.03-1.55T15.5,3q2.1,0 3.83,1.47t1.72,4q0,0.35-0.05,0.74T20.85,10q0,0-0.34,0t-0.73,0t-0.73,0q-0.34,0-0.34,0q0.13-0.45 0.2-0.85T19,8.4q0-1.88-1.25-2.64T15.5,5q-1.27,0-2.2,0.69T11.58,7.5H10.43Q9.65,6.38 8.66,5.69Q7.68,5 6.5,5Q5.08,5 4.04,5.99Q3,6.97 3,8.48Q3,6.97 3,8.48Q3,9.3 3.35,10.15T4.6,12.11q0.9,1.11 2.45,2.6T11,18.3q0.65-0.57 1.53-1.32t1.4-1.32t1.4-1.25q0,0 0.22,0.22q0.22,0.23 0.49,0.49t0.49,0.49t0.23,0.22q-0.55,0.5-1.4,1.24t-1.5,1.31L11,21Zm4-7V12h8v2H15Z"/></svg>
+            <md-icon aria-hidden="true">heart_minus</md-icon>
             <span>{t("cards.removeFavorite")}</span>
           </button>
         </div>
@@ -3565,7 +3654,7 @@ const downloadStatusLabel = $derived(
 
   {#if tagSheetOpen}
     <button class="bottom-sheet-overlay" onclick={() => (tagSheetOpen = false)} aria-label={t("actions.close")}></button>
-    <section class="bottom-sheet tags-sheet" aria-labelledby="tags-title">
+    <section class="bottom-sheet glass tags-sheet" aria-labelledby="tags-title">
       <div class="sheet-header">
         <h2 id="tags-title">{t("tags.title")}</h2>
         <md-icon-button type="button" onclick={() => (tagSheetOpen = false)} aria-label={t("actions.close")} data-tooltip={t("actions.close")}><md-icon>close</md-icon></md-icon-button>
@@ -3623,7 +3712,7 @@ const downloadStatusLabel = $derived(
     color: var(--md-sys-color-on-surface);
     background: var(--md-sys-color-surface);
     font-family: "Roboto", sans-serif;
-    font-size: 14px;
+    font-size: var(--text-body);
     -webkit-font-smoothing: antialiased;
   }
   :global(button), :global(input) { font: inherit; }
@@ -3642,46 +3731,46 @@ const downloadStatusLabel = $derived(
 
   .sidebar {
     position: fixed; inset: 0 auto 0 0; z-index: 2; display: flex; width: 244px; flex-direction: column;
-    padding: 24px 12px 16px; background: var(--md-sys-color-surface-container-low);
+    padding: var(--space-24) var(--space-16) var(--space-16); background: var(--md-sys-color-surface-container-low);
   }
-  .brand { display: flex; align-items: center; gap: 11px; padding: 0 12px; color: var(--md-sys-color-on-surface); text-decoration: none; font-size: 20px; font-weight: 500; letter-spacing: 0; }
+  .brand { display: flex; align-items: center; gap: var(--space-8); padding: 0 var(--space-16); color: var(--md-sys-color-on-surface); text-decoration: none; font-size: var(--text-headline); font-weight: 500; letter-spacing: 0; }
   .brand-logo { display: block; width: 27px; height: 27px; flex: 0 0 auto; border-radius: 8px; }
-  .sidebar-label { margin: 36px 16px 8px; color: var(--md-sys-color-on-surface-variant); font-size: 12px; font-weight: 500; letter-spacing: .4px; }
+  .sidebar-label { margin: var(--space-32) var(--space-16) var(--space-8); color: var(--md-sys-color-on-surface-variant); font-size: var(--text-caption); font-weight: 500; letter-spacing: 0; }
   .nav-item {
-    display: flex; width: 100%; height: 56px; align-items: center; gap: 12px; padding: 0 16px;
+    display: flex; width: 100%; height: 56px; align-items: center; gap: var(--space-16); padding: 0 var(--space-16);
     border: 0; border-radius: 999px; background: transparent; color: var(--md-sys-color-on-surface-variant);
-    font-size: 14px; font-weight: 500; text-align: left; cursor: default;
+    font-size: var(--text-body); font-weight: 500; text-align: left; cursor: default;
   }
   .nav-item.active { background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); }
   .nav-item > .ms { font-size: 24px; }
   .nav-item.active > .ms { font-variation-settings: "FILL" 1; }
-  .nav-count { margin-left: auto; font-size: 12px; font-weight: 500; }
+  .nav-count { margin-left: auto; font-size: var(--text-caption); font-weight: 500; }
   .sidebar-bottom { margin-top: auto; }
-  .system-card { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-radius: 16px; background: var(--md-sys-color-surface-container); }
+  .system-card { display: flex; align-items: center; gap: var(--space-8); padding: var(--space-16) var(--space-16); border-radius: 16px; background: var(--md-sys-color-surface-container); }
   .system-dot { width: 8px; height: 8px; flex: 0 0 auto; border-radius: 50%; background: var(--status-success); }
-  .system-card div { display: grid; gap: 4px; min-width: 0; }
-  .system-label { color: var(--md-sys-color-on-surface-variant); font-size: 12px; }
-  .system-card strong { overflow: hidden; color: var(--md-sys-color-on-surface); font-size: 13px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
-  .sidebar-version { display: block; padding: 16px 16px 0; color: var(--md-sys-color-outline); font-size: 11px; font-weight: 500; letter-spacing: .5px; }
+  .system-card div { display: grid; gap: var(--space-8); min-width: 0; }
+  .system-label { color: var(--md-sys-color-on-surface-variant); font-size: var(--text-caption); }
+  .system-card strong { overflow: hidden; color: var(--md-sys-color-on-surface); font-size: var(--text-body); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+  .sidebar-version { display: block; padding: var(--space-16) var(--space-16) 0; color: var(--md-sys-color-outline); font-size: var(--text-caption); font-weight: 500; letter-spacing: 0; }
 
   .main-content { min-height: 100vh; margin-left: 244px; background: var(--md-sys-color-surface); }
   .topbar {
     position: sticky; top: 0; z-index: 1; display: flex; height: 64px; align-items: center; justify-content: flex-end;
-    padding: 0 48px; background: var(--md-sys-color-surface);
+    padding: 0 var(--space-48); background: var(--md-sys-color-surface);
   }
   .sync-indicator {
-    display: flex; align-items: center; gap: 8px; padding: 6px 14px; border: 1px solid var(--md-sys-color-outline-variant);
-    border-radius: 999px; background: transparent; color: var(--md-sys-color-on-surface-variant); font-size: 12px; font-weight: 500; white-space: nowrap;
+    display: flex; align-items: center; gap: var(--space-8); padding: var(--space-8) var(--space-16); border: 1px solid var(--md-sys-color-outline-variant);
+    border-radius: 999px; background: transparent; color: var(--md-sys-color-on-surface-variant); font-size: var(--text-caption); font-weight: 500; white-space: nowrap;
   }
   .sync-indicator.checking { border-color: transparent; background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); }
   .sync-dot { width: 8px; height: 8px; flex: 0 0 auto; border-radius: 50%; background: var(--status-neutral); }
   .sync-indicator.checking .sync-dot { background: var(--status-info); animation: sync-pulse 2s ease-in-out infinite; }
-  .sync-label { font-size: 12px; font-weight: 500; }
+  .sync-label { font-size: var(--text-caption); font-weight: 500; }
 
-  .content { width: min(1120px, 100%); margin: 0 auto; padding: 32px 48px 64px; }
-  .page-heading { display: flex; align-items: center; justify-content: space-between; gap: 24px; }
-  .heading-actions { display: flex; align-items: center; gap: 4px; }
-  h1 { font-size: 29px; font-weight: 400; }
+  .content { width: min(1120px, 100%); margin: 0 auto; padding: var(--space-32) var(--space-48) 64px; }
+  .page-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-24); }
+  .heading-actions { display: flex; align-items: center; gap: var(--space-8); }
+  h1 { font-size: var(--text-title); font-weight: 400; }
   .destructive-icon { --md-icon-button-icon-color: var(--md-sys-color-error); }
   :global(.destructive-md-button) {
     --md-filled-button-container-color: var(--md-sys-color-error);
@@ -3690,32 +3779,32 @@ const downloadStatusLabel = $derived(
     --md-filled-button-hover-label-text-color: var(--md-sys-color-on-error);
   }
 
-  .summary-row { display: grid; grid-template-columns: 1fr 1fr 1.25fr; gap: 12px; margin-top: 24px; }
-  .summary-card { display: flex; min-height: 84px; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 16px; background: var(--md-sys-color-surface-container-high); }
+  .summary-row { display: grid; grid-template-columns: 1fr 1fr 1.25fr; gap: var(--space-16); margin-top: var(--space-24); }
+  .summary-card { display: flex; min-height: 84px; align-items: center; gap: var(--space-16); padding: var(--space-16) var(--space-16); border-radius: 16px; background: var(--md-sys-color-surface-container-high); }
   .summary-icon { display: grid; width: 40px; height: 40px; flex: 0 0 auto; place-items: center; border-radius: 12px; }
-  .summary-icon svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  .summary-icon md-icon { font-size: 20px; }
   .summary-icon.purple { background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); }
   .summary-icon.green { background: color-mix(in srgb, var(--status-success) 20%, var(--md-sys-color-surface-container-high)); color: var(--status-success); }
   .summary-icon.blue { background: var(--md-sys-color-tertiary-container); color: var(--md-sys-color-on-tertiary-container); }
-  .summary-card div { display: grid; gap: 4px; min-width: 0; }
-  .summary-label { color: var(--md-sys-color-on-surface-variant); font-size: 12px; }
-  .summary-card strong { overflow: hidden; color: var(--md-sys-color-on-surface); font-size: 16px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+  .summary-card div { display: grid; gap: var(--space-8); min-width: 0; }
+  .summary-label { color: var(--md-sys-color-on-surface-variant); font-size: var(--text-caption); }
+  .summary-card strong { overflow: hidden; color: var(--md-sys-color-on-surface); font-size: var(--text-headline); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 
-  .list-heading { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 36px 0 12px; flex-wrap: wrap; }
-  .list-heading > div { display: flex; align-items: baseline; gap: 8px; }
-  h2 { font-size: 16px; font-weight: 500; }
-  .list-count { color: var(--md-sys-color-on-surface-variant); font-size: 12px; }
-  .search-and-controls { display: flex; flex: 1; align-items: center; justify-content: flex-end; gap: 12px; }
+  .list-heading { position: relative; display: flex; align-items: center; justify-content: space-between; gap: var(--space-16); margin: var(--space-32) 0 var(--space-16); flex-wrap: wrap; }
+  .list-heading > div { display: flex; align-items: baseline; gap: var(--space-8); }
+  h2 { font-size: var(--text-headline); font-weight: 500; }
+  .list-count { color: var(--md-sys-color-on-surface-variant); font-size: var(--text-caption); }
+  .search-and-controls { display: flex; flex: 1; align-items: center; justify-content: flex-end; gap: var(--space-16); }
   .search-box {
-    display: flex; width: min(460px, 100%); height: 56px; align-items: center; justify-content: space-between; gap: 8px;
-    padding: 0 8px 0 16px; border-radius: 28px; background: var(--md-sys-color-surface-container-high); color: var(--md-sys-color-on-surface-variant);
+    display: flex; width: min(460px, 100%); height: 56px; align-items: center; justify-content: space-between; gap: var(--space-8);
+    padding: 0 var(--space-8) 0 var(--space-16); border-radius: 28px; color: var(--md-sys-color-on-surface-variant);
   }
-  .search-input { display: flex; min-width: 0; flex: 1 1 auto; align-items: center; gap: 12px; }
+  .search-input { display: flex; min-width: 0; flex: 1 1 auto; align-items: center; gap: var(--space-16); }
   .search-input > .ms { font-size: 22px; color: var(--md-sys-color-on-surface-variant); }
-  .search-box input { width: 100%; min-width: 0; border: 0; outline: none; background: transparent; color: var(--md-sys-color-on-surface); font-size: 16px; }
+  .search-box input { width: 100%; min-width: 0; border: 0; outline: none; background: transparent; color: var(--md-sys-color-on-surface); font-size: var(--text-headline); }
   .search-box input::placeholder { color: var(--md-sys-color-on-surface-variant); opacity: 1; }
   .control-buttons { display: flex; flex: 0 0 auto; align-items: center; gap: 0; }
-  .control-count { min-width: 20px; color: var(--md-sys-color-on-surface-variant); font-size: 12px; text-align: center; }
+  .control-count { min-width: 20px; color: var(--md-sys-color-on-surface-variant); font-size: var(--text-caption); text-align: center; }
   .views-menu { position: relative; display: inline-flex; align-items: center; }
   .list-heading > .list-heading-title { display: none; }
 
@@ -3750,15 +3839,15 @@ const downloadStatusLabel = $derived(
     44.15% { animation-timing-function: cubic-bezier(.257759, -.003163, .211762, 1.38179); transform: scaleX(.72796); }
     100% { transform: scaleX(.08); }
   }
-  .operation-progress { display: grid; gap: 8px; margin-top: 16px; }
-  .operation-progress-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-  .operation-progress-label { color: var(--md-sys-color-on-surface); font-size: 13px; font-weight: 500; }
-  .operation-progress-percent { color: var(--md-sys-color-primary); font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .operation-progress { display: grid; gap: var(--space-8); margin-top: var(--space-16); }
+  .operation-progress-row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-16); }
+  .operation-progress-label { color: var(--md-sys-color-on-surface); font-size: var(--text-body); font-weight: 500; }
+  .operation-progress-percent { color: var(--md-sys-color-primary); font-size: var(--text-body); font-weight: 500; font-variant-numeric: tabular-nums; }
   .operation-progress-track { position: relative; height: 4px; overflow: hidden; border-radius: 999px; background: var(--md-sys-color-surface-container-highest); }
   .operation-progress-fill { display: block; height: 100%; border-radius: inherit; background: var(--md-sys-color-primary); transition: width .2s cubic-bezier(.2, 0, 0, 1); }
-  .operation-progress-detail { color: var(--md-sys-color-on-surface-variant); font-size: 12px; }
+  .operation-progress-detail { color: var(--md-sys-color-on-surface-variant); font-size: var(--text-caption); }
 
-  .app-list { display: grid; gap: 8px; }
+  .app-list { display: grid; gap: var(--space-8); }
   :global(.app-card) {
     display: flex; min-height: 108px; flex-direction: column; border-radius: 24px;
     background: var(--md-sys-color-surface-container-low); color: var(--md-sys-color-on-surface); cursor: pointer;
@@ -3771,24 +3860,24 @@ const downloadStatusLabel = $derived(
   :global(.app-card.app-card--selected) .app-name,
   :global(.app-card.app-card--selected) .repo-link { color: inherit; }
   :global(.app-card.app-card--disabled) { opacity: .6; }
-  .app-card-content { display: flex; min-height: inherit; align-items: center; gap: 18px; padding: 18px 22px; }
-  .app-open-button { display: flex; min-width: 0; flex: 1; align-items: center; gap: 18px; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+  .app-card-content { display: flex; min-height: inherit; align-items: center; gap: var(--space-16); padding: var(--space-16) var(--space-24); }
+  .app-open-button { display: flex; min-width: 0; flex: 1; align-items: center; gap: var(--space-16); padding: 0; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; }
   .app-open-button:focus-visible { outline: none; }
   .avatar-status { position: relative; flex: 0 0 auto; }
   .avatar-open-button { display: block; padding: 0; border: 0; border-radius: 16px; background: transparent; cursor: pointer; }
   .avatar-open-button:focus-visible { outline: 3px solid var(--md-sys-color-secondary); outline-offset: 3px; }
-  .app-avatar { position: relative; display: grid; width: 52px; height: 52px; flex: 0 0 auto; place-items: center; border-radius: 16px; background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); font-size: 21px; font-weight: 500; }
+  .app-avatar { position: relative; display: grid; width: 52px; height: 52px; flex: 0 0 auto; place-items: center; border-radius: 16px; background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); font-size: var(--text-headline); font-weight: 500; }
   .app-avatar.has-icon { background: var(--md-sys-color-surface-container-highest); color: transparent; }
   .app-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 16px; object-fit: contain; }
   .detail-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
   .detail-avatar.has-icon { background: var(--md-sys-color-surface-container-highest); color: transparent; }
   .app-details { min-width: 0; flex: 1; }
-  .app-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .app-name { display: block; overflow: hidden; margin: 0; color: var(--md-sys-color-on-surface); font-size: 16px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
-  .repo-link { display: inline-block; max-width: 100%; overflow: hidden; margin-top: 4px; color: var(--md-sys-color-on-surface-variant); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
-  .update-badge { display: inline-flex; align-items: center; height: 22px; padding: 0 10px; border-radius: 999px; background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary); font-size: 11px; font-weight: 500; line-height: 1; white-space: nowrap; }
-  .category-badges { display: flex; flex-wrap: wrap; gap: 4px; margin-left: 8px; }
-  .category-badge { display: inline-flex; height: 32px; align-items: center; padding: 0 12px; border-radius: 8px; border: 1px solid var(--tag-color); background: color-mix(in srgb, var(--tag-color) 16%, transparent); color: var(--md-sys-color-on-surface); font-size: 13px; font-weight: 500; white-space: nowrap; }
+  .app-title-row { display: flex; align-items: center; gap: var(--space-8); flex-wrap: wrap; }
+  .app-name { display: block; overflow: hidden; margin: 0; color: var(--md-sys-color-on-surface); font-size: var(--text-headline); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+  .repo-link { display: inline-block; max-width: 100%; overflow: hidden; margin-top: var(--space-8); color: var(--md-sys-color-on-surface-variant); font-size: var(--text-body); text-overflow: ellipsis; white-space: nowrap; }
+  .update-badge { display: inline-flex; align-items: center; height: 22px; padding: 0 var(--space-8); border-radius: 999px; background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary); font-size: var(--text-caption); font-weight: 500; line-height: 1; white-space: nowrap; }
+  .category-badges { display: flex; flex-wrap: wrap; gap: var(--space-8); margin-left: var(--space-8); }
+  .category-badge { display: inline-flex; height: 32px; align-items: center; padding: 0 var(--space-16); border-radius: 8px; border: 1px solid var(--tag-color); background: color-mix(in srgb, var(--tag-color) 16%, transparent); color: var(--md-sys-color-on-surface); font-size: var(--text-body); font-weight: 500; white-space: nowrap; }
   .avatar-error-badge { position: absolute; top: -3px; right: -3px; width: 12px; height: 12px; flex: 0 0 auto; border: 2px solid var(--md-sys-color-surface-container-low); border-radius: 50%; box-sizing: border-box; }
   :global(.app-card.app-card--selected) .avatar-error-badge { border-color: var(--md-sys-color-primary-container); }
   .avatar-error-tooltip-anchor { position: absolute; z-index: 1; top: -3px; right: -3px; width: 12px; height: 12px; }
@@ -3798,82 +3887,82 @@ const downloadStatusLabel = $derived(
   .avatar-error-badge.error { background: var(--status-error); }
   .avatar-error-badge.uptodate { background: var(--status-success); }
   .avatar-error-badge:not(.checking):not(.error):not(.uptodate) { background: var(--status-neutral); }
-  .avatar-error-tooltip { position: absolute; top: -10px; left: calc(100% + 12px); display: none; width: min(320px, calc(100vw - 88px)); padding: 16px; user-select: text; cursor: text; border-radius: 16px; background: var(--md-sys-color-surface-container-high); color: var(--md-sys-color-on-surface); box-shadow: 0 1px 3px color-mix(in srgb, var(--md-sys-color-shadow) 30%, transparent), 0 4px 8px 3px color-mix(in srgb, var(--md-sys-color-shadow) 15%, transparent); }
+  .avatar-error-tooltip { position: absolute; top: -10px; left: calc(100% + 12px); display: none; width: min(320px, calc(100vw - 88px)); padding: var(--space-16); user-select: text; cursor: text; border-radius: 16px; background: var(--md-sys-color-surface-container-high); color: var(--md-sys-color-on-surface); box-shadow: 0 1px 3px color-mix(in srgb, var(--md-sys-color-shadow) 30%, transparent), 0 4px 8px 3px color-mix(in srgb, var(--md-sys-color-shadow) 15%, transparent); }
   .avatar-error-tooltip::before { position: absolute; top: 0; right: 100%; width: 12px; height: 100%; content: ""; }
-  .avatar-error-tooltip-anchor:hover .avatar-error-tooltip, .avatar-error-tooltip-anchor:focus-within .avatar-error-tooltip { display: grid; gap: 10px; }
-  .avatar-error-tooltip strong { font-size: 14px; font-weight: 500; }
-  .avatar-error-message { max-height: 180px; overflow: auto; color: var(--md-sys-color-on-surface-variant); font-size: 13px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .release-summary { display: grid; min-width: 96px; gap: 4px; justify-items: end; color: var(--md-sys-color-on-surface-variant); }
-  .release-version { color: var(--md-sys-color-on-surface); font-size: 14px; font-weight: 500; }
-  .release-date { font-size: 12px; font-style: italic; text-decoration: underline; text-underline-offset: 2px; }
+  .avatar-error-tooltip-anchor:hover .avatar-error-tooltip, .avatar-error-tooltip-anchor:focus-within .avatar-error-tooltip { display: grid; gap: var(--space-8); }
+  .avatar-error-tooltip strong { font-size: var(--text-body); font-weight: 500; }
+  .avatar-error-message { max-height: 180px; overflow: auto; color: var(--md-sys-color-on-surface-variant); font-size: var(--text-body); line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .release-summary { display: grid; min-width: 96px; gap: var(--space-8); justify-items: end; color: var(--md-sys-color-on-surface-variant); }
+  .release-version { color: var(--md-sys-color-on-surface); font-size: var(--text-body); font-weight: 500; }
+  .release-date { font-size: var(--text-caption); font-style: italic; text-decoration: underline; text-underline-offset: 2px; }
 
   :global(.icon-button) { display: grid; width: 40px; height: 40px; min-width: 0; flex: 0 0 auto; place-items: center; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--md-sys-color-on-surface-variant); cursor: pointer; transition: background-color .2s cubic-bezier(.2, 0, 0, 1); }
   :global(.icon-button:hover) { background: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent); color: var(--md-sys-color-on-surface); }
   :global(.icon-button:disabled) { opacity: .38; cursor: wait; }
-  :global(.icon-button svg) { width: 18px; height: 18px; }
-  :global(.refresh-button svg) { width: 21px; height: 21px; fill: currentColor; stroke: none; }
+  :global(.icon-button md-icon) { font-size: 18px; }
+  :global(.refresh-button md-icon) { font-size: 21px; }
   :global(.icon-button.refresh-button) { color: var(--md-sys-color-primary); }
   .spinning { animation: spin .8s linear infinite; }
   .button-spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid color-mix(in srgb, currentColor 30%, transparent); border-top-color: currentColor; border-radius: 50%; animation: spin .8s linear infinite; }
 
-  .empty-state { display: flex; min-height: 340px; flex-direction: column; align-items: center; justify-content: center; padding: 32px; border-radius: 28px; background: var(--md-sys-color-surface-container-low); text-align: center; }
-  .empty-state > p { max-width: 420px; margin: 8px 0 20px; color: var(--md-sys-color-on-surface-variant); font-size: 13px; line-height: 1.6; }
-  .empty-state-icon { width: 88px; height: 88px; margin-bottom: 8px; color: var(--md-sys-color-primary); }
-  .empty-state-title { margin: 0 0 8px; color: var(--md-sys-color-on-surface); font-size: 22px; font-weight: 400; }
-  .empty-filter { padding: 40px 16px; border-radius: 16px; background: var(--md-sys-color-surface-container-low); color: var(--md-sys-color-on-surface-variant); font-size: 13px; text-align: center; }
+  .empty-state { display: flex; min-height: 340px; flex-direction: column; align-items: center; justify-content: center; padding: var(--space-32); border-radius: 28px; background: var(--md-sys-color-surface-container-low); text-align: center; }
+  .empty-state > p { max-width: 420px; margin: var(--space-8) 0 var(--space-24); color: var(--md-sys-color-on-surface-variant); font-size: var(--text-body); line-height: 1.5; }
+  .empty-state-icon { width: 88px; height: 88px; margin-bottom: var(--space-8); color: var(--md-sys-color-primary); }
+  .empty-state-title { margin: 0 0 var(--space-8); color: var(--md-sys-color-on-surface); font-size: var(--text-headline); font-weight: 400; }
+  .empty-filter { padding: var(--space-48) var(--space-16); border-radius: 16px; background: var(--md-sys-color-surface-container-low); color: var(--md-sys-color-on-surface-variant); font-size: var(--text-body); text-align: center; }
 
   .add-section { width: min(760px, 100%); margin: 0 auto; animation: section-enter .25s cubic-bezier(.2, 0, 0, 1) both; }
-  .add-heading { display: flex; align-items: center; gap: 12px; margin-bottom: 24px; }
-  .add-intro { margin: 8px 0 0; color: var(--md-sys-color-on-surface-variant); font-size: 14px; }
-  .guide-hint { display: flex; align-items: flex-start; gap: 6px; margin: 8px 0 0; color: var(--md-sys-color-on-surface-variant); font-size: 13px; line-height: 20px; }
+  .add-heading { display: flex; align-items: center; gap: var(--space-16); margin-bottom: var(--space-24); }
+  .add-intro { margin: var(--space-8) 0 0; color: var(--md-sys-color-on-surface-variant); font-size: var(--text-body); }
+  .guide-hint { display: flex; align-items: flex-start; gap: var(--space-8); margin: var(--space-8) 0 0; color: var(--md-sys-color-on-surface-variant); font-size: var(--text-body); line-height: 20px; }
   .guide-hint .ms { font-size: 16px; color: var(--md-sys-color-primary); }
-  .add-form { display: grid; width: 100%; min-width: 0; gap: 12px; }
+  .add-form { display: grid; width: 100%; min-width: 0; gap: var(--space-16); }
   .add-form > :global(md-outlined-text-field), .add-form > :global(md-outlined-select),
   .advanced-fields > :global(md-outlined-text-field), .advanced-fields > :global(md-outlined-select) { display: flex; width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; }
   .add-form > .adv-toggle { justify-self: stretch; width: 100%; }
-  .identifier-field-row { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .identifier-field-row { display: flex; align-items: center; gap: var(--space-16); min-width: 0; }
   .identifier-field-row :global(md-outlined-text-field) { flex: 1; width: auto; min-width: 0; }
   :global(.identify-button) { flex: 0 0 auto; }
   .identifier-field-row.app-file-drag-over { outline: 3px solid var(--md-sys-color-secondary); outline-offset: 4px; border-radius: 16px; }
-  .app-file-hint { margin: -4px 16px 0; color: var(--md-sys-color-on-surface-variant); font-size: 12px; line-height: 16px; }
-  .advanced-fields { display: grid; min-width: 0; gap: 12px; padding: 20px; border-radius: 28px; background: var(--md-sys-color-surface-container-low); animation: section-enter .2s cubic-bezier(.2, 0, 0, 1) both; }
+  .app-file-hint { margin: -4px var(--space-16) 0; color: var(--md-sys-color-on-surface-variant); font-size: var(--text-caption); line-height: 16px; }
+  .advanced-fields { display: grid; min-width: 0; gap: var(--space-16); padding: var(--space-24); border-radius: 28px; background: var(--md-sys-color-surface-container-low); animation: section-enter .2s cubic-bezier(.2, 0, 0, 1) both; }
   .advanced-fields :global(md-outlined-text-field), .advanced-fields :global(md-outlined-select) { min-width: 0; }
-  .adv-checkbox { margin: 0; padding: 8px 4px; }
+  .adv-checkbox { margin: 0; padding: var(--space-8) var(--space-8); }
   md-icon.adv-chevron { display: inline-block; transition: transform .2s cubic-bezier(.2, 0, 0, 1); }
   md-icon.adv-chevron.expanded { transform: rotate(180deg); }
-  .pattern-preview-panel { display: flex; flex-direction: column; gap: 14px; padding: 18px; border-radius: 24px; background: var(--md-sys-color-surface-container-low); }
-  .pattern-preview-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-  .pattern-preview-copy { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-  .pattern-preview-subtitle { color: var(--md-sys-color-on-surface); font-size: 16px; }
+  .pattern-preview-panel { display: flex; flex-direction: column; gap: var(--space-16); padding: var(--space-16); border-radius: 24px; background: var(--md-sys-color-surface-container-low); }
+  .pattern-preview-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-16); }
+  .pattern-preview-copy { min-width: 0; display: flex; flex-direction: column; gap: var(--space-8); }
+  .pattern-preview-subtitle { color: var(--md-sys-color-on-surface); font-size: var(--text-headline); }
   :global(md-filled-tonal-button.pattern-preview-button) { flex: 0 0 auto; white-space: nowrap; }
-  .pattern-preview-message { margin: 0; padding: 12px 16px; border-radius: 12px; background: var(--md-sys-color-surface-container-highest); color: var(--md-sys-color-on-surface-variant); font-size: 12px; line-height: 16px; }
+  .pattern-preview-message { margin: 0; padding: var(--space-16) var(--space-16); border-radius: 12px; background: var(--md-sys-color-surface-container-highest); color: var(--md-sys-color-on-surface-variant); font-size: var(--text-caption); line-height: 16px; }
   .pattern-preview-message-error { background: var(--md-sys-color-error-container); color: var(--md-sys-color-on-error-container); }
   .pattern-preview-list { display: flex; flex-direction: column; margin: 0; padding: 0; overflow: hidden; border-radius: 16px; background: var(--md-sys-color-surface-container-high); list-style: none; }
-  .pattern-preview-item { display: flex; min-width: 0; min-height: 48px; align-items: center; padding: 12px 16px; }
+  .pattern-preview-item { display: flex; min-width: 0; min-height: 48px; align-items: center; padding: var(--space-16) var(--space-16); }
   .pattern-preview-item + .pattern-preview-item { border-top: 1px solid var(--md-sys-color-outline-variant); }
-  .pattern-preview-name { min-width: 0; overflow-wrap: anywhere; color: var(--md-sys-color-on-surface); font-family: "Roboto Mono", monospace; font-size: 13px; line-height: 20px; }
-  .installed-version-editor { display: grid; gap: 8px; margin-top: 12px; }
+  .pattern-preview-name { min-width: 0; overflow-wrap: anywhere; color: var(--md-sys-color-on-surface); font-family: "Roboto Mono", monospace; font-size: var(--text-body); line-height: 20px; }
+  .installed-version-editor { display: grid; gap: var(--space-8); margin-top: var(--space-16); }
   .installed-version-editor :global(md-outlined-text-field) { max-width: 300px; }
   .installed-version-editor-actions, .installed-version-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
-  .installed-version-actions { margin-top: 4px; margin-left: -12px; }
+  .installed-version-actions { margin-top: var(--space-8); margin-left: -12px; }
   .installed-version-actions :global(md-text-button) { --md-text-button-label-text-size: 13px; --md-text-button-label-text-color: var(--md-sys-color-on-surface-variant); --md-text-button-hover-label-text-color: var(--md-sys-color-on-surface); --md-text-button-icon-size: 16px; }
   .installed-version-actions :global(md-text-button.quiet) { --md-text-button-label-text-color: var(--md-sys-color-outline); --md-text-button-hover-label-text-color: var(--md-sys-color-on-surface-variant); }
-  .installed-version-hint { margin-top: 4px; color: var(--md-sys-color-on-surface-variant); font-size: 12px; }
-  .add-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+  .installed-version-hint { margin-top: var(--space-8); color: var(--md-sys-color-on-surface-variant); font-size: var(--text-caption); }
+  .add-actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-8); margin-top: var(--space-8); }
 
   .app-detail { width: 100%; animation: section-enter .25s cubic-bezier(.2, 0, 0, 1) both; }
-  .detail-identity { display: flex; min-height: 112px; align-items: center; gap: 16px; padding: 20px 24px; border-radius: 28px; background: var(--md-sys-color-surface-container-low); }
-  .detail-avatar { position: relative; display: grid; width: 64px; height: 64px; flex: 0 0 auto; place-items: center; border-radius: 16px; background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); font-size: 26px; font-weight: 500; }
+  .detail-identity { display: flex; min-height: 112px; align-items: center; gap: var(--space-16); padding: var(--space-24) var(--space-24); border-radius: 28px; background: var(--md-sys-color-surface-container-low); }
+  .detail-avatar { position: relative; display: grid; width: 64px; height: 64px; flex: 0 0 auto; place-items: center; border-radius: 16px; background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); font-size: var(--text-title); font-weight: 500; }
   .detail-name { min-width: 0; }
-  .detail-name h1 { overflow: hidden; margin: 0 0 4px; color: var(--md-sys-color-on-surface); font-size: 24px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
-  .detail-name span { color: var(--md-sys-color-on-surface-variant); font-size: 14px; }
-  .detail-card { overflow: hidden; margin-top: 12px; border-radius: 24px; background: var(--md-sys-color-surface-container-low); color: var(--md-sys-color-on-surface); }
-  .release-card { padding: 20px 24px; }
-  .release-notes-card { padding: 20px 24px; }
-  .release-notes-card h2 { color: var(--md-sys-color-on-surface); font-size: 16px; font-weight: 500; }
-  .release-notes-content { max-height: 360px; margin-top: 12px; overflow: auto; overflow-wrap: anywhere; }
+  .detail-name h1 { overflow: hidden; margin: 0 0 var(--space-8); color: var(--md-sys-color-on-surface); font-size: var(--text-headline); font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+  .detail-name span { color: var(--md-sys-color-on-surface-variant); font-size: var(--text-body); }
+  .detail-card { overflow: hidden; margin-top: var(--space-16); border-radius: 24px; background: var(--md-sys-color-surface-container-low); color: var(--md-sys-color-on-surface); }
+  .release-card { padding: var(--space-24) var(--space-24); }
+  .release-notes-card { padding: var(--space-24) var(--space-24); }
+  .release-notes-card h2 { color: var(--md-sys-color-on-surface); font-size: var(--text-headline); font-weight: 500; }
+  .release-notes-content { max-height: 360px; margin-top: var(--space-16); overflow: auto; overflow-wrap: anywhere; }
   .release-notes-content.markdown-body {
-    min-width: 0; max-width: none; padding: 0; font-family: inherit; font-size: 13px; line-height: 1.6;
+    min-width: 0; max-width: none; padding: 0; font-family: inherit; font-size: var(--text-body); line-height: 1.5;
     --fgColor-default: var(--md-sys-color-on-surface);
     --fgColor-muted: var(--md-sys-color-on-surface-variant);
     --fgColor-accent: var(--md-sys-color-primary);
@@ -3884,114 +3973,112 @@ const downloadStatusLabel = $derived(
     --bgColor-neutral-muted: var(--md-sys-color-surface-container-highest);
   }
   .release-notes-content :global(img) { border-radius: 12px; }
-  .release-notes-empty { margin: 12px 0 0; color: var(--md-sys-color-on-surface-variant); font-size: 13px; }
-  .detail-section-label { margin-bottom: 8px; color: var(--md-sys-color-on-surface-variant); font-size: 12px; font-weight: 500; }
-  .detail-release h2 { color: var(--md-sys-color-on-surface); font-size: 20px; font-weight: 400; }
-  .detail-asset { margin-top: 8px; color: var(--md-sys-color-on-surface-variant); font-size: 14px; overflow-wrap: anywhere; }
-  .release-published { margin-top: 6px; color: var(--md-sys-color-on-surface-variant); font-size: 12px; }
-  .installed-version { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; margin-top: 14px; color: var(--md-sys-color-on-surface); font-size: 13px; }
+  .release-notes-empty { margin: var(--space-16) 0 0; color: var(--md-sys-color-on-surface-variant); font-size: var(--text-body); }
+  .detail-section-label { margin-bottom: var(--space-8); color: var(--md-sys-color-on-surface-variant); font-size: var(--text-caption); font-weight: 500; }
+  .detail-release h2 { color: var(--md-sys-color-on-surface); font-size: var(--text-headline); font-weight: 400; }
+  .detail-asset { margin-top: var(--space-8); color: var(--md-sys-color-on-surface-variant); font-size: var(--text-body); overflow-wrap: anywhere; }
+  .release-published { margin-top: var(--space-8); color: var(--md-sys-color-on-surface-variant); font-size: var(--text-caption); }
+  .installed-version { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-8); margin-top: var(--space-16); color: var(--md-sys-color-on-surface); font-size: var(--text-body); }
   .installed-version .detail-section-label { margin: 0; }
   .installed-version strong { font-weight: 500; }
-  .version-source { color: var(--md-sys-color-on-surface-variant); font-size: 12px; }
-  .hash-card { padding: 20px 24px; }
-  .hash-label { margin-top: 12px; color: var(--md-sys-color-on-surface-variant); font-size: 12px; }
-  .hash-value { display: block; margin-top: 4px; color: var(--md-sys-color-on-surface); font-family: "Roboto Mono", monospace; font-size: 12px; overflow-wrap: anywhere; user-select: all; }
-  .hash-status { margin-top: 12px; color: var(--md-sys-color-on-surface-variant); font-size: 12px; line-height: 1.5; }
+  .version-source { color: var(--md-sys-color-on-surface-variant); font-size: var(--text-caption); }
+  .hash-card { padding: var(--space-24) var(--space-24); }
+  .hash-label { margin-top: var(--space-16); color: var(--md-sys-color-on-surface-variant); font-size: var(--text-caption); }
+  .hash-value { display: block; margin-top: var(--space-8); color: var(--md-sys-color-on-surface); font-family: "Roboto Mono", monospace; font-size: var(--text-caption); overflow-wrap: anywhere; user-select: all; }
+  .hash-status { margin-top: var(--space-16); color: var(--md-sys-color-on-surface-variant); font-size: var(--text-caption); line-height: 1.5; }
   .hash-status.hash-failed { color: var(--status-error); }
-  .verification-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; font-size: 12px; line-height: 1.5; }
+  .verification-status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); margin-top: var(--space-16); font-size: var(--text-caption); line-height: 1.5; }
   .verification-status-icon { flex-shrink: 0; }
   .verification-status strong { font-weight: 500; }
-  .source-card { padding: 20px 24px; }
-  .detail-repository { display: block; overflow-wrap: anywhere; color: var(--md-sys-color-on-surface); font-size: 15px; font-style: italic; text-decoration: underline; text-underline-offset: 3px; }
-  .detail-extension { margin-top: 8px; color: var(--md-sys-color-on-surface-variant); font-size: 14px; }
-  .download-controls { display: flex; gap: 10px; margin: 16px -24px -19px; padding: 0 24px; }
-  .download-controls :global(.detail-download) { flex: 1; width: auto; margin: 0; border-radius: 0; border: 0; border-top: 0; background: transparent; color: var(--muted, #56515d); font-size: 13px; padding: 8px 12px; }
+  .source-card { padding: var(--space-24) var(--space-24); }
+  .logs-card { padding: var(--space-24) var(--space-24); }
+  .logs-header { display: flex; flex-direction: column; gap: var(--space-8); margin-bottom: var(--space-16); }
+  .logs-title { color: var(--text); font-weight: 500; font-size: var(--text-headline); margin: 0; }
+  .logs-subtitle { color: var(--muted); font-size: var(--text-body); }
+  .detail-repository { display: block; overflow-wrap: anywhere; color: var(--md-sys-color-on-surface); font-size: var(--text-body); font-style: italic; text-decoration: underline; text-underline-offset: 3px; }
+  .detail-extension { margin-top: var(--space-8); color: var(--md-sys-color-on-surface-variant); font-size: var(--text-body); }
+  .download-controls { display: flex; gap: var(--space-8); margin: var(--space-16) -24px -19px; padding: 0 var(--space-24); }
+  .download-controls :global(.detail-download) { flex: 1; width: auto; margin: 0; border-radius: 0; border: 0; border-top: 0; background: transparent; color: var(--muted, #56515d); font-size: var(--text-body); padding: var(--space-8) var(--space-16); }
   .download-controls :global(.detail-download):hover { background: var(--surface-muted, #eee7f0); color: var(--accent, #705394); }
-  .download-controls :global(.detail-download svg) { width: 16px; height: 16px; }
+  .download-controls :global(.detail-download md-icon) { font-size: 16px; }
   .download-controls :global(.detail-download:disabled) { opacity: .5; cursor: not-allowed; }
-  .reopen-downloaded { --md-text-button-label-text-size: 13px; --md-text-button-label-text-color: var(--md-sys-color-on-surface-variant); --md-text-button-hover-label-text-color: var(--md-sys-color-on-surface); --md-text-button-icon-size: 16px; margin-top: 8px; margin-left: -12px; }
-  .detail-actions { display: flex; align-items: center; gap: 4px; margin-top: 12px; padding: 12px 16px; border-radius: 28px; background: var(--md-sys-color-surface-container-low); }
+  .reopen-downloaded { --md-text-button-label-text-size: 13px; --md-text-button-label-text-color: var(--md-sys-color-on-surface-variant); --md-text-button-hover-label-text-color: var(--md-sys-color-on-surface); --md-text-button-icon-size: 16px; margin-top: var(--space-8); margin-left: -12px; }
+  .detail-actions { display: flex; align-items: center; gap: var(--space-8); margin-top: var(--space-16); padding: var(--space-16) var(--space-16); border-radius: 28px; background: var(--md-sys-color-surface-container-low); }
   .detail-action { display: grid; justify-items: center; }
-  .detail-install-button { min-width: 104px; height: 44px; margin-left: auto; padding: 0 22px; border: 0; border-radius: 22px; background: #e9dcff; color: #4e3973; font-size: 15px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
-  .detail-install-button:hover:not(:disabled) { background: #ddcaff; }
+  .detail-install-button { min-width: 104px; height: 44px; margin-left: auto; padding: 0 var(--space-24); border: 0; border-radius: 22px; background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); font-size: var(--text-body); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-8); }
+  .detail-install-button:hover:not(:disabled) { background: color-mix(in srgb, var(--md-sys-color-primary-container) 88%, var(--md-sys-color-on-primary-container)); }
   .detail-install-button:disabled { opacity: .48; cursor: not-allowed; }
-  .detail-install-button.destructive { background: #fbdcdc; color: #8a2b2b; }
-  .detail-install-button.destructive:hover:not(:disabled) { background: #f6c9c9; }
-  .detail-install-button .button-spinner { border-color: rgb(78 57 115 / 30%); border-top-color: #4e3973; }
-  :global(html.dark) .detail-install-button { background: #503d70; color: #f2e9ff; }
-  :global(html.dark) .detail-install-button:hover:not(:disabled) { background: #624b88; }
-  :global(html.dark) .detail-install-button.destructive { background: #6e3232; color: #ffdede; }
-  :global(html.dark) .detail-install-button.destructive:hover:not(:disabled) { background: #824040; }
-  :global(html.dark) .detail-install-button .button-spinner { border-color: rgb(242 233 255 / 30%); border-top-color: #f2e9ff; }
-
+  .detail-install-button.destructive { background: var(--md-sys-color-error-container); color: var(--md-sys-color-on-error-container); }
+  .detail-install-button.destructive:hover:not(:disabled) { background: color-mix(in srgb, var(--md-sys-color-error-container) 88%, var(--md-sys-color-on-error-container)); }
+    
   .bottom-sheet-overlay { position: fixed; inset: 0; z-index: 100; margin: 0; padding: 0; border: 0; background: color-mix(in srgb, var(--md-sys-color-scrim) 32%, transparent); animation: fade-in .2s ease-out; cursor: pointer; }
   .bottom-sheet {
     position: fixed; right: 0; bottom: 0; left: 0; z-index: 101; display: flex; max-height: 85vh; flex-direction: column;
-    border-radius: 28px 28px 0 0; background: var(--md-sys-color-surface-container-low); color: var(--md-sys-color-on-surface);
+    border-radius: 28px 28px 0 0; color: var(--md-sys-color-on-surface);
     animation: slide-up .3s cubic-bezier(.2, 0, 0, 1);
   }
-  .bottom-sheet::before { align-self: center; width: 32px; height: 4px; margin-top: 12px; border-radius: 999px; background: var(--md-sys-color-on-surface-variant); opacity: .4; content: ""; }
+  .bottom-sheet::before { align-self: center; width: 32px; height: 4px; margin-top: var(--space-16); border-radius: 999px; background: var(--md-sys-color-on-surface-variant); opacity: .4; content: ""; }
   .filter-sheet, .actions-sheet { width: 100%; max-width: 560px; margin: 0 auto; }
-  .sheet-header { display: flex; align-items: center; justify-content: space-between; padding: 8px 16px 8px 24px; }
-  .sheet-header h2 { font-size: 22px; font-weight: 400; color: var(--md-sys-color-on-surface); }
-  .sheet-content { flex: 1; overflow-y: auto; padding: 8px 24px 16px; }
-  .sheet-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 16px 24px 24px; }
-  .filter-section { margin-bottom: 20px; }
+  .sheet-header { display: flex; align-items: center; justify-content: space-between; padding: var(--space-8) var(--space-16) var(--space-8) var(--space-24); }
+  .sheet-header h2 { font-size: var(--text-headline); font-weight: 400; color: var(--md-sys-color-on-surface); }
+  .sheet-content { flex: 1; overflow-y: auto; padding: var(--space-8) var(--space-24) var(--space-16); }
+  .sheet-actions { display: flex; justify-content: flex-end; gap: var(--space-8); padding: var(--space-16) var(--space-24) var(--space-24); }
+  .filter-section { margin-bottom: var(--space-24); }
   .filter-section:last-child { margin-bottom: 0; }
-  .filter-section h3 { margin: 0 0 8px; color: var(--md-sys-color-on-surface-variant); font-size: 14px; font-weight: 500; }
-  .filter-section :global(md-outlined-text-field), .filter-section :global(md-outlined-select) { margin-bottom: 12px; }
+  .filter-section h3 { margin: 0 0 var(--space-8); color: var(--md-sys-color-on-surface-variant); font-size: var(--text-body); font-weight: 500; }
+  .filter-section :global(md-outlined-text-field), .filter-section :global(md-outlined-select) { margin-bottom: var(--space-16); }
   .filter-section :global(md-outlined-text-field:last-child) { margin-bottom: 0; }
-  .filter-toggle { display: flex; min-height: 48px; align-items: center; gap: 12px; cursor: pointer; }
-  .filter-toggle span { color: var(--md-sys-color-on-surface); font-size: 14px; }
-  .category-chips { display: flex; flex-wrap: wrap; gap: 8px; }
-  .category-chip { height: 32px; padding: 0 14px; border: 1px solid var(--md-sys-color-outline); border-radius: 8px; background: transparent; color: var(--md-sys-color-on-surface-variant); font-size: 13px; cursor: pointer; transition: background-color .2s cubic-bezier(.2, 0, 0, 1); }
+  .filter-toggle { display: flex; min-height: 48px; align-items: center; gap: var(--space-16); cursor: pointer; }
+  .filter-toggle span { color: var(--md-sys-color-on-surface); font-size: var(--text-body); }
+  .category-chips { display: flex; flex-wrap: wrap; gap: var(--space-8); }
+  .category-chip { height: 32px; padding: 0 var(--space-16); border: 1px solid var(--md-sys-color-outline); border-radius: 8px; background: transparent; color: var(--md-sys-color-on-surface-variant); font-size: var(--text-body); cursor: pointer; transition: background-color .2s cubic-bezier(.2, 0, 0, 1); }
   .category-chip:hover { background: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent); color: var(--md-sys-color-on-surface); }
   .category-chip.active { border-color: transparent; background: var(--tag-color); color: #fff; }
-  .tag-remove { display: inline-flex; align-items: center; justify-content: center; margin-left: 4px; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
-  .tag-remove svg { width: 16px; height: 16px; }
-  .tags-add { display: inline-flex; align-items: center; gap: 4px; }
+  .tag-remove { display: inline-flex; align-items: center; justify-content: center; margin-left: var(--space-8); padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
+  .tag-remove md-icon { font-size: 16px; }
+  .tags-add { display: inline-flex; align-items: center; gap: var(--space-8); }
   .tags-add md-icon { font-size: 18px; }
-  .tags-card { display: flex; flex-direction: column; padding: 8px 16px; }
-  .tags-form { display: flex; flex-direction: column; gap: 16px; }
+  .tags-card { display: flex; flex-direction: column; padding: var(--space-8) var(--space-16); }
+  .tags-form { display: flex; flex-direction: column; gap: var(--space-16); }
   .tags-form md-outlined-text-field { width: 100%; }
   .tags-color-header { display: flex; align-items: center; justify-content: space-between; }
-  .tags-color-label { font-size: 14px; font-weight: 500; color: var(--md-sys-color-on-surface); }
+  .tags-color-label { font-size: var(--text-body); font-weight: 500; color: var(--md-sys-color-on-surface); }
   .tags-color-tools { display: flex; align-items: center; }
   .tags-hidden-color { position: absolute; width: 0; height: 0; opacity: 0; pointer-events: none; }
-  .tags-swatches { display: flex; flex-wrap: wrap; gap: 8px; }
+  .tags-swatches { display: flex; flex-wrap: wrap; gap: var(--space-8); }
   .tags-swatch { width: 28px; height: 28px; border-radius: 50%; border: 2px solid transparent; padding: 0; cursor: pointer; }
   .tags-swatch.selected { border-color: var(--md-sys-color-on-surface); }
-  .tags-error { padding: 12px; background-color: rgba(244, 67, 54, 0.12); color: #f44336; border-radius: 8px; font-size: 14px; }
-  .tags-actions { display: flex; gap: 12px; justify-content: flex-end; margin-top: 4px; }
-  .action-list { display: grid; gap: 4px; }
-  .action-item { display: flex; width: 100%; min-height: 56px; align-items: center; gap: 16px; padding: 0 16px; border: 0; border-radius: 16px; background: transparent; color: var(--md-sys-color-on-surface); font-size: 15px; text-align: left; cursor: pointer; transition: background-color .2s cubic-bezier(.2, 0, 0, 1); }
+  .tags-error { padding: var(--space-16); background-color: var(--md-sys-color-error-container); color: var(--md-sys-color-on-error-container); border-radius: 8px; font-size: var(--text-body); }
+  .tags-actions { display: flex; gap: var(--space-16); justify-content: flex-end; margin-top: var(--space-8); }
+  .action-list { display: grid; gap: var(--space-8); }
+  .action-item { display: flex; width: 100%; min-height: 56px; align-items: center; gap: var(--space-16); padding: 0 var(--space-16); border: 0; border-radius: 16px; background: transparent; color: var(--md-sys-color-on-surface); font-size: var(--text-body); text-align: left; cursor: pointer; transition: background-color .2s cubic-bezier(.2, 0, 0, 1); }
   .action-item:hover { background: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent); }
   .action-item.destructive { color: var(--md-sys-color-error); }
-  .action-item svg { flex: 0 0 auto; width: 24px; height: 24px; color: var(--md-sys-color-on-surface-variant); fill: currentColor; }
-  .action-item.destructive svg { color: var(--md-sys-color-error); }
+  .action-item md-icon { flex: 0 0 auto; font-size: 24px; color: var(--md-sys-color-on-surface-variant); }
+  .action-item.destructive md-icon { color: var(--md-sys-color-error); }
 
-  .views-dialog-body { display: flex; min-width: min(340px, 80vw); flex-direction: column; gap: 12px; }
+  .views-dialog-body { display: flex; min-width: min(340px, 80vw); flex-direction: column; gap: var(--space-16); }
   .views-dialog-body .menu-section { display: flex; flex-direction: column; gap: 2px; }
-  .views-dialog-body .menu-section + .menu-section { padding-top: 12px; border-top: 1px solid var(--md-sys-color-outline-variant); }
-  .views-dialog-body .menu-section-title { padding: 0 12px 6px; color: var(--md-sys-color-on-surface-variant); font-size: 12px; font-weight: 500; letter-spacing: .4px; }
-  .views-dialog-body .segmented { display: flex; margin: 0 12px 4px; overflow: hidden; border: 1px solid var(--md-sys-color-outline); border-radius: 999px; }
-  .views-dialog-body .segmented button { flex: 1 1 0; height: 40px; padding: 0 12px; border: 0; border-right: 1px solid var(--md-sys-color-outline); background: transparent; color: var(--md-sys-color-on-surface); font-size: 13px; font-weight: 500; cursor: pointer; transition: background-color .2s cubic-bezier(.2, 0, 0, 1); }
+  .views-dialog-body .menu-section + .menu-section { padding-top: var(--space-16); border-top: 1px solid var(--md-sys-color-outline-variant); }
+  .views-dialog-body .menu-section-title { padding: 0 var(--space-16) var(--space-8); color: var(--md-sys-color-on-surface-variant); font-size: var(--text-caption); font-weight: 500; letter-spacing: 0; }
+  .views-dialog-body .segmented { display: flex; margin: 0 var(--space-16) var(--space-8); overflow: hidden; border: 1px solid var(--md-sys-color-outline); border-radius: 999px; }
+  .views-dialog-body .segmented button { flex: 1 1 0; height: 40px; padding: 0 var(--space-16); border: 0; border-right: 1px solid var(--md-sys-color-outline); background: transparent; color: var(--md-sys-color-on-surface); font-size: var(--text-body); font-weight: 500; cursor: pointer; transition: background-color .2s cubic-bezier(.2, 0, 0, 1); }
   .views-dialog-body .segmented button:last-child { border-right: 0; }
   .views-dialog-body .segmented button:hover { background: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent); }
   .views-dialog-body .segmented button.active { background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); }
-  .views-dialog-body label { display: flex; min-height: 48px; align-items: center; gap: 12px; padding: 0 12px; border-radius: 16px; color: var(--md-sys-color-on-surface); font-size: 14px; cursor: pointer; transition: background-color .2s cubic-bezier(.2, 0, 0, 1); }
-  .views-dialog-body .sort-option { display: flex; width: 100%; min-height: 48px; align-items: center; padding: 0 12px; border: 0; border-radius: 16px; background: transparent; color: var(--md-sys-color-on-surface); font-size: 14px; text-align: left; cursor: pointer; transition: background-color .2s cubic-bezier(.2, 0, 0, 1); }
+  .views-dialog-body label { display: flex; min-height: 48px; align-items: center; gap: var(--space-16); padding: 0 var(--space-16); border-radius: 16px; color: var(--md-sys-color-on-surface); font-size: var(--text-body); cursor: pointer; transition: background-color .2s cubic-bezier(.2, 0, 0, 1); }
+  .views-dialog-body .sort-option { display: flex; width: 100%; min-height: 48px; align-items: center; padding: 0 var(--space-16); border: 0; border-radius: 16px; background: transparent; color: var(--md-sys-color-on-surface); font-size: var(--text-body); text-align: left; cursor: pointer; transition: background-color .2s cubic-bezier(.2, 0, 0, 1); }
   .views-dialog-body .sort-option:hover { background: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent); }
   .views-dialog-body .sort-option.active { background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); }
   .views-dialog-body .sort-option:focus, .views-dialog-body .segmented button:focus { outline: none; }
   .views-dialog-body label:hover { background: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent); }
   .filter-name { flex: 1 1 auto; }
-  .filter-count { flex: 0 0 auto; min-width: 24px; color: var(--md-sys-color-on-surface-variant); font-size: 12px; text-align: right; }
+  .filter-count { flex: 0 0 auto; min-width: 24px; color: var(--md-sys-color-on-surface-variant); font-size: var(--text-caption); text-align: right; }
 
   .add-button { position: fixed; right: max(34px, calc((100vw - 940px) / 2 + 34px)); bottom: 34px; z-index: 3; }
   @media (max-width: 640px) { .add-button { right: 20px; bottom: 20px; } }
   .identifier-field-row :global(md-outlined-text-field) { flex: 1; width: auto; min-width: 0; }
-  .filter-section :global(md-outlined-text-field), .filter-section :global(md-outlined-select) { margin-bottom: 12px; }
+  .filter-section :global(md-outlined-text-field), .filter-section :global(md-outlined-select) { margin-bottom: var(--space-16); }
   .main-content, .add-section, .add-form, .advanced-fields, .identifier-field-row { min-width: 0; }
   .add-form { width: 100%; }
 
@@ -4004,86 +4091,86 @@ const downloadStatusLabel = $derived(
   }
 
   @media (min-width: 741px) {
-    .content { width: min(1240px, 100%); padding: 40px 52px 60px; }
-    h1 { font-size: 36px; }
+    .content { width: min(1240px, 100%); padding: var(--space-48) var(--space-48) var(--space-48); }
+    h1 { font-size: var(--text-title); }
     .summary-card { min-height: 88px; }
-    .list-heading { margin-top: 40px; }
+    .list-heading { margin-top: var(--space-48); }
     .search-box { width: min(470px, 52vw); }
   }
   @media (max-width: 1020px) {
     .sidebar { width: 210px; }
     .main-content { margin-left: 210px; }
-    .content { padding-right: 30px; padding-left: 30px; }
-    .topbar { padding-right: 30px; padding-left: 30px; }
+    .content { padding-right: var(--space-32); padding-left: var(--space-32); }
+    .topbar { padding-right: var(--space-32); padding-left: var(--space-32); }
     .summary-row { grid-template-columns: 1fr 1fr; }
     .platform-summary { grid-column: 1 / -1; }
   }
   @media (max-width: 740px) {
-    .sidebar { position: static; width: auto; height: auto; flex-direction: row; align-items: center; padding: 12px 16px; background: var(--md-sys-color-surface); }
-    .brand { padding: 0; font-size: 18px; }
+    .sidebar { position: static; width: auto; height: auto; flex-direction: row; align-items: center; padding: var(--space-16) var(--space-16); background: var(--md-sys-color-surface); }
+    .brand { padding: 0; font-size: var(--text-headline); }
     .sidebar-label, .nav-item, .sidebar-bottom { display: none; }
     .main-content { margin-left: 0; }
-    .topbar { height: 52px; padding: 0 19px; }
-    .content { padding: 20px 18px 40px; }
+    .topbar { height: 52px; padding: 0 var(--space-16); }
+    .content { padding: var(--space-24) var(--space-16) var(--space-48); }
     .page-heading { align-items: center; }
-    h1 { font-size: 26px; }
-    .summary-row { gap: 8px; margin-top: 20px; }
-    .summary-card { min-height: 68px; gap: 10px; padding: 10px; }
+    h1 { font-size: var(--text-title); }
+    .summary-row { gap: var(--space-8); margin-top: var(--space-24); }
+    .summary-card { min-height: 68px; gap: var(--space-8); padding: var(--space-8); }
     .summary-icon { width: 34px; height: 34px; }
-    .summary-label { font-size: 11px; }
-    .summary-card strong { font-size: 15px; }
-    .list-heading { align-items: stretch; flex-direction: column; margin-top: 28px; }
+    .summary-label { font-size: var(--text-caption); }
+    .summary-card strong { font-size: var(--text-body); }
+    .list-heading { align-items: stretch; flex-direction: column; margin-top: var(--space-32); }
     .search-box { width: 100%; }
-    .app-card-content { align-items: flex-start; gap: 12px; padding: 14px 12px; }
-    .app-open-button { gap: 12px; }
-    .app-avatar { width: 42px; height: 42px; border-radius: 12px; font-size: 18px; }
-    .app-title-row { gap: 6px; }
-    .app-name { font-size: 15px; }
+    .app-card-content { align-items: flex-start; gap: var(--space-16); padding: var(--space-16) var(--space-16); }
+    .app-open-button { gap: var(--space-16); }
+    .app-avatar { width: 42px; height: 42px; border-radius: 12px; font-size: var(--text-headline); }
+    .app-title-row { gap: var(--space-8); }
+    .app-name { font-size: var(--text-body); }
   }
   @media (max-width: 420px) {
-    .content { padding-right: 13px; padding-left: 13px; }
-    .topbar { padding-right: 13px; padding-left: 13px; }
+    .content { padding-right: var(--space-16); padding-left: var(--space-16); }
+    .topbar { padding-right: var(--space-16); padding-left: var(--space-16); }
     .summary-row { grid-template-columns: 1fr; }
     .platform-summary { grid-column: auto; }
     .summary-card { min-height: 60px; }
-    .empty-state { min-height: 300px; padding: 24px 16px; }
+    .empty-state { min-height: 300px; padding: var(--space-24) var(--space-16); }
   }
   @media (max-width: 600px) {
-    .content { padding: 20px 16px 96px; }
-    .add-heading { gap: 8px; margin-bottom: 20px; }
-    .add-form { gap: 10px; }
+    .content { padding: var(--space-24) var(--space-16) 96px; }
+    .add-heading { gap: var(--space-8); margin-bottom: var(--space-24); }
+    .add-form { gap: var(--space-8); }
     .identifier-field-row { flex-wrap: wrap; }
     .identifier-field-row :global(md-outlined-text-field) { flex: 1 1 100%; }
-    .pattern-preview-head { align-items: stretch; flex-direction: column; gap: 12px; }
+    .pattern-preview-head { align-items: stretch; flex-direction: column; gap: var(--space-16); }
     :global(md-filled-tonal-button.pattern-preview-button) { width: 100%; }
-    .detail-identity { min-height: 96px; gap: 12px; padding: 16px; }
-    .detail-avatar { width: 52px; height: 52px; border-radius: 14px; font-size: 22px; }
-    .detail-name h1 { font-size: 20px; }
-    .detail-card { margin-top: 10px; }
-    .release-card, .release-notes-card, .hash-card, .source-card { padding: 16px; }
-    .detail-actions { gap: 4px; padding: 8px; }
-    .detail-install-button { min-width: 0; padding: 0 16px; }
+    .detail-identity { min-height: 96px; gap: var(--space-16); padding: var(--space-16); }
+    .detail-avatar { width: 52px; height: 52px; border-radius: 14px; font-size: var(--text-headline); }
+    .detail-name h1 { font-size: var(--text-headline); }
+    .detail-card { margin-top: var(--space-8); }
+    .release-card, .release-notes-card, .hash-card, .source-card { padding: var(--space-16); }
+    .detail-actions { gap: var(--space-8); padding: var(--space-8); }
+    .detail-install-button { min-width: 0; padding: 0 var(--space-16); }
   }
   .sidebar, .topbar, .summary-row { display: none; }
   .main-content { margin: 0; }
-  .content { width: min(940px, 100%); padding: 42px 34px 110px; }
-  h1 { font-size: 34px; font-weight: 400; letter-spacing: -.5px; }
-  .list-heading { margin: 22px 0 30px; }
-  .search-box { width: 100%; height: 58px; border-radius: 28px; background: var(--md-sys-color-surface-container-highest); }
-  .search-box input { font-size: 17px; }
+  .content { width: min(940px, 100%); padding: var(--space-48) var(--space-32) 110px; }
+  h1 { font-size: var(--text-title); font-weight: 400; letter-spacing: -.5px; }
+  .list-heading { margin: var(--space-24) 0 var(--space-32); }
+  .search-box { width: 100%; height: 58px; border-radius: 28px; }
+  .search-box input { font-size: var(--text-headline); }
   :global(.app-card) { min-height: 108px; border-radius: 24px; background: var(--md-sys-color-surface-container); }
   :global(.app-card:not(.app-card--selected):hover) { background: var(--md-sys-color-surface-container-high); }
-  .app-avatar { width: 60px; height: 60px; font-size: 24px; }
-  .app-name { font-size: 21px; font-weight: 400; }
-  .repo-link { font-size: 15px; }
-  :global(.detail-download) { display: flex; width: calc(100% + 48px); min-height: 58px; margin: 19px -24px -19px; align-items: center; justify-content: center; gap: 10px; border: 0; border-top: 1px solid color-mix(in srgb, var(--border, #e9e0ec) 60%, transparent); border-radius: 0; background: color-mix(in srgb, var(--surface) 72%, var(--surface-raised)); color: var(--accent-strong, #60427f); font-size: 15px; cursor: pointer; transition: background .16s ease; }
+  .app-avatar { width: 60px; height: 60px; font-size: var(--text-headline); }
+  .app-name { font-size: var(--text-headline); font-weight: 400; }
+  .repo-link { font-size: var(--text-body); }
+  :global(.detail-download) { display: flex; width: calc(100% + 48px); min-height: 58px; margin: var(--space-16) -24px -19px; align-items: center; justify-content: center; gap: var(--space-8); border: 0; border-top: 1px solid color-mix(in srgb, var(--border, #e9e0ec) 60%, transparent); border-radius: 0; background: color-mix(in srgb, var(--surface) 72%, var(--surface-raised)); color: var(--accent-strong, #60427f); font-size: var(--text-body); cursor: pointer; transition: background .16s ease; }
   :global(.detail-download:hover) { background: var(--surface-muted, #eee7f0); }
-  :global(.detail-download svg) { width: 19px; height: 19px; fill: currentColor; stroke: none; }
+  :global(.detail-download md-icon) { font-size: 19px; }
   :global(.detail-download:disabled) { opacity: .65; cursor: wait; }
   @media (min-width: 741px) {
     :global(.detail-download) { background: var(--surface-raised); color: var(--accent); }
   }
   @media (max-width: 600px) {
-    :global(.detail-download) { width: calc(100% + 38px); min-height: 58px; margin-right: -19px; margin-left: -19px; font-size: 14px; }
+    :global(.detail-download) { width: calc(100% + 38px); min-height: 58px; margin-right: -19px; margin-left: -19px; font-size: var(--text-body); }
   }
 </style>

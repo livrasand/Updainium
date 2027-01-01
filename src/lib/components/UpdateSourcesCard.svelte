@@ -19,7 +19,7 @@
   export let isDetecting: boolean = false;
 
   const getVersionLabel = (version: string | null): string => {
-    if (!version) return "Not detected";
+    if (!version) return t("detail.notDetected");
     return version;
   };
 
@@ -34,13 +34,13 @@
   };
 </script>
 
-<section class="detail-card update-sources-card" aria-label="Update sources">
-  <div class="detail-section-label">Update Sources</div>
+<section class="detail-card update-sources-card" aria-label={t("detail.updateSources")}>
+  <div class="detail-section-label">{t("detail.updateSources")}</div>
 
   {#if isDetecting}
     <div class="detecting-state">
       <md-icon class="spinning">progress_activity</md-icon>
-      <span>Detecting package managers...</span>
+      <span>{t("detail.detectingPackageManagers")}</span>
     </div>
   {:else}
     <div class="sources-grid">
@@ -82,7 +82,7 @@
             {#if isOutdated(manager.version, sourceVersion)}
               <div class="outdated-warning">
                 <md-icon>info</md-icon>
-                <span>Behind {sourceInfo.name} ({sourceVersion})</span>
+                <span>{t("detail.behindSource", { source: sourceInfo.name, version: sourceVersion })}</span>
               </div>
             {/if}
           </div>
@@ -95,17 +95,17 @@
 <style>
   .detail-card {
     overflow: hidden;
-    margin-top: 12px;
-    padding: 20px 24px;
+    margin-top: var(--space-16);
+    padding: var(--space-24) var(--space-24);
     border-radius: 24px;
     background: var(--md-sys-color-surface-container-low);
     color: var(--md-sys-color-on-surface);
   }
 
   .detail-section-label {
-    margin-bottom: 8px;
+    margin-bottom: var(--space-8);
     color: var(--md-sys-color-on-surface-variant);
-    font-size: 12px;
+    font-size: var(--text-caption);
     font-weight: 500;
   }
 
@@ -113,8 +113,8 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 12px;
-    padding: 20px;
+    gap: var(--space-16);
+    padding: var(--space-24);
     color: var(--md-sys-color-on-surface-variant);
   }
 
@@ -134,8 +134,8 @@
   .sources-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-    gap: 12px;
-    padding: 16px 0;
+    gap: var(--space-16);
+    padding: var(--space-16) 0;
   }
 
   .source-button {
@@ -153,24 +153,24 @@
   .outdated-warning {
     display: flex;
     align-items: center;
-    gap: 4px;
-    margin-top: 4px;
-    padding: 4px 8px;
-    font-size: 12px;
-    background-color: var(--md-sys-color-warning-container);
-    color: var(--md-sys-color-on-warning-container);
+    gap: var(--space-8);
+    margin-top: var(--space-8);
+    padding: var(--space-8) var(--space-8);
+    font-size: var(--text-caption);
+    background-color: var(--md-sys-color-tertiary-container);
+    color: var(--md-sys-color-on-tertiary-container);
     border-radius: 4px;
   }
 
   .outdated-warning md-icon {
-    font-size: 16px;
+    font-size: var(--text-headline);
   }
 
   .github-badge {
     display: flex;
     align-items: center;
-    gap: 12px;
-    padding: 12px;
+    gap: var(--space-16);
+    padding: var(--space-16);
     border-radius: 12px;
     border: 1px solid var(--md-sys-color-outline-variant);
     background-color: var(--md-sys-color-surface);
@@ -205,11 +205,11 @@
 
   .github-name {
     font-weight: 500;
-    font-size: 14px;
+    font-size: var(--text-body);
   }
 
   .github-version {
-    font-size: 12px;
+    font-size: var(--text-caption);
     color: var(--md-sys-color-on-surface-variant);
   }
 

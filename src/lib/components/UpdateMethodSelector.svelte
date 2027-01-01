@@ -3,6 +3,7 @@
   import type { DetectionResult, PackageManagerName as PM } from "../packageManagers";
   import PackageManagerBadge from "./PackageManagerBadge.svelte";
   import { sourceDisplay } from "../providers/display";
+  import { t } from "../i18n.ts";
 
   type PackageManagerNameType = PM;
 
@@ -18,7 +19,7 @@
 
 {#if hasMultipleSources}
   <div class="method-selector">
-    <div class="label">Choose update method:</div>
+    <div class="label">{t("packageManager.chooseMethod")}</div>
     <div class="methods">
       <label class="method-option">
         <input
@@ -28,7 +29,7 @@
           checked={selectedMethod === "source"}
           on:change={() => onMethodChange("source")}
         />
-        <div class="method-label">Download from {sourceInfo.name} (v{sourceVersion})</div>
+        <div class="method-label">{t("packageManager.downloadFromSource", { source: sourceInfo.name, version: sourceVersion })}</div>
       </label>
 
       {#each detectedManagers as manager (manager.packageManager)}
@@ -54,26 +55,26 @@
 
 <style>
   .method-selector {
-    margin: 16px 0;
+    margin: var(--space-16) 0;
   }
 
   .label {
     font-weight: 500;
-    margin-bottom: 12px;
-    font-size: 14px;
+    margin-bottom: var(--space-16);
+    font-size: var(--text-body);
   }
 
   .methods {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: var(--space-8);
   }
 
   .method-option {
     display: flex;
     align-items: center;
-    gap: 12px;
-    padding: 12px;
+    gap: var(--space-16);
+    padding: var(--space-16);
     border-radius: 8px;
     border: 1px solid var(--md-sys-color-outline-variant);
     cursor: pointer;
@@ -94,14 +95,14 @@
 
   .method-label {
     flex: 1;
-    font-size: 14px;
+    font-size: var(--text-body);
     display: flex;
     justify-content: space-between;
     align-items: center;
   }
 
   .version {
-    font-size: 12px;
+    font-size: var(--text-caption);
     color: var(--md-sys-color-on-surface-variant);
   }
 </style>

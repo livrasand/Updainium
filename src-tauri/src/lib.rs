@@ -17,6 +17,7 @@ mod deep_link;
 mod github;
 mod host;
 pub mod ipc;
+pub mod logging;
 mod packagekit;
 mod package_managers;
 mod portable;
@@ -41,10 +42,12 @@ struct Platform {
 }
 
 #[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 struct DownloadedAsset {
     path: String,
     sha256: String,
     verified: bool,
+    size_bytes: u64,
 }
 
 #[derive(serde::Serialize, Clone)]
@@ -171,6 +174,7 @@ pub fn run() {
         .manage(github::GithubState::default())
         .manage(github::ApiTokenState::default())
         .manage(deep_link::PendingDeepLinks::default())
+        .manage(logging::LoggingState::default())
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             deep_link::handle_urls(app, &argv);
             show_main_window(app);
@@ -204,6 +208,15 @@ pub fn run() {
             }
             deep_link::install(app);
             ipc::install(app.handle());
+
+            let app_handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                if let Ok(data_dir) = app_handle.path().app_data_dir() {
+                    if let Some(state) = app_handle.try_state::<logging::LoggingState>() {
+                        let _ = state.initialize(data_dir, 5_000_000, 5, None).await;
+                    }
+                }
+            });
 
             #[cfg(target_os = "linux")]
             if running_as_appimage() {
@@ -383,7 +396,13 @@ pub fn run() {
             packagekit::packagekit_remove_packages,
             packagekit::packagekit_update_packages,
             package_managers::detect_package_manager,
-            package_managers::update_package_manager
+            package_managers::update_package_manager,
+            logging::ipc::log,
+            logging::ipc::log_global,
+            logging::ipc::log_export,
+            logging::ipc::log_clear,
+            logging::ipc::log_app_event,
+            logging::ipc::log_configure
         ])
         .manage(DownloadsState::default())
         .run(tauri::generate_context!())
@@ -2691,6 +2710,7 @@ async fn download_release_asset(
         path,
         sha256,
         verified: expected_sha256.is_some(),
+        size_bytes: fs::metadata(&destination).map_err(|e| e.to_string())?.len(),
     })
 }
 
@@ -3011,6 +3031,7 @@ async fn download_release_asset_resilient(
             path,
             sha256,
             verified: expected_sha256.is_some(),
+            size_bytes: fs::metadata(&destination).map_err(|e| e.to_string())?.len(),
         });
     }
 }

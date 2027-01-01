@@ -57,8 +57,8 @@
   .manager-badge {
     display: flex;
     align-items: center;
-    gap: 12px;
-    padding: 12px;
+    gap: var(--space-16);
+    padding: var(--space-16);
     border-radius: 12px;
     border: 1px solid var(--md-sys-color-outline-variant);
     background-color: var(--md-sys-color-surface);
@@ -98,11 +98,11 @@
 
   .name {
     font-weight: 500;
-    font-size: 14px;
+    font-size: var(--text-body);
   }
 
   .version {
-    font-size: 12px;
+    font-size: var(--text-caption);
     color: var(--md-sys-color-on-surface-variant);
   }
 

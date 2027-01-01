@@ -166,6 +166,80 @@ pub fn check(cli: &Cli, identifier: Option<&str>) -> Result<i32, ErrorBody> {
     Ok(exit_code_of(&envelope))
 }
 
+pub fn log(
+    cli: &Cli,
+    app_id: &Option<String>,
+    limit: &Option<u32>,
+    export: &Option<String>,
+    clear: bool,
+    global: bool,
+    operation: &Option<String>,
+) -> Result<i32, ErrorBody> {
+    if clear {
+        if let Some(id) = app_id {
+            let args = serde_json::json!({ "appId": id });
+            let envelope = ipc::request("log_clear", Some(args), timeout(cli), !cli.no_launch)?;
+            output::print(&envelope, cli.json, cli.quiet, cli.verbose);
+            return Ok(exit_code_of(&envelope));
+        } else {
+            return Err(ErrorBody::new(
+                ErrorCode::UsageError,
+                "log --clear requires an app ID".to_string(),
+            ));
+        }
+    }
+
+    if export.is_some() {
+        if let Some(id) = app_id {
+            let format = export.as_deref().unwrap_or("json");
+            let args = serde_json::json!({
+                "appId": id,
+                "format": format
+            });
+            let envelope = ipc::request("log_export", Some(args), timeout(cli), !cli.no_launch)?;
+            output::print(&envelope, cli.json, cli.quiet, cli.verbose);
+            return Ok(exit_code_of(&envelope));
+        } else {
+            return Err(ErrorBody::new(
+                ErrorCode::UsageError,
+                "log --export requires an app ID".to_string(),
+            ));
+        }
+    }
+
+    if global {
+        if operation.is_some() {
+            return Err(ErrorBody::new(
+                ErrorCode::UsageError,
+                "--filter can only be used with an app ID".to_string(),
+            ));
+        }
+        let limit_val = limit.unwrap_or(50);
+        let args = serde_json::json!({ "limit": limit_val });
+        let envelope = ipc::request("log_global", Some(args), timeout(cli), !cli.no_launch)?;
+        output::print(&envelope, cli.json, cli.quiet, cli.verbose);
+        return Ok(exit_code_of(&envelope));
+    }
+
+    if let Some(id) = app_id {
+        let limit_val = limit.unwrap_or(50);
+        let args = serde_json::json!({
+            "appId": id,
+            "limit": limit_val,
+            "operation": operation
+        });
+        let envelope = ipc::request("log", Some(args), timeout(cli), !cli.no_launch)?;
+        output::print(&envelope, cli.json, cli.quiet, cli.verbose);
+        Ok(exit_code_of(&envelope))
+    } else {
+        Err(ErrorBody::new(
+            ErrorCode::UsageError,
+            "Usage: upd log <app-id> [--limit N] [--filter operation=<name>] [--export csv|json] or upd log --global [--limit N]"
+                .to_string(),
+        ))
+    }
+}
+
 fn exit_code_of(envelope: &Envelope) -> i32 {
     match &envelope.error {
         Some(error) => error.code.exit_code(),

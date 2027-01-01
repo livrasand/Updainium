@@ -74,7 +74,7 @@
       return profile.platform === "macos"
         ? "desktop_mac"
         : profile.platform === "linux"
-          ? "laptop"
+          ? "laptop_chromebook"
           : "computer";
     }
     return profile.workflowType === "dev"
@@ -248,10 +248,10 @@
   }
 
   th {
-    padding: 12px 16px;
+    padding: var(--space-16) var(--space-16);
     text-align: left;
-    font-size: 12px;
-    font-weight: 600;
+    font-size: var(--text-caption);
+    font-weight: 500;
     color: var(--md-sys-color-on-surface-variant);
     border-bottom: 1px solid var(--md-sys-color-outline);
   }
@@ -270,9 +270,9 @@
   }
 
   td {
-    padding: 12px 16px;
+    padding: var(--space-16) var(--space-16);
     color: var(--md-sys-color-on-surface);
-    font-size: 14px;
+    font-size: var(--text-body);
   }
 
   .name-cell {
@@ -282,18 +282,18 @@
   .name-content {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--space-8);
   }
 
   .name-content md-icon {
-    font-size: 20px;
+    font-size: var(--text-headline);
     width: 20px;
     height: 20px;
   }
 
   .badge {
-    font-size: 12px;
-    padding: 2px 8px;
+    font-size: var(--text-caption);
+    padding: 2px var(--space-8);
     background-color: var(--md-sys-color-secondary);
     color: var(--md-sys-color-on-secondary);
     border-radius: 4px;
@@ -301,8 +301,8 @@
 
   .type-badge {
     display: inline-block;
-    font-size: 12px;
-    padding: 4px 8px;
+    font-size: var(--text-caption);
+    padding: var(--space-8) var(--space-8);
     border-radius: 4px;
     background-color: var(--md-sys-color-tertiary-container);
     color: var(--md-sys-color-on-tertiary-container);
@@ -318,13 +318,13 @@
   }
 
   .date-cell {
-    font-size: 12px;
+    font-size: var(--text-caption);
     opacity: 0.8;
   }
 
   .actions-cell {
     display: flex;
-    gap: 4px;
+    gap: var(--space-8);
   }
 
   md-outlined-text-field {

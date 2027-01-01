@@ -44,6 +44,14 @@ pub enum Command {
     ProfileImport {
         file_path: String,
     },
+    Log {
+        app_id: Option<String>,
+        limit: Option<u32>,
+        export: Option<String>,
+        clear: bool,
+        global: bool,
+        operation: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -279,6 +287,78 @@ impl Cli {
                             "Unknown profile subcommand '{other}'."
                         )));
                     }
+                }
+            }
+            Some("log") => {
+                let mut limit: Option<u32> = None;
+                let mut export: Option<String> = None;
+                let mut clear = false;
+                let mut global = false;
+                let mut operation: Option<String> = None;
+                let mut app_id: Option<String> = None;
+                let mut i = 0;
+                while i < rest.len() {
+                    match rest[i].as_str() {
+                        "--limit" => {
+                            if i + 1 >= rest.len() {
+                                return Err(UsageError::new("--limit requires a number."));
+                            }
+                            limit = Some(parse_number(&rest[i + 1], "--limit")? as u32);
+                            i += 2;
+                        }
+                        "--export" => {
+                            if i + 1 >= rest.len() {
+                                return Err(UsageError::new("--export requires csv or json."));
+                            }
+                            let fmt = rest[i + 1].as_str();
+                            if fmt != "csv" && fmt != "json" {
+                                return Err(UsageError::new("--export must be csv or json."));
+                            }
+                            export = Some(fmt.to_string());
+                            i += 2;
+                        }
+                        "--clear" => {
+                            clear = true;
+                            i += 1;
+                        }
+                        "--global" => {
+                            global = true;
+                            i += 1;
+                        }
+                        "--filter" => {
+                            if i + 1 >= rest.len() {
+                                return Err(UsageError::new("--filter requires operation=<name>."));
+                            }
+                            let value = rest[i + 1].as_str();
+                            let Some(name) = value.strip_prefix("operation=") else {
+                                return Err(UsageError::new("--filter only supports operation=<name>."));
+                            };
+                            if !["check", "download", "install", "update", "uninstall", "error"].contains(&name) {
+                                return Err(UsageError::new(
+                                    "operation must be one of: check, download, install, update, uninstall, error.",
+                                ));
+                            }
+                            operation = Some(name.to_string());
+                            i += 2;
+                        }
+                        arg if arg.starts_with('-') => {
+                            return Err(UsageError::new(&format!("Unknown flag '{arg}'.")));
+                        }
+                        _ => {
+                            if app_id.is_none() && !global {
+                                app_id = Some(rest[i].clone());
+                            }
+                            i += 1;
+                        }
+                    }
+                }
+                Command::Log {
+                    app_id,
+                    limit,
+                    export,
+                    clear,
+                    global,
+                    operation,
                 }
             }
             Some(other) => {

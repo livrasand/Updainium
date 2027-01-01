@@ -52,6 +52,8 @@ export type DownloadResult = {
   source: TrackedSource;
   ok: boolean;
   error?: string;
+  downloadedBytes?: number;
+  failedStage?: "download" | "install";
 };
 
 const MAX_RETRIES = 5;
@@ -191,6 +193,7 @@ export function createDownloadManager(dependencies: DownloadDependencies) {
 
     let lastError: unknown = null;
     let retryCount = 0;
+    let stage: "download" | "install" = "download";
 
     while (retryCount <= MAX_RETRIES) {
       const state = getState(source.id);
@@ -210,10 +213,12 @@ export function createDownloadManager(dependencies: DownloadDependencies) {
       }
 
       try {
+        stage = "download";
         const downloaded = await dependencies.invoke<{
           path: string;
           sha256: string;
           verified: boolean;
+          sizeBytes: number;
         }>("download_release_asset_resilient", {
           url: working.assetUrl,
           fileName: working.assetName,
@@ -224,6 +229,7 @@ export function createDownloadManager(dependencies: DownloadDependencies) {
           previousPath: previousDownloadPath ?? null,
         });
 
+        stage = "install";
         dependencies.onProgress?.({
           downloadId: source.id,
           phase: "opening",
@@ -257,7 +263,7 @@ export function createDownloadManager(dependencies: DownloadDependencies) {
           } catch (installError) {
             const message = installError instanceof Error ? installError.message : String(installError);
             setState(source.id, { status: "error", error: message, received: 0, total: null });
-            return { source: { ...working, error: message }, ok: false, error: message };
+            return { source: { ...working, error: message }, ok: false, error: message, downloadedBytes: downloaded.sizeBytes, failedStage: "install" };
           }
         }
 
@@ -271,7 +277,7 @@ export function createDownloadManager(dependencies: DownloadDependencies) {
           } catch (installError) {
             const message = installError instanceof Error ? installError.message : String(installError);
             setState(source.id, { status: "error", error: message, received: 0, total: null });
-            return { source: { ...working, error: message }, ok: false, error: message };
+            return { source: { ...working, error: message }, ok: false, error: message, downloadedBytes: downloaded.sizeBytes, failedStage: "install" };
           }
         }
 
@@ -281,7 +287,7 @@ export function createDownloadManager(dependencies: DownloadDependencies) {
         if (!installedWithCommand) {
           await dependencies.openPath(working.downloadPath ?? downloaded.path, working);
         }
-        return { source: working, ok: true };
+        return { source: working, ok: true, downloadedBytes: downloaded.sizeBytes };
       } catch (error) {
         lastError = error;
         const message = error instanceof Error ? error.message : String(error);
@@ -322,6 +328,7 @@ export function createDownloadManager(dependencies: DownloadDependencies) {
             source: { ...working, error: detail },
             ok: false,
             error: detail,
+            failedStage: stage,
           };
         }
 
