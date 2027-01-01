@@ -22,7 +22,7 @@
   } from "#lib/keymap";
   import { getSettings, loadSettings } from "#lib/settings.svelte";
   import { t } from "#lib/i18n";
-  import "material-symbols/outlined.css";
+  import "material-symbols/rounded.css";
   import "@material/web/all.js";
   import { styles as typescaleStyles } from "@material/web/typography/md-typescale-styles.js";
   if (typescaleStyles.styleSheet) document.adoptedStyleSheets.push(typescaleStyles.styleSheet);
@@ -285,10 +285,10 @@
     src: url("../assets/fonts/Roboto/Roboto-Italic-VariableFont_wdth,wght.ttf") format("truetype");
   }
   :global(.ms) {
-    font-family: "Material Symbols Outlined";
+    font-family: "Material Symbols Rounded";
     font-weight: 400;
     font-style: normal;
-    font-size: var(--text-headline);
+    font-size: 20px;
     line-height: 1;
     letter-spacing: normal;
     text-transform: none;
@@ -298,11 +298,12 @@
     direction: ltr;
     -webkit-font-smoothing: antialiased;
     font-feature-settings: "liga";
-    font-variation-settings: "FILL" 0, "wght" 400, "GRAD" 0, "opsz" 24;
+    font-variation-settings: "FILL" 0, "wght" 300, "GRAD" 0, "opsz" 24;
     flex: 0 0 auto;
     user-select: none;
   }
-  :global(.ms.filled) { font-variation-settings: "FILL" 1, "wght" 400, "GRAD" 0, "opsz" 24; }
+  :global(md-icon) { font-variation-settings: "FILL" 0, "wght" 300, "GRAD" 0, "opsz" 24; }
+  :global(.ms.filled) { font-variation-settings: "FILL" 1, "wght" 300, "GRAD" 0, "opsz" 24; }
 
   :global(:root) { color-scheme: light; }
   :global(html) { background: #fff8ff; }
@@ -464,7 +465,7 @@
       --md-sys-color-inverse-on-surface: #322f35;
       --md-sys-color-inverse-primary: #705394;
   }
-  :global(md-icon-button) { --md-icon-button-icon-color: var(--md-sys-color-primary); }
+  :global(md-icon-button) { --md-icon-button-icon-color: var(--md-sys-color-primary); --md-icon-button-state-layer-width: 44px; --md-icon-button-state-layer-height: 44px; }
 
   :global(:root) {
     --page: var(--md-sys-color-background);
@@ -489,6 +490,7 @@
     --text-headline: 18px;
     --text-body: 14px;
     --text-caption: 12px;
+    --md-icon-font: "Material Symbols Rounded";
     --shape-lg: 16px;
     --shape-xl: 28px;
     --shape-full: 999px;

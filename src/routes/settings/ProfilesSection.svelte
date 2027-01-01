@@ -163,7 +163,7 @@
 
 <section class="settings-group" aria-labelledby="profiles-heading" style="margin-top: var(--space-24);">
   <h2 id="profiles-heading" class="md-typescale-title-medium">
-    <svg class="section-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="24px" width="24px" fill="currentColor" aria-hidden="true"><path d="M5,17.85q1.35-1.33 3.14-2.09T12,15t3.86,0.76T19,17.85V5H5V17.85Zm9.48-5.88Q15.5,10.95 15.5,9.5T14.48,7.02T12,6T9.53,7.02T8.5,9.5t1.03,2.47T12,13t2.48-1.03ZM5,21q-0.83,0-1.41-0.59T3,19V5Q3,4.17 3.59,3.59T5,3H19q0.83,0 1.41,0.59T21,5V19q0,0.82-0.59,1.41T19,21H5Zm1.73-2H17.28q-1.1-0.98-2.49-1.49T12,17T9.19,17.51Q7.78,18.02 6.73,19Zm4.21-8.44Q10.5,10.13 10.5,9.5t0.44-1.06T12,8t1.06,0.44T13.5,9.5t-0.44,1.06T12,11t-1.06-0.44ZM12,11.43Z"/></svg>
+    <md-icon aria-hidden="true">group</md-icon>
     {t("settingsPage.profiles")}
   </h2>
   <p class="section-guide">{t("guide.profiles")}</p>

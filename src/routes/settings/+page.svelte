@@ -916,7 +916,7 @@ import { locale, locales, t } from "#lib/i18n";
   <section class="content">
       <div class="page-heading">
       <a class="back-button" href="/" aria-label={t("settingsPage.backToApps")} data-tooltip={t("settingsPage.backToApps")}>
-        <svg xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px" fill="currentColor" aria-hidden="true"><path d="M640-80 240-480l400-400 71 71-329 329 329 329-71 71Z"/></svg>
+        <md-icon aria-hidden="true">arrow_back</md-icon>
       </a>
       <div>
         <h1 class="md-typescale-headline-medium">{t("settingsPage.title")}</h1>
@@ -1578,7 +1578,7 @@ import { locale, locales, t } from "#lib/i18n";
   .back-button { display: grid; width: 38px; height: 38px; flex: 0 0 auto; place-items: center; border-radius: 50%; color: var(--text); text-decoration: none; transition: background .16s ease, transform .16s ease; }
   .back-button:hover { background: var(--surface-muted); }
   .back-button:active { transform: translateX(-2px); }
-  .back-button svg { width: 23px; height: 23px; fill: currentColor; stroke: none; }
+  .back-button md-icon { font-size: 23px; }
   h1 { margin: 0; color: var(--text); font-size: var(--text-title); font-weight: 500; letter-spacing: -.8px; }
   .page-heading p { margin: var(--space-8) 0 0; color: var(--muted); font-size: var(--text-body); }
   .settings-group { max-width: 760px; overflow: hidden; border: 1px solid transparent; border-radius: 24px; background: var(--surface); }

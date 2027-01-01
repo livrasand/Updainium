@@ -74,7 +74,7 @@
       return profile.platform === "macos"
         ? "desktop_mac"
         : profile.platform === "linux"
-          ? "laptop"
+          ? "laptop_chromebook"
           : "computer";
     }
     return profile.workflowType === "dev"

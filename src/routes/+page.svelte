@@ -3119,11 +3119,11 @@ const downloadStatusLabel = $derived(
             <div class="verification-status" style={selectedSource.verificationStatus === "verified" || selectedSource.hashVerified === true ? "color: var(--md-sys-color-primary);" : selectedSource.verificationStatus === "failed" || selectedSource.hashVerified === false ? "color: var(--status-error);" : ""}>
               {t("cards.integrityStatus")}
               {#if selectedSource.verificationStatus === "verified" || selectedSource.hashVerified === true}
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" class="verification-status-icon" height="16px" width="16px" fill="currentColor" aria-hidden="true"><path d="M8.6,22.5L6.7,19.3L3.1,18.5l0.35-3.7L1,12L3.45,9.2L3.1,5.5L6.7,4.7L8.6,1.5L12,2.95L15.4,1.5l1.9,3.2l3.6,0.8L20.55,9.2L23,12l-2.45,2.8l0.35,3.7l-3.6,0.8l-1.9,3.2L12,21.05L8.6,22.5Zm0.85-2.55L12,18.85l2.6,1.1l1.4-2.4l2.75-0.65L18.5,14.1L20.35,12L18.5,9.85l0.25-2.8L16,6.45l-1.45-2.4L12,5.15L9.4,4.05L8,6.45L5.25,7.05L5.5,9.85L3.65,12L5.5,14.1L5.25,16.95L8,17.55l1.45,2.4ZM12,12Zm-1.05,3.55L16.6,9.9L15.2,8.45L10.95,12.7L8.8,10.6L7.4,12l3.55,3.55Z"/></svg>
+                <md-icon aria-hidden="true">verified</md-icon>
               {:else if selectedSource.verificationStatus === "failed" || selectedSource.hashVerified === false}
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" class="verification-status-icon" height="16px" width="16px" fill="currentColor" aria-hidden="true"><path d="M14.65,11.85L16.6,9.9L15.2,8.45l-1.97,1.97l1.42,1.43Zm6.2,6.2l-2.2-2.2L18.5,14.1L20.35,12L18.5,9.85l0.25-2.8L16,6.45l-1.45-2.4L12,5.15L9.4,4.05L8.48,5.65L7,4.17L8.6,1.5L12,2.95L15.4,1.5l1.9,3.2l3.6,0.8L20.55,9.2L23,12l-2.45,2.8l0.3,3.25Zm-11.4,1.9L12,18.85l2.6,1.1l0.95-1.6l-3.7-3.7l-0.9,0.9L7.4,12l1.4-1.4l2.15,2.1l-0.53,0.53L5.35,8.15L5.5,9.85L3.65,12L5.5,14.1L5.25,16.95L8,17.55l1.45,2.4ZM8.6,22.5L6.7,19.3L3.1,18.5l0.35-3.7L1,12L3.45,9.2L3.15,5.95L1.4,4.2L2.8,2.8L21.2,21.2l-1.4,1.4L17,19.8l-1.6,2.7L12,21.05L8.6,22.5Zm4.63-12.08ZM9.6,12.4Z"/></svg>
+                <md-icon aria-hidden="true">gpp_bad</md-icon>
               {:else if selectedSource.sha256}
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" class="verification-status-icon" height="16px" width="16px" fill="currentColor" aria-hidden="true"><path d="M8.06,13.06Q8.5,12.63 8.5,12T8.06,10.94T7,10.5T5.94,10.94T5.5,12t0.44,1.06T7,13.5t1.06-0.44Zm5,0Q13.5,12.63 13.5,12t-0.44-1.06T12,10.5t-1.06,0.44T10.5,12t0.44,1.06T12,13.5t1.06-0.44Zm5,0Q18.5,12.63 18.5,12t-0.44-1.06T17,10.5t-1.06,0.44T15.5,12t0.44,1.06T17,13.5t1.06-0.44ZM12,22q-2.07,0-3.9-0.79q-1.82-0.79-3.17-2.14Q3.58,17.73 2.79,15.9T2,12Q2,9.92 2.79,8.1Q3.58,6.27 4.93,4.93Q6.28,3.57 8.1,2.79Q9.93,2 12,2t3.9,0.79t3.17,2.14q1.35,1.35 2.14,3.17Q22,9.92 22,12t-0.79,3.9t-2.14,3.17q-1.35,1.35-3.17,2.14T12,22Zm0-2q3.35,0 5.68-2.32T20,12T17.68,6.32T12,4T6.33,6.32T4,12t2.33,5.68T12,20Zm0-8Z"/></svg>
+                <md-icon aria-hidden="true">gpp_maybe</md-icon>
               {/if}
               <strong>
                 {selectedSource.verificationStatus === "verified" || selectedSource.hashVerified === true
@@ -3192,7 +3192,7 @@ const downloadStatusLabel = $derived(
                       onclick={() => resumeDownload(selectedSource)}
                       disabled={uninstalling !== null}
                     >
-                      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="20px" width="20px" fill="#1f1f1f" aria-hidden="true"><path d="M8,19V5l11,7L8,19Zm2-7Zm0,3.35L15.25,12L10,8.65v6.7Z"/></svg>
+                      <md-icon aria-hidden="true">play_arrow</md-icon>
                       {t("actions.resume")}
                     </Button>
                   {:else}
@@ -3203,7 +3203,7 @@ const downloadStatusLabel = $derived(
                       onclick={() => pauseDownload(selectedSource)}
                       disabled={uninstalling !== null}
                     >
-                      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="20px" width="20px" fill="#1f1f1f" aria-hidden="true"><path d="M13,19V5h6V19H13ZM5,19V5h6V19H5Zm10-2h2V7H15V17ZM7,17H9V7H7V17ZM7,7V17V7Zm8,0V17V7Z"/></svg>
+                      <md-icon aria-hidden="true">pause</md-icon>
                       {t("actions.pause")}
                     </Button>
                   {/if}
@@ -3214,7 +3214,7 @@ const downloadStatusLabel = $derived(
                     onclick={() => cancelDownload(selectedSource)}
                     disabled={uninstalling !== null}
                   >
-                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="20px" width="20px" fill="#b00020" aria-hidden="true"><path d="M8,8v8V8ZM6,18V6H18V18H6Zm2-2h8V8H8v8Z"/></svg>
+                    <md-icon aria-hidden="true">stop</md-icon>
                     {t("actions.cancel")}
                   </Button>
                 </div>
@@ -3227,7 +3227,7 @@ const downloadStatusLabel = $derived(
                   onMethodChange={handleUpdateMethodChange}
                 />
                 <Button class="detail-download" variant="text" type="button" onclick={() => downloadAndOpen(selectedSource)} disabled={downloading !== null || uninstalling !== null}>
-                  <svg xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px" fill="currentColor" aria-hidden="true"><path d="M480-320 280-520l56-58 104 104v-326h80v326l104-104 56 58-200 200ZM240-160q-33 0-56.5-23.5T160-240v-120h80v120h480v-120h80v120q0 33-23.5 56.5T720-160H240Z"/></svg>
+                  <md-icon aria-hidden="true">download</md-icon>
                   {t("actions.downloadAsset")}
                 </Button>
               {/if}
@@ -3260,7 +3260,7 @@ const downloadStatusLabel = $derived(
                 <span class="category-badge" style="--tag-color: {getTagColor(tag, tagColors)};">
                   {tag}
                   <button class="tag-remove" type="button" aria-label={t("tags.remove")} onclick={() => removeTagFromSource(tag)}>
-                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="16px" width="16px" fill="currentColor" aria-hidden="true"><path d="M5,13V11H19v2H5Z"/></svg>
+                    <md-icon aria-hidden="true">remove</md-icon>
                   </button>
                 </span>
               {/each}
@@ -3306,7 +3306,7 @@ const downloadStatusLabel = $derived(
           ><md-icon class:spinning={checking.length > 0}>sync</md-icon></md-icon-button>
           <md-icon-button href="/settings" aria-label={t("cards.settings")} data-tooltip={t("cards.settings")}><md-icon>settings</md-icon></md-icon-button>
           <ProfileSelector compact onswitch={handleProfileSwitch} refreshKey={profileRefreshKey} />
-          <md-icon-button href="/about" aria-label="About" data-tooltip="About"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="24px" width="24px" fill="currentColor" aria-hidden="true"><path d="M11,17h2V11H11v6Zm1.71-8.29Q13,8.42 13,8q0-0.43-0.29-0.71T12,7T11.29,7.29T11,8q0,0.42 0.29,0.71T12,9t0.71-0.29ZM12,22q-2.07,0-3.9-0.79q-1.82-0.79-3.17-2.14Q3.58,17.73 2.79,15.9T2,12Q2,9.92 2.79,8.1Q3.58,6.27 4.93,4.93Q6.28,3.57 8.1,2.79Q9.93,2 12,2t3.9,0.79t3.17,2.14q1.35,1.35 2.14,3.17Q22,9.92 22,12t-0.79,3.9t-2.14,3.17q-1.35,1.35-3.17,2.14T12,22Zm0-2q3.35,0 5.68-2.32T20,12T17.68,6.32T12,4T6.33,6.32T4,12t2.33,5.68T12,20Zm0-8Z"/></svg></md-icon-button>
+          <md-icon-button href="/about" aria-label="About" data-tooltip="About"><md-icon aria-hidden="true">info</md-icon></md-icon-button>
           <!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions -->
           <md-fab class="add-button" variant="primary" label={selectionMode ? t("cards.actions") : t("actions.add")} onclick={() => {
             if (selectionMode) {
@@ -3323,19 +3323,19 @@ const downloadStatusLabel = $derived(
       <div class="summary-row">
         <div class="summary-card">
           <span class="summary-icon purple">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1.5"></rect><rect x="14" y="4" width="6" height="6" rx="1.5"></rect><rect x="4" y="14" width="6" height="6" rx="1.5"></rect><rect x="14" y="14" width="6" height="6" rx="1.5"></rect></svg>
+            <md-icon aria-hidden="true">apps</md-icon>
           </span>
           <div><span class="summary-label">{t("library.inYourLibrary")}</span><strong>{sources.length}</strong></div>
         </div>
         <div class="summary-card">
           <span class="summary-icon green">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"></path></svg>
+            <md-icon aria-hidden="true">check</md-icon>
           </span>
           <div><span class="summary-label">{t("library.withReleaseDetected")}</span><strong>{sources.filter((source) => source.assetUrl).length}</strong></div>
         </div>
         <div class="summary-card platform-summary">
           <span class="summary-icon blue">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"></rect><path d="M8 21h8M12 17v4"></path></svg>
+            <md-icon aria-hidden="true">computer</md-icon>
           </span>
           <div><span class="summary-label">{t("library.installersFor", { platform: platformName })}</span></div>
         </div>
@@ -3441,7 +3441,7 @@ const downloadStatusLabel = $derived(
       {#if !sources.length}
         <div class="empty-state">
           <div class="empty-state-icon" aria-hidden="true">
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M4.59,19.41Q4,18.83 4,18t0.59-1.41T6,16q0.83,0 1.41,0.59Q8,17.18 8,18T7.41,19.41T6,20T4.59,19.41Zm6,0Q10,18.83 10,18t0.59-1.41T12,16t1.41,0.59Q14,17.18 14,18t-0.59,1.41T12,20t-1.41-0.59Zm6,0Q16,18.83 16,18t0.59-1.41T18,16t1.41,0.59Q20,17.18 20,18t-0.59,1.41T18,20t-1.41-0.59Zm-12-6Q4,12.83 4,12t0.59-1.41T6,10q0.83,0 1.41,0.59Q8,11.18 8,12T7.41,13.41T6,14T4.59,13.41Zm6,0Q10,12.83 10,12t0.59-1.41T12,10t1.41,0.59Q14,11.18 14,12t-0.59,1.41T12,14t-1.41-0.59Zm6,0Q16,12.83 16,12t0.59-1.41T18,10t1.41,0.59Q20,11.18 20,12t-0.59,1.41T18,14t-1.41-0.59Zm-12-6Q4,6.82 4,6T4.59,4.59T6,4Q6.83,4 7.41,4.59Q8,5.18 8,6T7.41,7.41T6,8T4.59,7.41Zm6,0Q10,6.82 10,6t0.59-1.41T12,4t1.41,0.59Q14,5.18 14,6T13.41,7.41T12,8T10.59,7.41Zm6,0Q16,6.82 16,6t0.59-1.41T18,4t1.41,0.59Q20,5.18 20,6T19.41,7.41T18,8T16.59,7.41Z"/></svg>
+            <md-icon aria-hidden="true">apps</md-icon>
           </div>
           <h3 class="empty-state-title">{t("library.emptyStateTitle")}</h3>
           <p>{t("library.emptyState")}</p>
@@ -3620,31 +3620,31 @@ const downloadStatusLabel = $derived(
       <div class="sheet-content">
         <div class="action-list">
           <button class="action-item destructive" type="button" onclick={batchDelete}>
-            <svg xmlns="http://www.w3.org/2000/svg" height="20px" viewBox="0 -960 960 960" width="20px" fill="currentColor" aria-hidden="true"><path d="M280-120q-33 0-56.5-23.5T200-200v-520h-40v-80h200v-40h240v40h200v80h-40v520q0 33-23.5 56.5T680-120H280Zm400-600H280v520h400v-520ZM360-280h80v-360h-80v360Zm160 0h80v-360h-80v360ZM280-720v520-520Z"/></svg>
+            <md-icon aria-hidden="true">delete</md-icon>
             <span>{t("cards.delete")}</span>
           </button>
           <button class="action-item" type="button" onclick={batchCheckRelease}>
-            <svg xmlns="http://www.w3.org/2000/svg" height="20px" viewBox="0 -960 960 960" width="20px" fill="currentColor" aria-hidden="true"><path d="M204-318q-22-38-33-78t-11-82q0-134 93-228t227-94h7l-64-64 56-56 160 160-160 160-56-56 64-64h-7q-100 0-170 70.5T240-478q0 26 6 51t18 49l-60 60ZM481-40 321-200l160-160 56 56-64 64h7q100 0 170-70.5T720-482q0-26-6-51t-18-49l60-60q22 38 33 78t11 82q0 134-93 228t-227 94h-7l64 64-56 56Z"/></svg>
+            <md-icon aria-hidden="true">sync</md-icon>
             <span>{t("cards.recheckRelease")}</span>
           </button>
           <button class="action-item" type="button" onclick={batchInstallOrUpdate}>
-            <svg xmlns="http://www.w3.org/2000/svg" height="20px" viewBox="0 -960 960 960" width="20px" fill="currentColor" aria-hidden="true"><path d="M480-320 280-520l56-58 104 104v-326h80v326l104-104 56 58-200 200ZM240-160q-33 0-56.5-23.5T160-240v-120h80v120h480v-120h80v120q0 33-23.5 56.5T720-160H240Z"/></svg>
+            <md-icon aria-hidden="true">download</md-icon>
             <span>{t("cards.installOrUpdate")}</span>
           </button>
           <button class="action-item" type="button" onclick={batchPin}>
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="20px" width="20px" fill="currentColor" aria-hidden="true"><path d="M16,12l2,2v2H13v6l-1,1l-1-1V16H6V14l2-2V5H7V3H17V5H16v7ZM8.85,14h6.3L14,12.85V5H10v7.85L8.85,14ZM12,14Z"/></svg>
+            <md-icon aria-hidden="true">push_pin</md-icon>
             <span>{t("cards.pinToTop")}</span>
           </button>
           <button class="action-item" type="button" onclick={batchUnpin}>
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="20px" width="20px" fill="currentColor" aria-hidden="true"><path d="M17,3V5H16v8.17l-2-2V5H10V7.18L7.83,5L7,4.17V3H17ZM12,23l-1-1V16H6V14l2-2V10.85L1.4,4.2L2.8,2.8L21.2,21.2l-1.45,1.4L13.15,16H13v6l-1,1ZM8.85,14h2.3l-1.1-1.1L10,12.85L8.85,14ZM12,9.17ZM10.05,12.9Z"/></svg>
+            <md-icon aria-hidden="true">keep_off</md-icon>
             <span>{t("cards.unpin")}</span>
           </button>
           <button class="action-item" type="button" onclick={batchFavorite}>
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="20px" width="20px" fill="currentColor" aria-hidden="true"><path d="M11,11.48ZM11,21L7.83,18.15q-1.8-1.63-3.09-2.9t-2.12-2.4T1.39,10.68Q1,9.63 1,8.48Q1,6.13 2.58,4.56T6.5,3Q7.8,3 8.98,3.55T11,5.1q0.85-1 2.03-1.55T15.5,3q2.03,0 3.4,1.14T20.78,7q0,0-0.34,0T19.71,7T18.99,7T18.65,7Q18.2,6 17.33,5.5T15.5,5q-1.27,0-2.2,0.69T11.58,7.5H10.43Q9.65,6.38 8.66,5.69Q7.68,5 6.5,5Q5.08,5 4.04,5.99Q3,6.97 3,8.48Q3,9.3 3.35,10.15T4.6,12.11q0.9,1.11 2.45,2.6T11,18.3q0.65-0.57 1.53-1.32t1.4-1.32t1.4-1.25q0,0 0.22,0.22q0.22,0.23 0.49,0.49t0.49,0.49t0.23,0.22q-0.55,0.5-1.4,1.24t-1.5,1.31L11,21Zm7-4V14H15V12h3V9h2v3h3v2H20v3H18Z"/></svg>
+            <md-icon aria-hidden="true">heart_plus</md-icon>
             <span>{t("cards.markFavorite")}</span>
           </button>
           <button class="action-item" type="button" onclick={batchUnfavorite}>
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="20px" width="20px" fill="currentColor" aria-hidden="true"><path d="M11,11.48ZM11,21L7.83,18.15q-1.8-1.63-3.09-2.9t-2.12-2.4T1.39,10.68Q1,9.63 1,8.48Q1,6.13 2.58,4.56T6.5,3Q7.8,3 8.98,3.55T11,5.1q0.85-1 2.03-1.55T15.5,3q2.1,0 3.83,1.47t1.72,4q0,0.35-0.05,0.74T20.85,10q0,0-0.34,0t-0.73,0t-0.73,0q-0.34,0-0.34,0q0.13-0.45 0.2-0.85T19,8.4q0-1.88-1.25-2.64T15.5,5q-1.27,0-2.2,0.69T11.58,7.5H10.43Q9.65,6.38 8.66,5.69Q7.68,5 6.5,5Q5.08,5 4.04,5.99Q3,6.97 3,8.48Q3,6.97 3,8.48Q3,9.3 3.35,10.15T4.6,12.11q0.9,1.11 2.45,2.6T11,18.3q0.65-0.57 1.53-1.32t1.4-1.32t1.4-1.25q0,0 0.22,0.22q0.22,0.23 0.49,0.49t0.49,0.49t0.23,0.22q-0.55,0.5-1.4,1.24t-1.5,1.31L11,21Zm4-7V12h8v2H15Z"/></svg>
+            <md-icon aria-hidden="true">heart_minus</md-icon>
             <span>{t("cards.removeFavorite")}</span>
           </button>
         </div>
@@ -3782,7 +3782,7 @@ const downloadStatusLabel = $derived(
   .summary-row { display: grid; grid-template-columns: 1fr 1fr 1.25fr; gap: var(--space-16); margin-top: var(--space-24); }
   .summary-card { display: flex; min-height: 84px; align-items: center; gap: var(--space-16); padding: var(--space-16) var(--space-16); border-radius: 16px; background: var(--md-sys-color-surface-container-high); }
   .summary-icon { display: grid; width: 40px; height: 40px; flex: 0 0 auto; place-items: center; border-radius: 12px; }
-  .summary-icon svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  .summary-icon md-icon { font-size: 20px; }
   .summary-icon.purple { background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); }
   .summary-icon.green { background: color-mix(in srgb, var(--status-success) 20%, var(--md-sys-color-surface-container-high)); color: var(--status-success); }
   .summary-icon.blue { background: var(--md-sys-color-tertiary-container); color: var(--md-sys-color-on-tertiary-container); }
@@ -3899,8 +3899,8 @@ const downloadStatusLabel = $derived(
   :global(.icon-button) { display: grid; width: 40px; height: 40px; min-width: 0; flex: 0 0 auto; place-items: center; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--md-sys-color-on-surface-variant); cursor: pointer; transition: background-color .2s cubic-bezier(.2, 0, 0, 1); }
   :global(.icon-button:hover) { background: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent); color: var(--md-sys-color-on-surface); }
   :global(.icon-button:disabled) { opacity: .38; cursor: wait; }
-  :global(.icon-button svg) { width: 18px; height: 18px; }
-  :global(.refresh-button svg) { width: 21px; height: 21px; fill: currentColor; stroke: none; }
+  :global(.icon-button md-icon) { font-size: 18px; }
+  :global(.refresh-button md-icon) { font-size: 21px; }
   :global(.icon-button.refresh-button) { color: var(--md-sys-color-primary); }
   .spinning { animation: spin .8s linear infinite; }
   .button-spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid color-mix(in srgb, currentColor 30%, transparent); border-top-color: currentColor; border-radius: 50%; animation: spin .8s linear infinite; }
@@ -4000,7 +4000,7 @@ const downloadStatusLabel = $derived(
   .download-controls { display: flex; gap: var(--space-8); margin: var(--space-16) -24px -19px; padding: 0 var(--space-24); }
   .download-controls :global(.detail-download) { flex: 1; width: auto; margin: 0; border-radius: 0; border: 0; border-top: 0; background: transparent; color: var(--muted, #56515d); font-size: var(--text-body); padding: var(--space-8) var(--space-16); }
   .download-controls :global(.detail-download):hover { background: var(--surface-muted, #eee7f0); color: var(--accent, #705394); }
-  .download-controls :global(.detail-download svg) { width: 16px; height: 16px; }
+  .download-controls :global(.detail-download md-icon) { font-size: 16px; }
   .download-controls :global(.detail-download:disabled) { opacity: .5; cursor: not-allowed; }
   .reopen-downloaded { --md-text-button-label-text-size: 13px; --md-text-button-label-text-color: var(--md-sys-color-on-surface-variant); --md-text-button-hover-label-text-color: var(--md-sys-color-on-surface); --md-text-button-icon-size: 16px; margin-top: var(--space-8); margin-left: -12px; }
   .detail-actions { display: flex; align-items: center; gap: var(--space-8); margin-top: var(--space-16); padding: var(--space-16) var(--space-16); border-radius: 28px; background: var(--md-sys-color-surface-container-low); }
@@ -4041,7 +4041,7 @@ const downloadStatusLabel = $derived(
   .category-chip:hover { background: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent); color: var(--md-sys-color-on-surface); }
   .category-chip.active { border-color: transparent; background: var(--tag-color); color: #fff; }
   .tag-remove { display: inline-flex; align-items: center; justify-content: center; margin-left: var(--space-8); padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
-  .tag-remove svg { width: 16px; height: 16px; }
+  .tag-remove md-icon { font-size: 16px; }
   .tags-add { display: inline-flex; align-items: center; gap: var(--space-8); }
   .tags-add md-icon { font-size: 18px; }
   .tags-card { display: flex; flex-direction: column; padding: var(--space-8) var(--space-16); }
@@ -4060,8 +4060,8 @@ const downloadStatusLabel = $derived(
   .action-item { display: flex; width: 100%; min-height: 56px; align-items: center; gap: var(--space-16); padding: 0 var(--space-16); border: 0; border-radius: 16px; background: transparent; color: var(--md-sys-color-on-surface); font-size: var(--text-body); text-align: left; cursor: pointer; transition: background-color .2s cubic-bezier(.2, 0, 0, 1); }
   .action-item:hover { background: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent); }
   .action-item.destructive { color: var(--md-sys-color-error); }
-  .action-item svg { flex: 0 0 auto; width: 24px; height: 24px; color: var(--md-sys-color-on-surface-variant); fill: currentColor; }
-  .action-item.destructive svg { color: var(--md-sys-color-error); }
+  .action-item md-icon { flex: 0 0 auto; font-size: 24px; color: var(--md-sys-color-on-surface-variant); }
+  .action-item.destructive md-icon { color: var(--md-sys-color-error); }
 
   .views-dialog-body { display: flex; min-width: min(340px, 80vw); flex-direction: column; gap: var(--space-16); }
   .views-dialog-body .menu-section { display: flex; flex-direction: column; gap: 2px; }
@@ -4171,7 +4171,7 @@ const downloadStatusLabel = $derived(
   .repo-link { font-size: var(--text-body); }
   :global(.detail-download) { display: flex; width: calc(100% + 48px); min-height: 58px; margin: var(--space-16) -24px -19px; align-items: center; justify-content: center; gap: var(--space-8); border: 0; border-top: 1px solid color-mix(in srgb, var(--border, #e9e0ec) 60%, transparent); border-radius: 0; background: color-mix(in srgb, var(--surface) 72%, var(--surface-raised)); color: var(--accent-strong, #60427f); font-size: var(--text-body); cursor: pointer; transition: background .16s ease; }
   :global(.detail-download:hover) { background: var(--surface-muted, #eee7f0); }
-  :global(.detail-download svg) { width: 19px; height: 19px; fill: currentColor; stroke: none; }
+  :global(.detail-download md-icon) { font-size: 19px; }
   :global(.detail-download:disabled) { opacity: .65; cursor: wait; }
   @media (min-width: 741px) {
     :global(.detail-download) { background: var(--surface-raised); color: var(--accent); }

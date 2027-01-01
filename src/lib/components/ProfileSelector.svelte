@@ -41,7 +41,7 @@
       return profile.platform === "macos"
         ? "desktop_mac"
         : profile.platform === "linux"
-          ? "laptop"
+          ? "laptop_chromebook"
           : "computer";
     }
     return profile.workflowType === "dev"
@@ -59,7 +59,7 @@
 <div class="profile-selector" class:compact>
   {#if compact}
     <md-icon-button class="profile-switch-button" type="button" aria-label={t("profiles.switch")} data-tooltip={t("profiles.switch")} aria-expanded={isOpen} disabled={loading} onclick={() => (isOpen = !isOpen)}>
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="24px" width="24px" fill="currentColor" aria-hidden="true"><path d="M16.13,10.13Q17,9.25 17,8T16.13,5.88T14,5T11.88,5.88T11,8t0.88,2.13T14,11t2.13-0.88ZM8,15.75q1.13-1.33 2.7-2.04T14,13t3.3,0.71q1.57,0.71 2.7,2.04V4H8V15.75ZM8,18q-0.82,0-1.41-0.59T6,16V4Q6,3.17 6.59,2.59T8,2H20q0.83,0 1.41,0.59T22,4V16q0,0.82-0.59,1.41T20,18H8ZM4,22q-0.82,0-1.41-0.59T2,20V6H4V20H18v2H4ZM13.29,8.71Q13,8.42 13,8q0-0.43 0.29-0.71T14,7t0.71,0.29T15,8q0,0.42-0.29,0.71T14,9T13.29,8.71ZM10.7,16h6.6q-0.73-0.5-1.57-0.75T14,15t-1.72,0.25T10.7,16ZM14,9.88Z"/></svg>
+      <md-icon aria-hidden="true">switch_account</md-icon>
     </md-icon-button>
   {:else}
   <button
