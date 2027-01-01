@@ -3,6 +3,7 @@ mod commands;
 mod contract;
 mod ipc;
 mod output;
+mod profiles_cli;
 mod state;
 mod version;
 
@@ -63,6 +64,22 @@ fn run(cli: &Cli) -> Result<(), ErrorBody> {
         Command::Check { identifier } => commands::check(cli, identifier.as_deref())?,
         Command::Review => commands::review(cli)?,
         Command::Status => commands::status(cli)?,
+        Command::ProfileList => profiles_cli::list_profiles(cli)?,
+        Command::ProfileCurrent => profiles_cli::get_current_profile(cli)?,
+        Command::ProfileInfo { name } => profiles_cli::get_profile_info(cli, name)?,
+        Command::ProfileSwitch { name } => profiles_cli::switch_profile(cli, name)?,
+        Command::ProfileCreate {
+            name,
+            profile_type,
+            subtype,
+        } => profiles_cli::create_profile(cli, name, profile_type, subtype.as_deref())?,
+        Command::ProfileRename {
+            old_name,
+            new_name,
+        } => profiles_cli::rename_profile(cli, old_name, new_name)?,
+        Command::ProfileDelete { name } => profiles_cli::delete_profile(cli, name)?,
+        Command::ProfileExport { name } => profiles_cli::export_profile(cli, name)?,
+        Command::ProfileImport { file_path } => profiles_cli::import_profile(cli, file_path)?,
     };
     if code != 0 {
         std::process::exit(code);

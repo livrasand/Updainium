@@ -93,6 +93,7 @@ fn kind_for_command(command: &str) -> &'static str {
         "status" => "status.v1",
         "check" | "list" | "search" | "review" => "list.v1",
         "add" => "ack.v1",
+        command if command.starts_with("profile_") => "profile.v1",
         _ => "error.v1",
     }
 }
@@ -157,6 +158,7 @@ fn handle_request<R: Runtime>(app: &tauri::AppHandle<R>, request: &IpcRequest) -
     match request.command.as_str() {
         "add" => handle_add(app, request),
         "status" | "check" => forward_to_frontend(app, request),
+        command if command.starts_with("profile_") => forward_to_frontend(app, request),
         other => envelope(
             "error.v1",
             false,

@@ -18,6 +18,32 @@ pub enum Command {
     },
     Review,
     Status,
+    ProfileList,
+    ProfileCurrent,
+    ProfileInfo {
+        name: String,
+    },
+    ProfileSwitch {
+        name: String,
+    },
+    ProfileCreate {
+        name: String,
+        profile_type: String,
+        subtype: Option<String>,
+    },
+    ProfileRename {
+        old_name: String,
+        new_name: String,
+    },
+    ProfileDelete {
+        name: String,
+    },
+    ProfileExport {
+        name: String,
+    },
+    ProfileImport {
+        file_path: String,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -30,6 +56,7 @@ pub struct Cli {
     pub version: bool,
     pub no_launch: bool,
     pub timeout: u64,
+    pub profile: Option<String>,
 }
 
 impl Cli {
@@ -46,6 +73,7 @@ impl Cli {
         let mut filter: Option<String> = None;
         let mut page: Option<u32> = None;
         let mut page_size: Option<u32> = None;
+        let mut profile: Option<String> = None;
 
         let mut index = 0;
         while index < argv.len() {
@@ -89,6 +117,13 @@ impl Cli {
                     page_size = Some(parse_number(value, "--page-size")? as u32);
                     index += 1;
                 }
+                "--profile" => {
+                    let Some(value) = argv.get(index + 1) else {
+                        return Err(UsageError::new("--profile requires a profile name."));
+                    };
+                    profile = Some(value.clone());
+                    index += 1;
+                }
                 _ if argument.starts_with('-') && argument != "-" => {
                     return Err(UsageError::new(&format!("Unknown flag '{argument}'.")));
                 }
@@ -110,6 +145,7 @@ impl Cli {
                 version,
                 no_launch,
                 timeout: timeout.unwrap_or(DEFAULT_TIMEOUT),
+                profile: None,
             });
         }
 
@@ -168,6 +204,83 @@ impl Cli {
                 }
                 Command::Status
             }
+            Some("profile") => {
+                if rest.is_empty() {
+                    return Err(UsageError::new(
+                        "Usage: upd profile <list|current|info|switch|create|rename|delete|export|import>",
+                    ));
+                }
+                match rest[0].as_str() {
+                    "list" => Command::ProfileList,
+                    "current" => Command::ProfileCurrent,
+                    "info" => {
+                        if rest.len() != 2 {
+                            return Err(UsageError::new("Usage: upd profile info <name>"));
+                        }
+                        Command::ProfileInfo {
+                            name: rest[1].clone(),
+                        }
+                    }
+                    "switch" => {
+                        if rest.len() != 2 {
+                            return Err(UsageError::new("Usage: upd profile switch <name>"));
+                        }
+                        Command::ProfileSwitch {
+                            name: rest[1].clone(),
+                        }
+                    }
+                    "create" => {
+                        if rest.len() < 3 || rest.len() > 4 {
+                            return Err(UsageError::new(
+                                "Usage: upd profile create <name> <workflow|platform> [subtype]",
+                            ));
+                        }
+                        Command::ProfileCreate {
+                            name: rest[1].clone(),
+                            profile_type: rest[2].clone(),
+                            subtype: rest.get(3).cloned(),
+                        }
+                    }
+                    "rename" => {
+                        if rest.len() != 3 {
+                            return Err(UsageError::new("Usage: upd profile rename <old-name> <new-name>"));
+                        }
+                        Command::ProfileRename {
+                            old_name: rest[1].clone(),
+                            new_name: rest[2].clone(),
+                        }
+                    }
+                    "delete" => {
+                        if rest.len() != 2 {
+                            return Err(UsageError::new("Usage: upd profile delete <name>"));
+                        }
+                        Command::ProfileDelete {
+                            name: rest[1].clone(),
+                        }
+                    }
+                    "export" => {
+                        if rest.len() != 2 {
+                            return Err(UsageError::new("Usage: upd profile export <name>"));
+                        }
+                        Command::ProfileExport {
+                            name: rest[1].clone(),
+                        }
+                    }
+                    "import" => {
+                        if rest.len() != 2 {
+                            return Err(UsageError::new("Usage: upd profile import <file-path>"));
+                        }
+                        Command::ProfileImport {
+                            file_path: rest[1].clone(),
+                        }
+                    }
+                    other => {
+                        return Err(UsageError::new(&format!(
+                            "Unknown profile subcommand '{other}'."
+                        )));
+                    }
+                }
+            }
             Some(other) => {
                 return Err(UsageError::new(&format!(
                     "Unknown command '{other}'. Run 'upd --help' for usage."
@@ -202,6 +315,7 @@ impl Cli {
             version,
             no_launch,
             timeout,
+            profile,
         })
     }
 }
@@ -262,7 +376,7 @@ COMMANDS:
                               Filters: update=available|none, channel=stable|pre-release,
                                        state=enabled|disabled|favorite|discontinued
     search <query>            Search tracked applications by name or repository.
-                              Flags: --page <n> --page-size <n>
+                              Flags: --page <n> --page-size <n> --profile <name>
     check [<id-or-url>]       Check one application, or every enabled application,
                               for updates. Uses the network.
     review                    List applications with an update available.

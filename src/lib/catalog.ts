@@ -24,6 +24,7 @@ export type TrackedSource = {
   checkedAt: string;
   error: string;
   iconUrl?: string;
+  tags?: string[];
   downloadPath?: string;
   installedPath?: string;
   sha256?: string;

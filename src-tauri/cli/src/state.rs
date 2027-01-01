@@ -178,7 +178,21 @@ struct SavedSource {
 }
 
 pub fn load_apps() -> Result<Vec<App>, ErrorBody> {
-    load_apps_from(&settings_path())
+    match load_active_profile_apps() {
+        Some(apps) => Ok(apps),
+        None => load_apps_from(&settings_path()),
+    }
+}
+
+fn load_active_profile_apps() -> Option<Vec<App>> {
+    load_active_profile_apps_from(&data_dir().join(CATALOG_FILE))
+}
+
+fn load_active_profile_apps_from(path: &Path) -> Option<Vec<App>> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let catalog: CatalogFile = serde_json::from_str(&text).ok()?;
+    let profile = catalog.profiles.get(&catalog.active_profile?)?;
+    Some(profile.apps.iter().map(project_source).collect())
 }
 
 pub fn load_apps_from(path: &Path) -> Result<Vec<App>, ErrorBody> {
@@ -203,6 +217,58 @@ pub fn load_apps_from(path: &Path) -> Result<Vec<App>, ErrorBody> {
         .with_details(serde_json::json!({ "parseError": error.to_string() }))
     })?;
     Ok(settings.sources.iter().map(project_source).collect())
+}
+
+pub const CATALOG_FILE: &str = "catalog.json";
+
+#[derive(Debug, Clone, Deserialize)]
+struct CatalogFile {
+    #[serde(default)]
+    profiles: std::collections::BTreeMap<String, ProfileEntry>,
+    #[serde(default, rename = "activeProfile")]
+    active_profile: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct ProfileEntry {
+    name: String,
+    #[serde(default)]
+    apps: Vec<SavedSource>,
+}
+
+pub fn load_profile_apps(name: &str) -> Result<Vec<App>, ErrorBody> {
+    let path = data_dir().join(CATALOG_FILE);
+    let text = std::fs::read_to_string(&path).map_err(|error| {
+        ErrorBody::new(
+            ErrorCode::IpcUnavailable,
+            format!(
+                "The Updainium catalog could not be read from {}.",
+                path.display()
+            ),
+        )
+        .with_details(serde_json::json!({ "osError": error.to_string() }))
+    })?;
+    let catalog: CatalogFile = serde_json::from_str(&text).map_err(|error| {
+        ErrorBody::new(
+            ErrorCode::OperationFailed,
+            format!(
+                "The Updainium catalog at {} is not valid JSON.",
+                path.display()
+            ),
+        )
+        .with_details(serde_json::json!({ "parseError": error.to_string() }))
+    })?;
+    let profile = catalog
+        .profiles
+        .values()
+        .find(|profile| profile.name == name)
+        .ok_or_else(|| {
+            ErrorBody::new(
+                ErrorCode::UsageError,
+                format!("Profile '{name}' was not found."),
+            )
+        })?;
+    Ok(profile.apps.iter().map(project_source).collect())
 }
 
 fn project_source(source: &SavedSource) -> App {
@@ -322,5 +388,28 @@ mod tests {
         assert_eq!(token, "deadbeef");
         assert_eq!(load_token_from(&path), None);
         assert_eq!(load_token_from(&path.with_extension("absent")), None);
+    }
+
+    #[test]
+    fn reads_apps_from_the_active_profile() {
+        let dir = std::env::temp_dir().join(format!("upd-test-active-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("creates dir");
+        let path = dir.join(CATALOG_FILE);
+        std::fs::write(
+            &path,
+            r#"{
+                "version": 2,
+                "activeProfile": "p2",
+                "profiles": {
+                    "p1": { "name": "Dev", "apps": [{ "id": "a", "repo": "o/a", "url": "https://github.com/o/a" }] },
+                    "p2": { "name": "Prod", "apps": [{ "id": "b", "repo": "o/b", "url": "https://github.com/o/b" }] }
+                }
+            }"#,
+        )
+        .expect("writes catalog");
+
+        let apps = load_active_profile_apps_from(&path).expect("loads active profile");
+
+        assert_eq!(apps.iter().map(|app| app.id.as_str()).collect::<Vec<_>>(), vec!["b"]);
     }
 }

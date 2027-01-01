@@ -13,7 +13,7 @@
   import "github-markdown-css";
   import { formats, isValidAssetPattern, matchingPatternAssets, type AssetPatternMode, type Platform } from "#lib/assets";
   import { isAppImageAsset, isDebAsset, isPortableSource, isRpmAsset, type TrackedSource } from "#lib/catalog";
-  import { PackageManagerBadge, UpdateSourcesCard, UpdateMethodSelector } from "../lib/components/index.js";
+  import { PackageManagerBadge, UpdateSourcesCard, UpdateMethodSelector, ProfileSelector } from "../lib/components/index.js";
   import { allPackageManagers, detector, executor, UpdatePreferencesManager, UpdateMethodStorage, type DetectionResult, type PackageManagerName } from "../lib/packageManagers/index.js";
 import { translateReleaseNotes } from "#lib/releaseNotes";
   import { isIgnored, getUpdateChannel } from "#lib/updateChannels";
@@ -25,6 +25,11 @@ import { translateReleaseNotes } from "#lib/releaseNotes";
   import { loadUserPlugins, resolveProvider } from "#lib/registry";
   import { t } from "#lib/i18n";
   import { getSettings, getSetting, loadSettings, setSetting, updateSettings } from "#lib/settings.svelte";
+  import { getActiveProfile, getTagColors, updateProfileApps, updateTagColors } from "#lib/profiles/storage";
+  import { profileManager } from "#lib/profiles/manager";
+  import { getTagColor, pickRandomTagColor, TAG_PALETTE } from "#lib/tags";
+  import type { ProfileSettings } from "#lib/profiles/types";
+  import { registerProfileCliHandlers } from "#lib/profiles/cliHandlers";
   import { showSnackbar } from "#lib/snackbar.svelte";
   import { createDownloadManager } from "#lib/downloadFlow";
   import { normalizeLaunchArguments, normalizeLaunchEnvironment } from "#lib/sourceValidation";
@@ -84,6 +89,8 @@ import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
   let pendingCheckIdentifier: string | null | undefined = undefined;
   let showAddSection = $state(false);
   let selectedSourceId = $state<string | null>(null);
+  let profileRefreshKey = $state(0);
+  let activeProfileSettings = $state<ProfileSettings>({});
   let editingSourceId = $state<string | null>(null);
   let sourceUrl = $state("");
   let sourceAppIdentifier = $state("");
@@ -157,12 +164,12 @@ import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
       }
       return true;
     }
-    if (!isDebAsset(source) || !getSettings().installDebWithCommand) return false;
+    if (!isDebAsset(source) || !(activeProfileSettings.installDebWithCommand ?? getSettings().installDebWithCommand)) return false;
     await invoke("install_deb_package", { path: downloaded.path });
     return true;
   };
   const defaultPortableDirectory = async (): Promise<string> => {
-    const configured = getSetting("plugins.portableDirectory");
+    const configured = activeProfileSettings.portableDir?.trim() || getSetting("plugins.portableDirectory");
     if (typeof configured === "string" && configured.trim()) return configured.trim();
     return invoke<string>("portable_default_directory");
   };
@@ -272,7 +279,13 @@ import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
     removeConfirmResolver = null;
   }
 
-  let appCategories = $state<Record<string, string[]>>({});
+  const appCategories = $derived(Object.fromEntries(sources.map((source) => [source.id, source.tags ?? []])) as Record<string, string[]>);
+  let tagColors = $state<Record<string, string>>({});
+  let tagSheetOpen = $state(false);
+  let tagName = $state("");
+  let tagColor = $state(TAG_PALETTE[0]);
+  let tagError = $state("");
+  let tagColorInput: HTMLInputElement | undefined = $state();
   let appPinned = $state<Set<string>>(new Set());
 
   const hasActiveFilters = $derived(
@@ -335,7 +348,7 @@ import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
     sourceAppIdentifier = "";
     sourceInstallMode = "auto";
     sourceInstallDirectory = "";
-    sourceExtension = "";
+    sourceExtension = activeProfileSettings.preferredAssetExtension ?? "";
     sourceArchitecture = "auto";
     sourceAssetPattern = "";
     sourceAssetPatternMode = "regex";
@@ -344,7 +357,7 @@ import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
     sourceUrl = "";
     sourceLaunchArguments = "";
     sourceLaunchEnvironment = "";
-    editUpdateChannel = "stable";
+    editUpdateChannel = activeProfileSettings.updateChannel ?? "stable";
     editSkippedVersion = "";
     editIgnoredUntil = "";
     editIgnoreIndefinitely = false;
@@ -655,7 +668,11 @@ const downloadStatusLabel = $derived(
     }
     try {
       await loadSettings();
-      sources = [...getSettings().sources];
+      const osName = platform?.os;
+      if (osName === "macos" || osName === "linux" || osName === "windows") {
+        await profileManager.applyOsProfileOnFirstRun(osName);
+      }
+      await loadActiveProfileSources();
       if (pendingCheckIdentifier !== undefined) {
         const identifier = pendingCheckIdentifier;
         pendingCheckIdentifier = undefined;
@@ -770,6 +787,7 @@ const downloadStatusLabel = $derived(
   onMount(() => {
     registerIpcHandler("status", handleIpcStatus);
     registerIpcHandler("check", handleIpcCheck);
+    registerProfileCliHandlers(handleProfileSwitch);
     startIpcBridge();
   });
 
@@ -821,8 +839,8 @@ const downloadStatusLabel = $derived(
   onMount(() => {
     const timer = setInterval(() => {
       if (!ready) return;
-      const interval = normalizeUpdateCheckInterval(getSetting("plugins.updateChecks.interval"));
-      const lastCheckedAt = getSetting("plugins.updateChecks.lastCheckedAt") as number | undefined;
+      const interval = normalizeUpdateCheckInterval(activeProfileSettings.updateCheckInterval ?? getSetting("plugins.updateChecks.interval"));
+      const lastCheckedAt = activeProfileSettings.lastCheckedAt;
       if (isUpdateCheckDue(interval, lastCheckedAt, Date.now())) void runUpdateCheck({ notify: false });
     }, 60_000);
     return () => clearInterval(timer);
@@ -954,8 +972,72 @@ const downloadStatusLabel = $derived(
     return error instanceof Error ? error.message : String(error);
   }
 
+  async function loadActiveProfileSources(): Promise<void> {
+    const profile = await getActiveProfile();
+    sources = [...profile.apps];
+    activeProfileSettings = profile.settings;
+    tagColors = await getTagColors();
+    if (profile.settings.startOnLogin !== undefined) {
+      await invoke("host_set_autostart", { enabled: profile.settings.startOnLogin }).catch((error) => showSnackbar(messageOf(error), 6000, "error"));
+    }
+  }
+
+  async function saveActiveProfileSettings(patch: Partial<ProfileSettings>): Promise<void> {
+    const profile = await getActiveProfile();
+    activeProfileSettings = { ...activeProfileSettings, ...patch };
+    await profileManager.updateProfileSettings(profile.id, patch);
+  }
+
+  async function handleProfileSwitch(): Promise<void> {
+    selectedSourceId = null;
+    editingSourceId = null;
+    selectionMode = false;
+    selectedAppIds = new Set();
+    profileRefreshKey += 1;
+    await loadActiveProfileSources();
+    await updateSettings((current) => ({ ...current, sources: [...sources] }));
+  }
+
+  function openTagSheet(): void {
+    tagName = "";
+    tagColor = TAG_PALETTE[0];
+    tagError = "";
+    tagSheetOpen = true;
+  }
+
+  async function handleTagConfirm(): Promise<void> {
+    const name = tagName.trim();
+    if (!name) {
+      tagError = t("tags.nameEmpty");
+      return;
+    }
+    const source = selectedSource;
+    tagSheetOpen = false;
+    if (!source) return;
+    if (!tagColors[name]) {
+      tagColors = { ...tagColors, [name]: tagColor };
+      try {
+        await updateTagColors(tagColors);
+      } catch (error) {
+        showSnackbar(t("errors.couldNotSaveCatalog", { error: messageOf(error) }), 6000, "error");
+      }
+    }
+    if (source.tags?.includes(name)) return;
+    sources = sources.map((item) => (item.id === source.id ? { ...item, tags: [...(item.tags ?? []), name] } : item));
+    await persistSources();
+  }
+
+  async function removeTagFromSource(tag: string): Promise<void> {
+    const source = selectedSource;
+    if (!source) return;
+    sources = sources.map((item) => (item.id === source.id ? { ...item, tags: (item.tags ?? []).filter((value) => value !== tag) } : item));
+    await persistSources();
+  }
+
   async function persistSources(): Promise<void> {
     try {
+      const profile = await getActiveProfile();
+      await updateProfileApps(profile.id, [...sources]);
       await updateSettings((current) => ({ ...current, sources: [...sources] }));
     } catch (error) {
       showSnackbar(t("errors.couldNotSaveCatalog", { error: messageOf(error) }), 6000, "error");
@@ -1487,6 +1569,8 @@ const downloadStatusLabel = $derived(
   }
 
   async function notifyUpdatesAvailable(count: number): Promise<void> {
+    const notificationsEnabled = activeProfileSettings.notificationsEnabled ?? getSetting("plugins.notifications.enabled") ?? true;
+    if (notificationsEnabled === false) return;
     try {
       const granted = (await isPermissionGranted()) || (await requestPermission()) === "granted";
       if (!granted) return;
@@ -1507,13 +1591,12 @@ const downloadStatusLabel = $derived(
       await Promise.all(targets.map((source) => refreshSource(source)));
       const updates = getEligibleUpdates(sources, installedVersions);
       const signature = availableUpdateSignature(updates);
-      const previousSignature = getSetting("plugins.updateChecks.notifiedSignature");
+      const previousSignature = activeProfileSettings.notifiedSignature;
       setTrayUpdateStatus(updates.length);
       if (updates.length > 0 && (options.notify || signature !== previousSignature)) {
         await notifyUpdatesAvailable(updates.length);
       }
-      await setSetting("plugins.updateChecks.notifiedSignature", updates.length > 0 ? signature : "");
-      await setSetting("plugins.updateChecks.lastCheckedAt", Date.now());
+      await saveActiveProfileSettings({ notifiedSignature: updates.length > 0 ? signature : "", lastCheckedAt: Date.now() });
     } catch (error) {
       showSnackbar(t("errors.couldNotCompleteUpdateCheck", { error: messageOf(error) }), 6000, "error");
     } finally {
@@ -2142,8 +2225,6 @@ const downloadStatusLabel = $derived(
     nextPinned.delete(source.id);
     appPinned = nextPinned;
     if (wasPinned) savePinned();
-    const { [source.id]: _removedCategories, ...nextCategories } = appCategories;
-    appCategories = nextCategories;
     if (selectedSourceId === source.id) selectedSourceId = null;
     await persistSources();
     return true;
@@ -2662,6 +2743,7 @@ const downloadStatusLabel = $derived(
 
   <main class="main-content">
     <header class="topbar" aria-label={t("status.syncStatus")}>
+      <ProfileSelector onswitch={handleProfileSwitch} refreshKey={profileRefreshKey} />
       <div class="sync-indicator" class:checking={checking.length > 0} aria-live="polite" aria-atomic="true">
         <span class="sync-dot" aria-hidden="true"></span>
         <span class="sync-label">{syncLabel}</span>
@@ -3098,6 +3180,19 @@ const downloadStatusLabel = $derived(
               {installActionLabel(selectedSource)}
             </button>
           </div>
+          <section class="tags-card" aria-label={t("tags.title")}>
+            <div class="category-badges">
+              {#each selectedSource.tags ?? [] as tag}
+                <span class="category-badge" style="--tag-color: {getTagColor(tag, tagColors)};">
+                  {tag}
+                  <button class="tag-remove" type="button" aria-label={t("tags.remove")} onclick={() => removeTagFromSource(tag)}>
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="16px" width="16px" fill="currentColor" aria-hidden="true"><path d="M5,13V11H19v2H5Z"/></svg>
+                  </button>
+                </span>
+              {/each}
+              <button class="category-chip tags-add" type="button" onclick={openTagSheet}><md-icon>add</md-icon>{t("tags.add")}</button>
+            </div>
+          </section>
         </section>
       {:else}
       <div class="page-heading">
@@ -3121,6 +3216,7 @@ const downloadStatusLabel = $derived(
             disabled={!sources.length || checking.length > 0}
           ><md-icon class:spinning={checking.length > 0}>sync</md-icon></md-icon-button>
           <md-icon-button href="/settings" aria-label={t("cards.settings")} data-tooltip={t("cards.settings")}><md-icon>settings</md-icon></md-icon-button>
+          <ProfileSelector compact onswitch={handleProfileSwitch} refreshKey={profileRefreshKey} />
           <md-icon-button href="/about" aria-label="About" data-tooltip="About"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="24px" width="24px" fill="currentColor" aria-hidden="true"><path d="M11,17h2V11H11v6Zm1.71-8.29Q13,8.42 13,8q0-0.43-0.29-0.71T12,7T11.29,7.29T11,8q0,0.42 0.29,0.71T12,9t0.71-0.29ZM12,22q-2.07,0-3.9-0.79q-1.82-0.79-3.17-2.14Q3.58,17.73 2.79,15.9T2,12Q2,9.92 2.79,8.1Q3.58,6.27 4.93,4.93Q6.28,3.57 8.1,2.79Q9.93,2 12,2t3.9,0.79t3.17,2.14q1.35,1.35 2.14,3.17Q22,9.92 22,12t-0.79,3.9t-2.14,3.17q-1.35,1.35-3.17,2.14T12,22Zm0-2q3.35,0 5.68-2.32T20,12T17.68,6.32T12,4T6.33,6.32T4,12t2.33,5.68T12,20Zm0-8Z"/></svg></md-icon-button>
           <!-- svelte-ignore a11y_click_events_have_key_events,a11y_no_static_element_interactions -->
           <md-fab class="add-button" variant="primary" label={selectionMode ? t("cards.actions") : t("actions.add")} onclick={() => {
@@ -3256,13 +3352,7 @@ const downloadStatusLabel = $derived(
       {#if !sources.length}
         <div class="empty-state">
           <div class="empty-state-icon" aria-hidden="true">
-            <svg viewBox="0 0 96 96" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <rect x="12" y="12" width="30" height="30" rx="6" fill="currentColor" opacity="0.12"/>
-              <rect x="54" y="12" width="30" height="30" rx="6" fill="currentColor" opacity="0.18"/>
-              <rect x="12" y="54" width="30" height="30" rx="6" fill="currentColor" opacity="0.18"/>
-              <rect x="54" y="54" width="30" height="30" rx="6" fill="currentColor" opacity="0.12"/>
-              <path d="M44 48h8M48 44v8" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
-            </svg>
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M4.59,19.41Q4,18.83 4,18t0.59-1.41T6,16q0.83,0 1.41,0.59Q8,17.18 8,18T7.41,19.41T6,20T4.59,19.41Zm6,0Q10,18.83 10,18t0.59-1.41T12,16t1.41,0.59Q14,17.18 14,18t-0.59,1.41T12,20t-1.41-0.59Zm6,0Q16,18.83 16,18t0.59-1.41T18,16t1.41,0.59Q20,17.18 20,18t-0.59,1.41T18,20t-1.41-0.59Zm-12-6Q4,12.83 4,12t0.59-1.41T6,10q0.83,0 1.41,0.59Q8,11.18 8,12T7.41,13.41T6,14T4.59,13.41Zm6,0Q10,12.83 10,12t0.59-1.41T12,10t1.41,0.59Q14,11.18 14,12t-0.59,1.41T12,14t-1.41-0.59Zm6,0Q16,12.83 16,12t0.59-1.41T18,10t1.41,0.59Q20,11.18 20,12t-0.59,1.41T18,14t-1.41-0.59Zm-12-6Q4,6.82 4,6T4.59,4.59T6,4Q6.83,4 7.41,4.59Q8,5.18 8,6T7.41,7.41T6,8T4.59,7.41Zm6,0Q10,6.82 10,6t0.59-1.41T12,4t1.41,0.59Q14,5.18 14,6T13.41,7.41T12,8T10.59,7.41Zm6,0Q16,6.82 16,6t0.59-1.41T18,4t1.41,0.59Q20,5.18 20,6T19.41,7.41T18,8T16.59,7.41Z"/></svg>
           </div>
           <h3 class="empty-state-title">{t("library.emptyStateTitle")}</h3>
           <p>{t("library.emptyState")}</p>
@@ -3326,13 +3416,6 @@ const downloadStatusLabel = $derived(
                       {:else}
                         {#if source.ignoreIndefinitely || source.ignoredUntil}<span class="update-badge" style="background:var(--status-neutral);">{t("library.ignored")}</span>{/if}
                         {#if source.skippedVersion}<span class="update-badge" style="background:var(--md-sys-color-tertiary);color:var(--md-sys-color-on-tertiary);">{t("library.skippedVersion", { version: source.skippedVersion })}</span>{/if}
-                      {/if}
-                      {#if appCategories[source.id]?.length}
-                        <span class="category-badges">
-                          {#each appCategories[source.id] as cat}
-                            <span class="category-badge">{cat}</span>
-                          {/each}
-                        </span>
                       {/if}
                     </span>
                     <span class="repo-link">{t("library.byAuthor", { author: source.repo.split("/").slice(0, -1).join("/") })}</span>
@@ -3421,7 +3504,7 @@ const downloadStatusLabel = $derived(
             </md-outlined-select>
           <div class="category-chips">
             {#each allCategories as cat}
-              <button class="category-chip" class:active={filterCategory === cat} type="button" onclick={() => { filterCategory = filterCategory === cat ? "" : cat; }}>
+              <button class="category-chip" class:active={filterCategory === cat} style="--tag-color: {getTagColor(cat, tagColors)};" type="button" onclick={() => { filterCategory = filterCategory === cat ? "" : cat; }}>
                 {cat}
               </button>
             {/each}
@@ -3475,6 +3558,39 @@ const downloadStatusLabel = $derived(
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="20px" width="20px" fill="currentColor" aria-hidden="true"><path d="M11,11.48ZM11,21L7.83,18.15q-1.8-1.63-3.09-2.9t-2.12-2.4T1.39,10.68Q1,9.63 1,8.48Q1,6.13 2.58,4.56T6.5,3Q7.8,3 8.98,3.55T11,5.1q0.85-1 2.03-1.55T15.5,3q2.1,0 3.83,1.47t1.72,4q0,0.35-0.05,0.74T20.85,10q0,0-0.34,0t-0.73,0t-0.73,0q-0.34,0-0.34,0q0.13-0.45 0.2-0.85T19,8.4q0-1.88-1.25-2.64T15.5,5q-1.27,0-2.2,0.69T11.58,7.5H10.43Q9.65,6.38 8.66,5.69Q7.68,5 6.5,5Q5.08,5 4.04,5.99Q3,6.97 3,8.48Q3,6.97 3,8.48Q3,9.3 3.35,10.15T4.6,12.11q0.9,1.11 2.45,2.6T11,18.3q0.65-0.57 1.53-1.32t1.4-1.32t1.4-1.25q0,0 0.22,0.22q0.22,0.23 0.49,0.49t0.49,0.49t0.23,0.22q-0.55,0.5-1.4,1.24t-1.5,1.31L11,21Zm4-7V12h8v2H15Z"/></svg>
             <span>{t("cards.removeFavorite")}</span>
           </button>
+        </div>
+      </div>
+    </section>
+  {/if}
+
+  {#if tagSheetOpen}
+    <button class="bottom-sheet-overlay" onclick={() => (tagSheetOpen = false)} aria-label={t("actions.close")}></button>
+    <section class="bottom-sheet tags-sheet" aria-labelledby="tags-title">
+      <div class="sheet-header">
+        <h2 id="tags-title">{t("tags.title")}</h2>
+        <md-icon-button type="button" onclick={() => (tagSheetOpen = false)} aria-label={t("actions.close")} data-tooltip={t("actions.close")}><md-icon>close</md-icon></md-icon-button>
+      </div>
+      <div class="sheet-content tags-form">
+        <md-outlined-text-field label={t("tags.nameLabel")} value={tagName} oninput={(e: Event) => (tagName = (e.target as HTMLInputElement).value)} onkeydown={(e: KeyboardEvent) => { if (e.key === "Enter") handleTagConfirm(); }}></md-outlined-text-field>
+        <div class="tags-color-header">
+          <span class="tags-color-label">{t("tags.colorLabel")}</span>
+          <div class="tags-color-tools">
+            <md-icon-button type="button" aria-label={t("tags.randomColor")} data-tooltip={t("tags.randomColor")} onclick={() => (tagColor = pickRandomTagColor())}><md-icon>casino</md-icon></md-icon-button>
+            <md-icon-button type="button" aria-label={t("tags.pickColor")} data-tooltip={t("tags.pickColor")} onclick={() => tagColorInput?.click()}><md-icon>colorize</md-icon></md-icon-button>
+            <input bind:this={tagColorInput} type="color" class="tags-hidden-color" value={tagColor} oninput={(e: Event) => (tagColor = (e.target as HTMLInputElement).value)} />
+          </div>
+        </div>
+        <div class="tags-swatches">
+          {#each TAG_PALETTE as color (color)}
+            <button type="button" class="tags-swatch" class:selected={tagColor === color} style="background-color: {color};" aria-label={color} onclick={() => (tagColor = color)}></button>
+          {/each}
+        </div>
+        {#if tagError}
+          <div class="tags-error">{tagError}</div>
+        {/if}
+        <div class="tags-actions">
+          <md-outlined-button type="button" onclick={() => (tagSheetOpen = false)}>{t("dialogs.cancel")}</md-outlined-button>
+          <md-filled-button type="button" onclick={handleTagConfirm}>{t("dialogs.continue")}</md-filled-button>
         </div>
       </div>
     </section>
@@ -3672,7 +3788,7 @@ const downloadStatusLabel = $derived(
   .repo-link { display: inline-block; max-width: 100%; overflow: hidden; margin-top: 4px; color: var(--md-sys-color-on-surface-variant); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
   .update-badge { display: inline-flex; align-items: center; height: 22px; padding: 0 10px; border-radius: 999px; background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary); font-size: 11px; font-weight: 500; line-height: 1; white-space: nowrap; }
   .category-badges { display: flex; flex-wrap: wrap; gap: 4px; margin-left: 8px; }
-  .category-badge { display: inline-flex; height: 20px; align-items: center; padding: 0 8px; border-radius: 8px; background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); font-size: 11px; font-weight: 500; white-space: nowrap; }
+  .category-badge { display: inline-flex; height: 32px; align-items: center; padding: 0 12px; border-radius: 8px; border: 1px solid var(--tag-color); background: color-mix(in srgb, var(--tag-color) 16%, transparent); color: var(--md-sys-color-on-surface); font-size: 13px; font-weight: 500; white-space: nowrap; }
   .avatar-error-badge { position: absolute; top: -3px; right: -3px; width: 12px; height: 12px; flex: 0 0 auto; border: 2px solid var(--md-sys-color-surface-container-low); border-radius: 50%; box-sizing: border-box; }
   :global(.app-card.app-card--selected) .avatar-error-badge { border-color: var(--md-sys-color-primary-container); }
   .avatar-error-tooltip-anchor { position: absolute; z-index: 1; top: -3px; right: -3px; width: 12px; height: 12px; }
@@ -3830,7 +3946,23 @@ const downloadStatusLabel = $derived(
   .category-chips { display: flex; flex-wrap: wrap; gap: 8px; }
   .category-chip { height: 32px; padding: 0 14px; border: 1px solid var(--md-sys-color-outline); border-radius: 8px; background: transparent; color: var(--md-sys-color-on-surface-variant); font-size: 13px; cursor: pointer; transition: background-color .2s cubic-bezier(.2, 0, 0, 1); }
   .category-chip:hover { background: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent); color: var(--md-sys-color-on-surface); }
-  .category-chip.active { border-color: transparent; background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); }
+  .category-chip.active { border-color: transparent; background: var(--tag-color); color: #fff; }
+  .tag-remove { display: inline-flex; align-items: center; justify-content: center; margin-left: 4px; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
+  .tag-remove svg { width: 16px; height: 16px; }
+  .tags-add { display: inline-flex; align-items: center; gap: 4px; }
+  .tags-add md-icon { font-size: 18px; }
+  .tags-card { display: flex; flex-direction: column; padding: 8px 16px; }
+  .tags-form { display: flex; flex-direction: column; gap: 16px; }
+  .tags-form md-outlined-text-field { width: 100%; }
+  .tags-color-header { display: flex; align-items: center; justify-content: space-between; }
+  .tags-color-label { font-size: 14px; font-weight: 500; color: var(--md-sys-color-on-surface); }
+  .tags-color-tools { display: flex; align-items: center; }
+  .tags-hidden-color { position: absolute; width: 0; height: 0; opacity: 0; pointer-events: none; }
+  .tags-swatches { display: flex; flex-wrap: wrap; gap: 8px; }
+  .tags-swatch { width: 28px; height: 28px; border-radius: 50%; border: 2px solid transparent; padding: 0; cursor: pointer; }
+  .tags-swatch.selected { border-color: var(--md-sys-color-on-surface); }
+  .tags-error { padding: 12px; background-color: rgba(244, 67, 54, 0.12); color: #f44336; border-radius: 8px; font-size: 14px; }
+  .tags-actions { display: flex; gap: 12px; justify-content: flex-end; margin-top: 4px; }
   .action-list { display: grid; gap: 4px; }
   .action-item { display: flex; width: 100%; min-height: 56px; align-items: center; gap: 16px; padding: 0 16px; border: 0; border-radius: 16px; background: transparent; color: var(--md-sys-color-on-surface); font-size: 15px; text-align: left; cursor: pointer; transition: background-color .2s cubic-bezier(.2, 0, 0, 1); }
   .action-item:hover { background: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent); }
