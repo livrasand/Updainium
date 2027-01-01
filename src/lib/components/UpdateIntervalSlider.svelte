@@ -65,9 +65,9 @@
   .interval-input:focus-visible { outline: none; }
   .interval-input:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent, #705394) 25%, transparent); }
   .interval-input:disabled { cursor: default; opacity: .5; }
-  .interval-stops { position: relative; height: 40px; font-size: 12px; color: var(--muted); }
-  .interval-stops span { position: absolute; top: 8px; transform: translateX(-50%); white-space: nowrap; width: 64px; text-align: center; letter-spacing: 0.3px; font-weight: 500; }
+  .interval-stops { position: relative; height: 40px; font-size: var(--text-caption); color: var(--muted); }
+  .interval-stops span { position: absolute; top: 8px; transform: translateX(-50%); white-space: nowrap; width: 64px; text-align: center; letter-spacing: 0; font-weight: 500; }
 
 
-  .interval-stops .active { color: var(--accent); font-weight: 600; }
+  .interval-stops .active { color: var(--accent); font-weight: 500; }
 </style>

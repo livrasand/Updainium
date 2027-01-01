@@ -98,11 +98,11 @@
 
   .name {
     font-weight: 500;
-    font-size: 14px;
+    font-size: var(--text-body);
   }
 
   .version {
-    font-size: 12px;
+    font-size: var(--text-caption);
     color: var(--md-sys-color-on-surface-variant);
   }
 

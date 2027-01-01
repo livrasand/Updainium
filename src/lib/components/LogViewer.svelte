@@ -352,7 +352,7 @@
   }
   .search-input { display: flex; min-width: 0; flex: 1 1 auto; align-items: center; gap: var(--space-16); }
   .search-input > .ms { font-size: 22px; color: var(--md-sys-color-on-surface-variant); }
-  .search-input input { width: 100%; min-width: 0; border: 0; outline: none; background: transparent; color: var(--md-sys-color-on-surface); font-size: 16px; }
+  .search-input input { width: 100%; min-width: 0; border: 0; outline: none; background: transparent; color: var(--md-sys-color-on-surface); font-size: var(--text-headline); }
   .search-input input::placeholder { color: var(--md-sys-color-on-surface-variant); opacity: 1; }
   .control-buttons { display: flex; align-items: center; gap: var(--space-8); }
   .filters {
@@ -372,14 +372,14 @@
 
   .filter-group label {
     font-weight: 500;
-    font-size: 14px;
+    font-size: var(--text-body);
   }
 
   .filter-group input[type="date"] {
     padding: var(--space-8);
     border: 1px solid var(--md-sys-color-outline);
     border-radius: 4px;
-    font-size: 14px;
+    font-size: var(--text-body);
   }
 
   .filter-options {
@@ -392,7 +392,7 @@
     display: flex;
     align-items: center;
     gap: var(--space-8);
-    font-size: 14px;
+    font-size: var(--text-body);
     cursor: pointer;
   }
 
@@ -409,7 +409,7 @@
   .logs-table {
     width: 100%;
     border-collapse: collapse;
-    font-size: 13px;
+    font-size: var(--text-body);
     font-family: "Roboto Mono", monospace;
   }
 
@@ -421,10 +421,10 @@
   .logs-table th {
     padding: var(--space-16);
     text-align: left;
-    font-weight: 700;
+    font-weight: 500;
     color: var(--md-sys-color-outline);
-    text-transform: uppercase;
-    letter-spacing: .4px;
+    text-transform: none;
+    letter-spacing: 0;
   }
 
   .logs-table td {
@@ -447,15 +447,15 @@
   }
 
   .operation {
-    text-transform: uppercase;
-    font-weight: 600;
-    letter-spacing: .4px;
+    text-transform: none;
+    font-weight: 500;
+    letter-spacing: 0;
   }
 
   .result-badge {
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: .4px;
+    font-weight: 500;
+    text-transform: none;
+    letter-spacing: 0;
   }
 
   .message {
@@ -464,7 +464,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     font-family: "Roboto Mono", monospace;
-    font-size: 12px;
+    font-size: var(--text-caption);
     opacity: 0.8;
   }
 
@@ -501,7 +501,7 @@
   }
 
   .details-content dt {
-    font-weight: 600;
+    font-weight: 500;
     color: var(--md-sys-color-outline);
   }
 
@@ -562,7 +562,7 @@
 
   .confirm-dialog h3 {
     margin: 0 0 var(--space-16) 0;
-    font-size: 20px;
+    font-size: var(--text-headline);
     color: var(--md-sys-color-on-surface);
   }
 
@@ -586,7 +586,7 @@
     color: var(--md-sys-color-on-surface);
     cursor: pointer;
     transition: background-color 0.2s;
-    font-size: 14px;
+    font-size: var(--text-body);
   }
 
   .confirm-actions button:hover {

@@ -97,29 +97,29 @@
   h1, h2 { margin: 0; color: var(--text); font-weight: 500; }
   .about-hero { display: grid; justify-items: center; gap: var(--space-8); padding: var(--space-32) var(--space-24); border: 1px solid var(--border); border-radius: 24px; background: var(--surface); text-align: center; }
   .about-logo { width: 112px; height: 112px; }
-  .about-name { font-size: 28px; letter-spacing: -.5px; }
-  .about-version { color: var(--muted); font-size: 14px; }
-  .about-love { margin: var(--space-8) 0 0; color: var(--muted); font-size: 14px; }
+  .about-name { font-size: var(--text-title); letter-spacing: -.5px; }
+  .about-version { color: var(--muted); font-size: var(--text-body); }
+  .about-love { margin: var(--space-8) 0 0; color: var(--muted); font-size: var(--text-body); }
   .about-love svg { fill: #e0245e; vertical-align: -3px; }
   .about-list { display: grid; gap: var(--space-8); margin-top: var(--space-24); }
   .about-row { display: flex; width: 100%; align-items: center; gap: var(--space-16); padding: var(--space-16) var(--space-24); border: 1px solid var(--border); border-radius: 20px; background: var(--surface); color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: background .16s ease, border-color .16s ease; }
   .about-row:hover { background: var(--surface-muted); border-color: var(--accent); }
   .about-icon { display: grid; width: 40px; height: 40px; flex: 0 0 auto; place-items: center; border-radius: 12px; background: var(--surface-muted); }
   .about-icon svg { fill: currentColor; }
-  .about-symbol { font-size: 24px; color: var(--text); }
+  .about-symbol { font-size: var(--text-headline); color: var(--text); }
   .about-copy { display: grid; gap: var(--space-8); }
-  .about-copy strong { font-size: 15px; font-weight: 500; }
-  .about-copy span { color: var(--muted); font-size: 13px; line-height: 1.45; }
+  .about-copy strong { font-size: var(--text-body); font-weight: 500; }
+  .about-copy span { color: var(--muted); font-size: var(--text-body); line-height: 1.45; }
   .about-dialog { width: min(620px, calc(100vw - 40px)); max-height: calc(100vh - 48px); padding: 0; border: 1px solid var(--border); border-radius: 24px; color: var(--text); background: var(--surface-raised); box-shadow: 0 16px 64px #0004; }
   .about-dialog::backdrop { background: #0006; }
-  .about-dialog h2 { padding: var(--space-24) var(--space-24) var(--space-16); font-size: 20px; }
+  .about-dialog h2 { padding: var(--space-24) var(--space-24) var(--space-16); font-size: var(--text-headline); }
   .about-dialog-body { padding: 0 var(--space-24); overflow-y: auto; }
-  .about-dialog-body p { margin: 0 0 var(--space-16); color: var(--muted); font-size: 14px; line-height: 1.6; text-align: justify; }
+  .about-dialog-body p { margin: 0 0 var(--space-16); color: var(--muted); font-size: var(--text-body); line-height: 1.5; text-align: justify; }
   .about-dialog-actions { display: flex; justify-content: flex-end; padding: var(--space-8) var(--space-16) var(--space-16); }
   @media (max-width: 760px) {
     .content { padding: var(--space-48) var(--space-24) var(--space-48); }
     .page-heading { margin-bottom: var(--space-24); }
     .back-button { width: 34px; height: 34px; }
-    h1 { font-size: 30px; }
+    h1 { font-size: var(--text-title); }
   }
 </style>

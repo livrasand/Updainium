@@ -209,7 +209,7 @@
   }
 
   .setting-group label {
-    font-size: 14px;
+    font-size: var(--text-body);
     font-weight: 500;
     color: var(--md-sys-color-on-surface);
     display: flex;

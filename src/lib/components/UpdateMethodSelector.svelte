@@ -61,7 +61,7 @@
   .label {
     font-weight: 500;
     margin-bottom: var(--space-16);
-    font-size: 14px;
+    font-size: var(--text-body);
   }
 
   .methods {
@@ -95,14 +95,14 @@
 
   .method-label {
     flex: 1;
-    font-size: 14px;
+    font-size: var(--text-body);
     display: flex;
     justify-content: space-between;
     align-items: center;
   }
 
   .version {
-    font-size: 12px;
+    font-size: var(--text-caption);
     color: var(--md-sys-color-on-surface-variant);
   }
 </style>

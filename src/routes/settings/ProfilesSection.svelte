@@ -238,9 +238,9 @@
 
 <style>
   .settings-group { max-width: 760px; overflow: hidden; border: 1px solid transparent; border-radius: 24px; background: var(--surface); }
-  h2 { margin: 0; padding: var(--space-24) var(--space-24) var(--space-16); color: var(--text); font-size: 20px; font-weight: 500; }
+  h2 { margin: 0; padding: var(--space-24) var(--space-24) var(--space-16); color: var(--text); font-size: var(--text-headline); font-weight: 500; }
   .section-icon { display: inline-flex; vertical-align: -5px; margin-right: var(--space-8); font-size: 22px; color: var(--accent); }
-  .section-guide { margin: 0 0 var(--space-16); padding: 0 var(--space-24); color: var(--muted); font-size: 14px; line-height: 1.55; }
+  .section-guide { margin: 0 0 var(--space-16); padding: 0 var(--space-24); color: var(--muted); font-size: var(--text-body); line-height: 1.5; }
 
   .loading {
     padding: var(--space-24);
@@ -270,21 +270,21 @@
   }
 
   .info-label {
-    font-size: 12px;
+    font-size: var(--text-caption);
     color: var(--md-sys-color-on-surface-variant);
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
+    text-transform: none;
+    letter-spacing: 0;
   }
 
   .info-value {
-    font-size: 20px;
+    font-size: var(--text-headline);
     font-weight: 500;
     color: var(--md-sys-color-on-surface);
     margin-top: var(--space-8);
   }
 
   .info-detail {
-    font-size: 12px;
+    font-size: var(--text-caption);
     color: var(--md-sys-color-on-surface-variant);
     margin-top: var(--space-8);
   }

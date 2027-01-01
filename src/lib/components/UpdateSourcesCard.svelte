@@ -105,7 +105,7 @@
   .detail-section-label {
     margin-bottom: var(--space-8);
     color: var(--md-sys-color-on-surface-variant);
-    font-size: 12px;
+    font-size: var(--text-caption);
     font-weight: 500;
   }
 
@@ -156,14 +156,14 @@
     gap: var(--space-8);
     margin-top: var(--space-8);
     padding: var(--space-8) var(--space-8);
-    font-size: 12px;
+    font-size: var(--text-caption);
     background-color: var(--md-sys-color-tertiary-container);
     color: var(--md-sys-color-on-tertiary-container);
     border-radius: 4px;
   }
 
   .outdated-warning md-icon {
-    font-size: 16px;
+    font-size: var(--text-headline);
   }
 
   .github-badge {
@@ -205,11 +205,11 @@
 
   .github-name {
     font-weight: 500;
-    font-size: 14px;
+    font-size: var(--text-body);
   }
 
   .github-version {
-    font-size: 12px;
+    font-size: var(--text-caption);
     color: var(--md-sys-color-on-surface-variant);
   }
 

@@ -122,7 +122,7 @@
     border: 1px solid var(--md-sys-color-outline);
     border-radius: 8px;
     color: var(--md-sys-color-on-surface);
-    font-size: 14px;
+    font-size: var(--text-body);
     font-weight: 500;
     cursor: pointer;
     transition: all 0.2s;
@@ -141,7 +141,7 @@
   .profile-button md-icon {
     width: 20px;
     height: 20px;
-    font-size: 20px;
+    font-size: var(--text-headline);
   }
 
   .profile-name {
@@ -184,7 +184,7 @@
     border: none;
     text-align: left;
     color: var(--md-sys-color-on-surface);
-    font-size: 14px;
+    font-size: var(--text-body);
     cursor: pointer;
     transition: background-color 0.2s;
   }
@@ -201,7 +201,7 @@
   .profile-item md-icon {
     width: 20px;
     height: 20px;
-    font-size: 20px;
+    font-size: var(--text-headline);
     flex-shrink: 0;
   }
 
@@ -213,7 +213,7 @@
   }
 
   .item-type {
-    font-size: 12px;
+    font-size: var(--text-caption);
     opacity: 0.7;
     margin: 0 var(--space-8);
   }

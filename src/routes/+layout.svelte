@@ -286,9 +286,9 @@
   }
   :global(.ms) {
     font-family: "Material Symbols Outlined";
-    font-weight: normal;
+    font-weight: 400;
     font-style: normal;
-    font-size: 20px;
+    font-size: var(--text-headline);
     line-height: 1;
     letter-spacing: normal;
     text-transform: none;
@@ -315,7 +315,7 @@
     border-radius: 6px;
     background: #3b3940;
     color: #fff;
-    font-size: 12px;
+    font-size: var(--text-caption);
     font-weight: 500;
     line-height: 1.2;
     white-space: nowrap;
@@ -331,7 +331,7 @@
   .snackbar { position: fixed; right: 0; bottom: 24px; left: 0; z-index: 60; display: flex; width: fit-content; max-width: min(560px, calc(100vw - 40px)); max-height: 60vh; align-items: center; gap: var(--space-8); margin: 0 auto; overflow-y: auto; padding: var(--space-16) var(--space-8) var(--space-16) var(--space-16); border-radius: 10px; background: #2f2b36; box-shadow: 0 8px 24px rgb(24 19 32 / 28%); color: #f4f1f8; font: 13px/1.45 "Roboto", sans-serif; white-space: pre-line; }
   .snackbar.error { background: #7f2c2c; color: #fff; }
   .snackbar-label { min-width: 0; }
-  .snackbar-action { flex: 0 0 auto; padding: var(--space-8) var(--space-16); border: 0; border-radius: 7px; background: transparent; color: #d2b7ff; font: inherit; font-size: 12px; font-weight: 650; cursor: pointer; }
+  .snackbar-action { flex: 0 0 auto; padding: var(--space-8) var(--space-16); border: 0; border-radius: 7px; background: transparent; color: #d2b7ff; font: inherit; font-size: var(--text-caption); font-weight: 500; cursor: pointer; }
   .snackbar.error .snackbar-action { color: #ffe0e0; }
   .snackbar-action:hover { background: rgb(255 255 255 / 10%); }
   .snackbar-action:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
@@ -485,6 +485,10 @@
     --space-24: 24px;
     --space-32: 32px;
     --space-48: 48px;
+    --text-title: 28px;
+    --text-headline: 18px;
+    --text-body: 14px;
+    --text-caption: 12px;
     --shape-lg: 16px;
     --shape-xl: 28px;
     --shape-full: 999px;

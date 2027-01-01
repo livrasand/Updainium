@@ -213,7 +213,7 @@
   }
 
   label {
-    font-size: 14px;
+    font-size: var(--text-body);
     font-weight: 500;
     color: var(--md-sys-color-on-surface);
   }
@@ -254,7 +254,7 @@
   }
 
   .radio-hint {
-    font-size: 12px;
+    font-size: var(--text-caption);
     opacity: 0.7;
     margin-left: auto;
   }
@@ -264,7 +264,7 @@
     background-color: var(--md-sys-color-error-container);
     color: var(--md-sys-color-on-error-container);
     border-radius: 8px;
-    font-size: 14px;
+    font-size: var(--text-body);
   }
 
   .dialog-actions {

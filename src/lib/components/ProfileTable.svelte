@@ -250,8 +250,8 @@
   th {
     padding: var(--space-16) var(--space-16);
     text-align: left;
-    font-size: 12px;
-    font-weight: 600;
+    font-size: var(--text-caption);
+    font-weight: 500;
     color: var(--md-sys-color-on-surface-variant);
     border-bottom: 1px solid var(--md-sys-color-outline);
   }
@@ -272,7 +272,7 @@
   td {
     padding: var(--space-16) var(--space-16);
     color: var(--md-sys-color-on-surface);
-    font-size: 14px;
+    font-size: var(--text-body);
   }
 
   .name-cell {
@@ -286,13 +286,13 @@
   }
 
   .name-content md-icon {
-    font-size: 20px;
+    font-size: var(--text-headline);
     width: 20px;
     height: 20px;
   }
 
   .badge {
-    font-size: 12px;
+    font-size: var(--text-caption);
     padding: 2px var(--space-8);
     background-color: var(--md-sys-color-secondary);
     color: var(--md-sys-color-on-secondary);
@@ -301,7 +301,7 @@
 
   .type-badge {
     display: inline-block;
-    font-size: 12px;
+    font-size: var(--text-caption);
     padding: var(--space-8) var(--space-8);
     border-radius: 4px;
     background-color: var(--md-sys-color-tertiary-container);
@@ -318,7 +318,7 @@
   }
 
   .date-cell {
-    font-size: 12px;
+    font-size: var(--text-caption);
     opacity: 0.8;
   }
 
