@@ -7,6 +7,7 @@ use crate::version;
 pub const APP_IDENTIFIER: &str = "com.livrasand.updainium";
 pub const DATA_DIR_VARIABLE: &str = "UPDAINIUM_DATA_DIR";
 pub const SETTINGS_FILE: &str = "settings.json";
+const PORTABLE_DATA_DIR: &str = "app-data";
 #[cfg(unix)]
 pub const SOCKET_FILE: &str = "ipc.sock";
 pub const TOKEN_FILE: &str = "ipc.token";
@@ -19,7 +20,33 @@ pub fn data_dir() -> PathBuf {
             return PathBuf::from(value);
         }
     }
+    if let Some(portable) = portable_data_dir() {
+        return portable;
+    }
     default_config_dir()
+}
+
+fn portable_data_dir() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let mut roots = vec![exe.parent()?.to_path_buf()];
+    #[cfg(target_os = "macos")]
+    if let Some(bundle_parent) = exe
+        .ancestors()
+        .find(|path| path.extension().is_some_and(|ext| ext == "app"))
+        .and_then(|bundle| bundle.parent())
+    {
+        roots.push(bundle_parent.to_path_buf());
+    }
+    #[cfg(target_os = "linux")]
+    if let Some(appimage_parent) = std::env::var_os("APPIMAGE")
+        .and_then(|path| Path::new(&path).parent().map(Path::to_path_buf))
+    {
+        roots.push(appimage_parent);
+    }
+    roots
+        .into_iter()
+        .map(|root| root.join(PORTABLE_DATA_DIR))
+        .find(|directory| directory.is_dir())
 }
 
 pub fn settings_path() -> PathBuf {
