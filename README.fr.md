@@ -17,7 +17,7 @@
   <img src="./static/os/linux.png"> Linux (DEB)
 </a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/latest/download/Updainium-1.8.1-1.x86_64.rpm">
   <img src="./static/os/linux.png"> Linux (RPM)
-</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/download/v1.9.0-beta.2/Updainium_1.9.0-beta.2_x86_64.flatpak">
+</a>&nbsp;·&nbsp;<a href="https://github.com/livrasand/Updainium/releases/download/v1.9.0/Updainium_1.9.0_x86_64.flatpak">
   <img src="./static/os/linux.png"> Linux (Flatpak x64) <img src="./static/beta.png" alt="Beta" title="Beta: Flatpak still needs detailed testing" width="16" height="16">
 </a>
 <br>

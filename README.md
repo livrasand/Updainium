@@ -28,7 +28,7 @@ Inspired by [Obtainium](https://github.com/ImranR98/Obtainium) for Android, Upda
 <p align="center">
   <sub>Not sure about your chip? Windows: <b>Settings → System → About</b> · macOS: <b>Apple menu → About This Mac</b> · Linux: <code>uname -m</code></sub><br>
   <sub><b>Channels:</b> <a href="https://github.com/livrasand/Updainium/releases/latest">Stable</a> (recommended) · <a href="https://github.com/livrasand/Updainium/releases">Beta / Canary</a> (pre-releases for testing, may be unstable)</sub><br>
-  <sub><a href="https://github.com/livrasand/Updainium/releases">All releases</a> · <a href="https://github.com/livrasand/Updainium/wiki/Installation">Installation guide</a> · <a href="docs/limitations.md">Limitations</a> · <a href="https://github.com/livrasand/Updainium/releases/download/v1.9.0-beta.2/Updainium_1.9.0-beta.2_x86_64.flatpak">Download Flatpak x64</a> (beta) · <a href="https://github.com/livrasand/Updainium/releases/download/v1.9.0-beta.2/Updainium_1.9.0-beta.2_aarch64.flatpak">Download Flatpak ARM64</a> (beta)</sub>
+  <sub><a href="https://github.com/livrasand/Updainium/releases">All releases</a> · <a href="https://github.com/livrasand/Updainium/wiki/Installation">Installation guide</a> · <a href="docs/limitations.md">Limitations</a> · <a href="https://github.com/livrasand/Updainium/releases/download/v1.9.0/Updainium_1.9.0_x86_64.flatpak">Download Flatpak x64</a> (beta) · <a href="https://github.com/livrasand/Updainium/releases/download/v1.9.0/Updainium_1.9.0_aarch64.flatpak">Download Flatpak ARM64</a> (beta)</sub>
 </p>
 
 ## Start in three steps
