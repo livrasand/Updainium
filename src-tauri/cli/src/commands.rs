@@ -125,6 +125,30 @@ pub fn status(cli: &Cli) -> Result<i32, ErrorBody> {
         Err(_) => {
             let catalog = state::load_apps().unwrap_or_default();
             let pending = catalog.iter().filter(|app| app.update_available).count();
+            let detections: Vec<serde_json::Value> = catalog
+                .iter()
+                .filter(|app| {
+                    app.installed_version_source.is_some()
+                        || app.installed_version_detection_source.is_some()
+                        || app.installed_version_detected_at.is_some()
+                })
+                .map(|app| {
+                    let source = if app.installed_version_source.as_deref() == Some("manual") {
+                        app.installed_version_source.as_deref()
+                    } else {
+                        app.installed_version_detection_source
+                            .as_deref()
+                            .or(app.installed_version_source.as_deref())
+                    };
+                    serde_json::json!({
+                        "id": &app.id,
+                        "repo": &app.repo,
+                        "source": source,
+                        "confidence": app.installed_version_detection_confidence.as_deref(),
+                        "detectedAt": app.installed_version_detected_at.as_deref(),
+                    })
+                })
+                .collect();
             Envelope::success(
                 "status.v1",
                 serde_json::json!({
@@ -134,10 +158,17 @@ pub fn status(cli: &Cli) -> Result<i32, ErrorBody> {
                     "catalogSize": catalog.len(),
                     "pendingUpdates": pending,
                     "distribution": state::distribution(),
+                    "detections": detections,
                 }),
             )
         }
     };
+    output::print(&envelope, cli.json, cli.quiet, cli.verbose);
+    Ok(exit_code_of(&envelope))
+}
+
+pub fn cache_clear(cli: &Cli) -> Result<i32, ErrorBody> {
+    let envelope = ipc::request("cache_clear", None, timeout(cli), false)?;
     output::print(&envelope, cli.json, cli.quiet, cli.verbose);
     Ok(exit_code_of(&envelope))
 }
@@ -162,7 +193,12 @@ pub fn check(cli: &Cli, identifier: Option<&str>) -> Result<i32, ErrorBody> {
         }
     };
     let envelope = ipc::request("check", Some(args), timeout(cli), !cli.no_launch)?;
-    output::print(&envelope, cli.json, cli.quiet, cli.verbose);
+    output::print(
+        &envelope,
+        cli.json,
+        cli.quiet,
+        cli.verbose || identifier.is_some(),
+    );
     Ok(exit_code_of(&envelope))
 }
 
@@ -309,6 +345,10 @@ mod tests {
             provider: "github".to_string(),
             latest_version: latest.map(str::to_string),
             installed_version: installed.map(str::to_string),
+            installed_version_source: None,
+            installed_version_detection_source: None,
+            installed_version_detection_confidence: None,
+            installed_version_detected_at: None,
             update_available: crate::version::has_update(installed, latest, false),
             update_channel: "stable".to_string(),
             release_date: None,

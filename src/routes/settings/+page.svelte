@@ -18,6 +18,7 @@
   import { showSnackbar } from "#lib/snackbar.svelte";
   import type { PackageKitRoles } from "#lib/packagekit";
   import { clearReleaseNotesTranslationCache, preloadTranslationModel } from "#lib/releaseNotes";
+  import { clearInstalledVersionCache } from "#lib/installedDetection";
 import { locale, locales, t } from "#lib/i18n";
 
   let backgroundEnabled = $state(false);
@@ -63,6 +64,11 @@ import { locale, locales, t } from "#lib/i18n";
   let installerCacheCount = $state(0);
   let installerCacheBusy = $state(false);
   let installerCacheStatus = $state("");
+  let versionCacheSeconds = $state(3600);
+  let versionDetectionTimeoutMs = $state(5000);
+  let versionDetectionDebug = $state(false);
+  let iconCacheSeconds = $state(3600);
+  let detectionCacheStatus = $state("");
 
   type PackageKitOutcome = {
     success: boolean;
@@ -266,6 +272,43 @@ import { locale, locales, t } from "#lib/i18n";
       installerCacheBusy = false;
     }
   }
+
+  function numberSetting(path: string, fallback: number): number {
+    const value = Number(getSetting(path));
+    return Number.isFinite(value) ? value : fallback;
+  }
+
+  async function setVersionCacheSeconds(value: string): Promise<void> {
+    const seconds = Number(value);
+    if (!Number.isFinite(seconds) || seconds < 0) return;
+    versionCacheSeconds = seconds;
+    await setSetting("plugins.versionDetection.cacheSeconds", seconds);
+  }
+
+  async function setVersionDetectionTimeoutMs(value: string): Promise<void> {
+    const timeout = Number(value);
+    if (!Number.isFinite(timeout) || timeout < 1) return;
+    versionDetectionTimeoutMs = timeout;
+    await setSetting("plugins.versionDetection.timeoutMs", timeout);
+  }
+
+  async function setVersionDetectionDebug(enabled: boolean): Promise<void> {
+    versionDetectionDebug = enabled;
+    await setSetting("plugins.versionDetection.debug", enabled);
+  }
+
+  async function setIconCacheSeconds(value: string): Promise<void> {
+    const seconds = Number(value);
+    if (!Number.isFinite(seconds) || seconds < 0) return;
+    iconCacheSeconds = seconds;
+    await setSetting("plugins.iconCache.seconds", seconds);
+  }
+
+  function clearDetectionCache(): void {
+    clearInstalledVersionCache();
+    detectionCacheStatus = t("settingsPage.detectionCacheCleared");
+  }
+
   let releaseNotesTranslationConfirmOpen = $state(false);
   let releaseNotesTranslationPending = $state(false);
   let releaseNotesTranslationDownloadProgress = $state<string | null>(null);
@@ -685,6 +728,10 @@ import { locale, locales, t } from "#lib/i18n";
     void checkPackageKitAvailability();
     backgroundEnabled = getSettings().backgroundEnabled;
     updateCheckInterval = normalizeUpdateCheckInterval(getSetting("plugins.updateChecks.interval"));
+    versionCacheSeconds = numberSetting("plugins.versionDetection.cacheSeconds", 3600);
+    versionDetectionTimeoutMs = numberSetting("plugins.versionDetection.timeoutMs", 5000);
+    versionDetectionDebug = getSetting("plugins.versionDetection.debug") === true;
+    iconCacheSeconds = numberSetting("plugins.iconCache.seconds", 3600);
     releaseNotesTranslationEnabled = getSetting("plugins.releaseNotes.enabled") === true;
     releaseNotesTranslationLanguage = (getSetting("plugins.releaseNotes.language") as string) || "en";
     loggingEnabled = isLoggingEnabled();
@@ -1062,6 +1109,46 @@ import { locale, locales, t } from "#lib/i18n";
             </label>
           {/each}
         </section>
+      <section class="settings-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="detection-cache-heading" style="margin-top: 24px;">
+        <h2 id="detection-cache-heading" class="md-typescale-title-medium"><span class="ms section-icon" aria-hidden="true">cached</span>{t("settingsPage.detectionCache")}</h2>
+        <p class="section-guide">{t("guide.detectionCache")}</p>
+        <div class="group-body">
+          <div class="setting-row">
+            <span class="setting-copy">
+              <strong>{t("settingsPage.versionCacheSeconds")}</strong>
+              <span>{t("settingsPage.versionCacheSecondsDesc")}</span>
+            </span>
+            <input type="number" min="0" step="1" value={versionCacheSeconds} disabled={!ready || busy} aria-label={t("settingsPage.versionCacheSeconds")} onchange={(event: Event) => void setVersionCacheSeconds((event.currentTarget as HTMLInputElement).value)} />
+          </div>
+          <div class="setting-row">
+            <span class="setting-copy">
+              <strong>{t("settingsPage.versionDetectionTimeoutMs")}</strong>
+              <span>{t("settingsPage.versionDetectionTimeoutMsDesc")}</span>
+            </span>
+            <input type="number" min="1" step="1" value={versionDetectionTimeoutMs} disabled={!ready || busy} aria-label={t("settingsPage.versionDetectionTimeoutMs")} onchange={(event: Event) => void setVersionDetectionTimeoutMs((event.currentTarget as HTMLInputElement).value)} />
+          </div>
+          <div class="setting-row">
+            <span class="setting-copy">
+              <strong>{t("settingsPage.iconCacheSeconds")}</strong>
+              <span>{t("settingsPage.iconCacheSecondsDesc")}</span>
+            </span>
+            <input type="number" min="0" step="1" value={iconCacheSeconds} disabled={!ready || busy} aria-label={t("settingsPage.iconCacheSeconds")} onchange={(event: Event) => void setIconCacheSeconds((event.currentTarget as HTMLInputElement).value)} />
+          </div>
+          <div class="setting-row">
+            <span class="setting-copy">
+              <strong>{t("settingsPage.versionDetectionDebug")}</strong>
+              <span>{t("settingsPage.versionDetectionDebugDesc")}</span>
+            </span>
+            <md-switch selected={versionDetectionDebug} disabled={!ready || busy} onchange={(event: Event) => run(() => setVersionDetectionDebug((event.currentTarget as HTMLElement & { selected: boolean }).selected))} aria-label={t("settingsPage.versionDetectionDebug")}></md-switch>
+          </div>
+          <div class="actions">
+            <md-outlined-button type="button" role="button" tabindex="0" disabled={!ready || busy} onclick={clearDetectionCache} onkeydown={(event: KeyboardEvent) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); clearDetectionCache(); } }}>{t("settingsPage.clearDetectionCacheBtn")}</md-outlined-button>
+          </div>
+          {#if detectionCacheStatus}
+            <p role="status" aria-live="polite" style="font-size: 13px;">{detectionCacheStatus}</p>
+          {/if}
+        </div>
+      </section>
       <section class="settings-group" class:review-dimmed={!!pendingBackup} inert={!!pendingBackup} aria-labelledby="release-notes-translation-heading" style="margin-top: var(--space-24);">
         <h2 id="release-notes-translation-heading" class="md-typescale-title-medium"><span class="ms section-icon" aria-hidden="true">notes</span>{t("settingsPage.releaseNotesTranslation")}</h2>
         <p class="section-guide">{t("guide.releaseNotesTranslation")}</p>

@@ -29,7 +29,7 @@ function channelRank(channel: ReleaseChannel): number {
 }
 
 function versionChannel(value: string | null | undefined): ReleaseChannel {
-  const text = String(value ?? "");
+  const text = String(value ?? "").replace(/\+.*$/, "");
   if (/canary/i.test(text)) return "canary";
   if (/beta|alpha|rc|pre|dev|nightly|preview/i.test(text) || /-/.test(text)) return "pre-release";
   return "stable";
@@ -63,7 +63,7 @@ function splitPrerelease(value: string | null | undefined): { core: number[]; pr
   if (!match) {
     return { core: extractVersionNumbers(text) ?? [], prerelease: "" };
   }
-  let prerelease = match[2].trim();
+  let prerelease = match[2].replace(/\+.*$/, "").trim();
   if (prerelease.startsWith("-")) prerelease = prerelease.slice(1);
   return { core: match[1].split(".").map((part) => Number(part)), prerelease };
 }
@@ -87,9 +87,6 @@ function comparePrereleaseIdentifiers(left: string, right: string): number {
     if (leftNumeric !== rightNumeric) {
       return leftNumeric ? -1 : 1;
     }
-    const leftRank = channelRank(normalizeChannel(leftPart));
-    const rightRank = channelRank(normalizeChannel(rightPart));
-    if (leftRank !== rightRank) return leftRank < rightRank ? -1 : 1;
     if (leftPart !== rightPart) return leftPart < rightPart ? -1 : 1;
   }
   if (leftParts.length !== rightParts.length) {

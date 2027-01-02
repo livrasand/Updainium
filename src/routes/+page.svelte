@@ -12,13 +12,13 @@
   import DOMPurify from "dompurify";
   import "github-markdown-css";
   import { formats, isValidAssetPattern, matchingPatternAssets, type AssetPatternMode, type Platform } from "#lib/assets";
-  import { isAppImageAsset, isDebAsset, isPortableSource, isRpmAsset, type TrackedSource } from "#lib/catalog";
+  import { isAppImageAsset, isDebAsset, isPortableSource, isRpmAsset, type TrackedSource, type InstalledVersionDetectionMetadata } from "#lib/catalog";
   import { PackageManagerBadge, UpdateSourcesCard, UpdateMethodSelector, ProfileSelector, LogViewer } from "../lib/components/index.js";
   import { allPackageManagers, detector, executor, UpdatePreferencesManager, UpdateMethodStorage, type DetectionResult, type PackageManagerName } from "../lib/packageManagers/index.js";
 import { translateReleaseNotes } from "#lib/releaseNotes";
   import { isIgnored, getUpdateChannel } from "#lib/updateChannels";
-  import { findReleaseWithAsset, orderedReleases, pickRelease, selectReleaseAsset } from "#lib/releaseCheck";
-  import { watchForInstalledVersion } from "#lib/installedDetection";
+  import { findReleaseWithAsset, iconCacheDurationMs, orderedReleases, pickRelease, selectReleaseAsset, shouldRefreshSourceIcon } from "#lib/releaseCheck";
+  import { clearInstalledVersionCache, detectInstalledVersion, watchForInstalledVersion } from "#lib/installedDetection";
   import { isIntelOnly as isIntelOnlySource, isDiscontinued as isDiscontinuedSource, hasCheckFailure, isFavorite as isFavoriteSource, isRecent as isRecentSource } from "#lib/applicationFilters";
   import { registerIpcHandler, startIpcBridge, type IpcResponse } from "#lib/ipc";
   import { registerCommand } from "#lib/commands";
@@ -116,6 +116,7 @@ import { createUpdateAllManager, getEligibleUpdates } from "#lib/updateAll";
   let identifyingAppIdentifier = $state(false);
   let appFileDragOver = $state(false);
   let checking = $state<string[]>([]);
+  const iconRefreshInProgress = new Set<string>();
   let downloading = $state<string | null>(null);
   let updateAllInProgress = $state(false);
   let detectedManagers = $state<DetectionResult[]>([]);
@@ -802,6 +803,7 @@ const downloadStatusLabel = $derived(
   onMount(() => {
     registerIpcHandler("status", handleIpcStatus);
     registerIpcHandler("check", handleIpcCheck);
+    registerIpcHandler("cache_clear", handleIpcCacheClear);
     registerProfileCliHandlers(handleProfileSwitch);
     startIpcBridge();
   });
@@ -854,6 +856,7 @@ const downloadStatusLabel = $derived(
   onMount(() => {
     const timer = setInterval(() => {
       if (!ready) return;
+      void refreshSourceIcons();
       const interval = normalizeUpdateCheckInterval(activeProfileSettings.updateCheckInterval ?? getSetting("plugins.updateChecks.interval"));
       const lastCheckedAt = activeProfileSettings.lastCheckedAt;
       if (isUpdateCheckDue(interval, lastCheckedAt, Date.now())) void runUpdateCheck({ notify: false, origin: "automatic" });
@@ -1206,6 +1209,69 @@ const downloadStatusLabel = $derived(
     }
   }
 
+  function iconCacheTtlMs(): number {
+    return iconCacheDurationMs(getSetting("plugins.iconCache.seconds"));
+  }
+
+  async function fetchSourceIcon(
+    source: TrackedSource,
+  ): Promise<Pick<TrackedSource, "iconUrl" | "iconCheckedAt">> {
+    const current = { iconUrl: source.iconUrl, iconCheckedAt: source.iconCheckedAt };
+    if (iconRefreshInProgress.has(source.id)) return current;
+    iconRefreshInProgress.add(source.id);
+    try {
+      const { provider, reference } = resolveProvider(source.url);
+      try {
+        const iconUrl = await invoke<string | null>("fetch_repository_icon", {
+          apiUrl: provider.repoApiUrl(reference),
+        });
+        return {
+          iconUrl: iconUrl || source.iconUrl,
+          iconCheckedAt: new Date().toISOString(),
+        };
+      } catch {
+        return current;
+      }
+    } catch {
+      return current;
+    } finally {
+      iconRefreshInProgress.delete(source.id);
+    }
+  }
+
+  async function refreshSourceIcons(): Promise<void> {
+    const now = Date.now();
+    const targets = sources.filter(
+      (source) =>
+        source.disabled !== true &&
+        shouldRefreshSourceIcon(source, now, iconCacheTtlMs()),
+    );
+    if (targets.length === 0) return;
+    const updates = new Map<
+      string,
+      Pick<TrackedSource, "iconUrl" | "iconCheckedAt">
+    >();
+    await Promise.all(
+      targets.map(async (source) => {
+        updates.set(source.id, await fetchSourceIcon(source));
+      }),
+    );
+    let changed = false;
+    sources = sources.map((item) => {
+      const update = updates.get(item.id);
+      if (!update) return item;
+      if (
+        update.iconUrl === item.iconUrl &&
+        update.iconCheckedAt === item.iconCheckedAt
+      ) {
+        return item;
+      }
+      changed = true;
+      return { ...item, ...update };
+    });
+    if (changed) await persistSources();
+  }
+
   async function checkSource(id: string, origin: "user" | "automatic" = "user"): Promise<void> {
     const source = sources.find((item) => item.id === id);
     if (!source || source.disabled === true || !platform || checking.includes(id)) return;
@@ -1214,21 +1280,15 @@ const downloadStatusLabel = $derived(
       const { provider, reference } = resolveProvider(source.url);
       const appIdentifier = await detectAppIdentifier(source);
       const installedFormat = await detectInstalledPackageFormat(appIdentifier);
-      const repositoryApiUrl = provider.repoApiUrl(reference);
-      let iconUrl = source.iconUrl;
-      if (!iconUrl) {
-        try {
-          iconUrl =
-            (await invoke<string | null>("fetch_repository_icon", {
-              apiUrl: repositoryApiUrl,
-            })) ?? undefined;
-          if (iconUrl) {
-            sources = sources.map((item) =>
-              item.id === id ? { ...item, iconUrl } : item,
-            );
-          }
-        } catch {
-        }
+      const iconUpdate = shouldRefreshSourceIcon(source, Date.now(), iconCacheTtlMs())
+        ? await fetchSourceIcon(source)
+        : { iconUrl: source.iconUrl, iconCheckedAt: source.iconCheckedAt };
+      const iconUrl = iconUpdate.iconUrl;
+      const iconCheckedAt = iconUpdate.iconCheckedAt;
+      if (iconUrl !== source.iconUrl || iconCheckedAt !== source.iconCheckedAt) {
+        sources = sources.map((item) =>
+          item.id === id ? { ...item, ...iconUpdate } : item,
+        );
       }
       const channel = getUpdateChannel(source);
       const apiUrls = provider.releasesApiUrls?.(reference) ?? provider.releaseApiUrls(reference, channel);
@@ -1309,6 +1369,7 @@ const downloadStatusLabel = $derived(
               checkedAt: new Date().toISOString(),
               error: "",
               iconUrl: iconUrl ?? item.iconUrl,
+              iconCheckedAt: iconCheckedAt ?? item.iconCheckedAt,
               downloadPath: undefined,
               downloadedSha256: undefined,
               hashVerified: undefined,
@@ -1494,11 +1555,14 @@ const downloadStatusLabel = $derived(
         error: "",
         lastKnownInstalledVersion: currentSource?.url === repo.url ? currentSource.lastKnownInstalledVersion : undefined,
         installedVersionSource: currentSource?.url === repo.url ? currentSource.installedVersionSource : undefined,
+        installedVersionDetection: currentSource?.url === repo.url ? currentSource.installedVersionDetection : undefined,
+        installedVersionDetectedAt: currentSource?.url === repo.url ? currentSource.installedVersionDetectedAt : undefined,
         installedPath: currentSource?.url === repo.url ? currentSource.installedPath : undefined,
       };
       if (editingSourceId) {
         const previousSource = sources.find((item) => item.id === editingSourceId);
         source.iconUrl = previousSource?.url === repo.url ? previousSource.iconUrl : undefined;
+        source.iconCheckedAt = previousSource?.url === repo.url ? previousSource.iconCheckedAt : undefined;
         sources = sources.map((item) => (item.id === editingSourceId ? source : item));
         selectedSourceId = editingSourceId;
       } else {
@@ -1652,6 +1716,7 @@ const downloadStatusLabel = $derived(
         },
       });
       const result = await manager.run(sources);
+      clearInstalledVersionCache();
       for (const item of result.results) {
         if (!item.ok || !isAppImageAsset(item.source) || !item.source.downloadPath) continue;
         const installedPath = item.source.downloadPath;
@@ -1664,6 +1729,12 @@ const downloadStatusLabel = $derived(
                 installedPath,
                 lastKnownInstalledVersion: installedVersion || source.lastKnownInstalledVersion,
                 installedVersionSource: installedVersion ? "detected" : source.installedVersionSource,
+                installedVersionDetection: installedVersion
+                  ? undefined
+                  : source.installedVersionDetection,
+                installedVersionDetectedAt: installedVersion
+                  ? new Date().toISOString()
+                  : source.installedVersionDetectedAt,
               }
             : source,
         );
@@ -1693,20 +1764,39 @@ const downloadStatusLabel = $derived(
     await Promise.all([checkSource(source.id, origin), checkInstalled(source)]);
   }
 
+  function installedDetectionOptions(packageManagers: PackageManagerName[]) {
+    const cacheSeconds = Number(getSetting("plugins.versionDetection.cacheSeconds") ?? 3600);
+    const timeoutMs = Number(getSetting("plugins.versionDetection.timeoutMs") ?? 5000);
+    return {
+      invoke,
+      packageManagers,
+      timeoutMs: Number.isFinite(timeoutMs) ? Math.max(1, timeoutMs) : 5000,
+      cacheTtlMs: Number.isFinite(cacheSeconds) ? Math.max(0, cacheSeconds) * 1000 : 3600000,
+      debug: () => getSetting("plugins.versionDetection.debug") === true,
+    };
+  }
+
   async function checkInstalled(source: TrackedSource): Promise<void> {
     installedCheckErrors = installedCheckErrors.filter((id) => id !== source.id);
     const appIdentifier = await detectAppIdentifier(source);
-    if (!appIdentifier) {
+    const packageManagers = allPackageManagers.filter(
+      (manager) => !getSettings().disabledPackageManagers.includes(manager),
+    );
+    if (!appIdentifier && packageManagers.length === 0) {
       installedVersions[source.id] = undefined;
       return;
     }
     installedVersions[source.id] = undefined;
     try {
-      const installedVersion = await invoke<string | null>("get_installed_app_version", {
-        identifier: appIdentifier,
-      });
+      const detection = await detectInstalledVersion(
+        { ...source, appIdentifier },
+        installedDetectionOptions(packageManagers),
+      );
+      const installedVersion = detection?.version ?? null;
       installedVersions[source.id] = installedVersion;
-      if (installedVersion?.trim()) rememberInstalledVersion(source.id, installedVersion, "detected");
+      if (installedVersion?.trim()) {
+        rememberInstalledVersion(source.id, installedVersion, "detected", detection);
+      }
       await maybeResumeApp(source);
     } catch (error) {
       installedCheckErrors = [...installedCheckErrors, source.id];
@@ -1718,6 +1808,7 @@ const downloadStatusLabel = $derived(
     sourceId: string,
     version: string,
     source: "detected" | "manual",
+    detection?: InstalledVersionDetectionMetadata | null,
   ): void {
     const normalized = version.trim();
     if (!normalized) return;
@@ -1725,10 +1816,22 @@ const downloadStatusLabel = $derived(
     if (source === "detected" && current?.installedVersionSource === "manual") return;
     sources = sources.map((item) =>
       item.id === sourceId
-        ? { ...item, lastKnownInstalledVersion: normalized, installedVersionSource: source }
+        ? {
+            ...item,
+            lastKnownInstalledVersion: normalized,
+            installedVersionSource: source,
+            installedVersionDetection:
+              source === "detected" && detection
+                ? { source: detection.source, confidence: detection.confidence }
+                : undefined,
+            installedVersionDetectedAt:
+              source === "detected"
+                ? detection?.detectedAt ?? item.installedVersionDetectedAt
+                : undefined,
+          }
         : item,
     );
-    if (source === "manual") {
+    if (source === "manual" || detection) {
       persistSources();
     }
   }
@@ -1751,14 +1854,22 @@ const downloadStatusLabel = $derived(
   function saveManualInstalledVersion(source: TrackedSource): void {
     const version = installedVersionDraft.trim();
     if (!version) return;
+    clearInstalledVersionCache();
     rememberInstalledVersion(source.id, version, "manual");
     installedVersionEditorOpenFor = null;
   }
 
   function clearManualInstalledVersion(source: TrackedSource): void {
+    clearInstalledVersionCache();
     sources = sources.map((item) =>
       item.id === source.id
-        ? { ...item, lastKnownInstalledVersion: undefined, installedVersionSource: undefined }
+        ? {
+            ...item,
+            lastKnownInstalledVersion: undefined,
+            installedVersionSource: undefined,
+            installedVersionDetection: undefined,
+            installedVersionDetectedAt: undefined,
+          }
         : item,
     );
     installedVersionEditorOpenFor = null;
@@ -1971,6 +2082,8 @@ const downloadStatusLabel = $derived(
                 ...item,
                 lastKnownInstalledVersion: undefined,
                 installedVersionSource: undefined,
+                installedVersionDetection: undefined,
+                installedVersionDetectedAt: undefined,
                 installedPath: undefined,
                 installDirectory: portableInstalled ? undefined : item.installDirectory,
                 downloadPath: undefined,
@@ -1978,7 +2091,13 @@ const downloadStatusLabel = $derived(
                 hashVerified: undefined,
                 verificationStatus: undefined,
               }
-            : { ...item, lastKnownInstalledVersion: undefined, installedVersionSource: undefined }
+            : {
+                ...item,
+                lastKnownInstalledVersion: undefined,
+                installedVersionSource: undefined,
+                installedVersionDetection: undefined,
+                installedVersionDetectedAt: undefined,
+              }
           : item,
       );
       await persistSources();
@@ -2017,6 +2136,10 @@ const downloadStatusLabel = $derived(
       provider: contractProviderFor(source.url),
       latestVersion: source.version?.trim() || null,
       installedVersion: installedVersionForComparison(source),
+      installedVersionSource: source.installedVersionSource ?? null,
+      installedVersionDetectionSource: source.installedVersionDetection?.source ?? null,
+      installedVersionDetectionConfidence: source.installedVersionDetection?.confidence ?? null,
+      installedVersionDetectedAt: source.installedVersionDetectedAt ?? null,
       updateAvailable: hasUpdate(source),
       updateChannel: source.updateChannel ?? "stable",
       releaseDate: source.releaseDate ?? null,
@@ -2041,6 +2164,19 @@ const downloadStatusLabel = $derived(
     return "gitea";
   }
 
+  function toContractDetection(source: TrackedSource) {
+    return {
+      id: source.id,
+      repo: source.repo,
+      source:
+        source.installedVersionSource === "manual"
+          ? "manual"
+          : source.installedVersionDetection?.source ?? null,
+      confidence: source.installedVersionDetection?.confidence ?? null,
+      detectedAt: source.installedVersionDetectedAt ?? null,
+    };
+  }
+
   async function handleIpcStatus(): Promise<unknown> {
     return {
       instance: true,
@@ -2049,7 +2185,20 @@ const downloadStatusLabel = $derived(
       catalogSize: sources.length,
       pendingUpdates: sources.filter((source) => hasUpdate(source)).length,
       distribution: "installed",
+      detections: sources
+        .filter(
+          (source) =>
+            source.installedVersionSource === "manual" ||
+            source.installedVersionDetection ||
+            source.installedVersionDetectedAt,
+        )
+        .map(toContractDetection),
     };
+  }
+
+  async function handleIpcCacheClear(): Promise<unknown> {
+    clearInstalledVersionCache();
+    return { cleared: true };
   }
 
   async function handleIpcCheck(args: Record<string, unknown> | null): Promise<unknown> {
@@ -2123,6 +2272,7 @@ const downloadStatusLabel = $derived(
     downloading = source.id;
     try {
       await executor.update(manager, appName);
+      clearInstalledVersionCache();
       const [installed] = await detector.detect(appName, [manager]);
       const version = installed?.version ?? null;
       if (version) installedVersions[source.id] = version;
@@ -2132,6 +2282,12 @@ const downloadStatusLabel = $derived(
           error: "",
           lastKnownInstalledVersion: version ?? source.lastKnownInstalledVersion,
           installedVersionSource: version ? "detected" : source.installedVersionSource,
+          installedVersionDetection: version
+            ? { source: manager, confidence: "high" }
+            : source.installedVersionDetection,
+          installedVersionDetectedAt: version
+            ? new Date().toISOString()
+            : source.installedVersionDetectedAt,
         },
         manager,
         true,
@@ -2187,6 +2343,7 @@ const downloadStatusLabel = $derived(
       if (result.ok) {
         recordAppLog(source, "install", "success", { availableVersion: source.version });
       }
+      clearInstalledVersionCache();
       const installedPath = isAppImageAsset(source) ? result.source.downloadPath : undefined;
       const updatedSource: TrackedSource = {
         ...source,
@@ -2209,6 +2366,12 @@ const downloadStatusLabel = $derived(
                 installedPath,
                 lastKnownInstalledVersion: installedVersion || item.lastKnownInstalledVersion,
                 installedVersionSource: installedVersion ? "detected" : item.installedVersionSource,
+                installedVersionDetection: installedVersion
+                  ? { source: "portable", confidence: "high" }
+                  : item.installedVersionDetection,
+                installedVersionDetectedAt: installedVersion
+                  ? new Date().toISOString()
+                  : item.installedVersionDetectedAt,
               }
             : item,
         );
@@ -2233,8 +2396,13 @@ const downloadStatusLabel = $derived(
 
   async function watchForInstallCompletion(source: TrackedSource): Promise<void> {
     if (installedVersions[source.id]?.trim()) return;
+    clearInstalledVersionCache();
+    const packageManagers = allPackageManagers.filter(
+      (manager) => !getSettings().disabledPackageManagers.includes(manager),
+    );
     const result = await watchForInstalledVersion(source, {
-      invoke,
+      ...installedDetectionOptions(packageManagers),
+      cacheTtlMs: 0,
       attempts: 240,
       intervalMs: 2500,
       isCancelled: () => !sources.some((item) => item.id === source.id),
@@ -2244,7 +2412,13 @@ const downloadStatusLabel = $derived(
     if (result.identifier && result.identifier !== source.appIdentifier) {
       sources = sources.map((item) => (item.id === source.id ? { ...item, appIdentifier: result.identifier } : item));
     }
-    rememberInstalledVersion(source.id, result.installedVersion, "detected");
+    const detection = result.source.installedVersionDetection
+      ? {
+          ...result.source.installedVersionDetection,
+          detectedAt: result.source.installedVersionDetectedAt,
+        }
+      : null;
+    rememberInstalledVersion(source.id, result.installedVersion, "detected", detection);
     await persistSources();
   }
 
@@ -3030,6 +3204,12 @@ const downloadStatusLabel = $derived(
               {:else}
                 <strong>{t("cards.unknown")}</strong>
               {/if}
+              {#if selectedSource.installedVersionDetection}
+                <span class="version-source">{t("detail.detectionSource", { source: selectedSource.installedVersionDetection.source, confidence: selectedSource.installedVersionDetection.confidence })}</span>
+              {/if}
+              {#if selectedSource.installedVersionDetectedAt}
+                <span class="version-source">{t("detail.detectedAt", { date: releaseDateLabel(selectedSource.installedVersionDetectedAt) })}</span>
+              {/if}
             </div>
             <div class="installed-version-actions">
             {#if selectedSource.version && selectedSource.version !== t("cards.unversionedRelease") && !installedVersionIsCurrent(selectedSource)}
@@ -3499,7 +3679,6 @@ const downloadStatusLabel = $derived(
                   <span class="app-details">
                     <span class="app-title-row">
                       <span class="app-name">{source.repo.split("/").at(-1)}</span>
-                      {#if hasUpdate(source)}<span class="update-badge">{t("library.updateAvailable")}</span>{/if}
                       {#if source.disabled === true}
                         <span class="update-badge" style="background:var(--status-neutral);">{t("library.disabled")}</span>
                       {:else}
@@ -3509,6 +3688,7 @@ const downloadStatusLabel = $derived(
                     </span>
                     <span class="repo-link">{t("library.byAuthor", { author: source.repo.split("/").slice(0, -1).join("/") })}</span>
                   </span>
+                  {#if hasUpdate(source)}<md-icon-button class="update-button" type="button" aria-label={t("library.updateAvailable")} data-tooltip={t("library.updateAvailable")} style="margin:0;padding:0" onclick={() => runPrimaryAction(source)}><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="24px" width="24px" fill="#1f1f1f"><path d="M12,16L7,11L8.4,9.55l2.6,2.6V4h2v8.15l2.6-2.6L17,11l-5,5ZM6,20q-0.82,0-1.41-0.59T4,18V15H6v3H18V15h2v3q0,0.82-0.59,1.41T18,20H6Z"/></svg></md-icon-button>{/if}
                   <span class="release-summary">
                     {#if source.version}<span class="release-version">{source.version}</span>{/if}
                     <span class="release-date" title={t("library.releaseDate")}>{releaseDateLabel(source.releaseDate)}</span>
@@ -3772,6 +3952,9 @@ const downloadStatusLabel = $derived(
   .heading-actions { display: flex; align-items: center; gap: var(--space-8); }
   h1 { font-size: var(--text-title); font-weight: 400; }
   .destructive-icon { --md-icon-button-icon-color: var(--md-sys-color-error); }
+  .update-button { border-radius: 50%; }
+  .update-button:hover { --md-icon-button-icon-color: var(--md-sys-color-primary); }
+  .update-button:hover md-icon { color: var(--md-sys-color-primary); }
   :global(.destructive-md-button) {
     --md-filled-button-container-color: var(--md-sys-color-error);
     --md-filled-button-label-text-color: var(--md-sys-color-on-error);
@@ -3892,7 +4075,7 @@ const downloadStatusLabel = $derived(
   .avatar-error-tooltip-anchor:hover .avatar-error-tooltip, .avatar-error-tooltip-anchor:focus-within .avatar-error-tooltip { display: grid; gap: var(--space-8); }
   .avatar-error-tooltip strong { font-size: var(--text-body); font-weight: 500; }
   .avatar-error-message { max-height: 180px; overflow: auto; color: var(--md-sys-color-on-surface-variant); font-size: var(--text-body); line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .release-summary { display: grid; min-width: 96px; gap: var(--space-8); justify-items: end; color: var(--md-sys-color-on-surface-variant); }
+  .release-summary { display: grid; gap: var(--space-8); justify-items: end; color: var(--md-sys-color-on-surface-variant); }
   .release-version { color: var(--md-sys-color-on-surface); font-size: var(--text-body); font-weight: 500; }
   .release-date { font-size: var(--text-caption); font-style: italic; text-decoration: underline; text-underline-offset: 2px; }
 

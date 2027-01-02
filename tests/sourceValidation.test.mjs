@@ -134,7 +134,9 @@ test("validateAddAppInput preserves current source fields when editing the same 
     error: "",
     lastKnownInstalledVersion: "1.0.0",
     installedVersionSource: "manual",
+    installedVersionDetectedAt: "2026-01-01T00:00:00.000Z",
     iconUrl: "https://icon",
+    iconCheckedAt: "2026-01-01T00:00:00.000Z",
   };
   const source = buildTrackedSource(
     { url: "https://github.com/owner/repo" },
@@ -145,5 +147,7 @@ test("validateAddAppInput preserves current source fields when editing the same 
   assert.equal(source.id, "existing");
   assert.equal(source.lastKnownInstalledVersion, "1.0.0");
   assert.equal(source.installedVersionSource, "manual");
+  assert.equal(source.installedVersionDetectedAt, "2026-01-01T00:00:00.000Z");
   assert.equal(source.iconUrl, "https://icon");
+  assert.equal(source.iconCheckedAt, "2026-01-01T00:00:00.000Z");
 });

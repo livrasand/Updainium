@@ -92,6 +92,7 @@ fn kind_for_command(command: &str) -> &'static str {
     match command {
         "status" => "status.v1",
         "check" | "list" | "search" | "review" => "list.v1",
+        "cache_clear" => "cache.v1",
         "add" => "ack.v1",
         command if command.starts_with("profile_") => "profile.v1",
         _ => "error.v1",
@@ -157,7 +158,7 @@ pub fn respond_to_line(
 fn handle_request<R: Runtime>(app: &tauri::AppHandle<R>, request: &IpcRequest) -> Value {
     match request.command.as_str() {
         "add" => handle_add(app, request),
-        "status" | "check" => forward_to_frontend(app, request),
+        "status" | "check" | "cache_clear" => forward_to_frontend(app, request),
         command if command.starts_with("profile_") => forward_to_frontend(app, request),
         other => envelope(
             "error.v1",
@@ -453,6 +454,7 @@ mod tests {
     #[test]
     fn kinds_map_to_contract_responses() {
         assert_eq!(kind_for_command("status"), "status.v1");
+        assert_eq!(kind_for_command("cache_clear"), "cache.v1");
         assert_eq!(kind_for_command("check"), "list.v1");
         assert_eq!(kind_for_command("add"), "ack.v1");
         assert_eq!(kind_for_command("nonsense"), "error.v1");

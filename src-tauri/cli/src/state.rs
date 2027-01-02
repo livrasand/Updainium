@@ -139,6 +139,13 @@ struct SettingsFile {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct SavedInstalledVersionDetection {
+    source: String,
+    confidence: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct SavedSource {
     id: String,
     #[serde(default)]
@@ -149,6 +156,12 @@ struct SavedSource {
     version: String,
     #[serde(default)]
     last_known_installed_version: Option<String>,
+    #[serde(default)]
+    installed_version_source: Option<String>,
+    #[serde(default)]
+    installed_version_detection: Option<SavedInstalledVersionDetection>,
+    #[serde(default)]
+    installed_version_detected_at: Option<String>,
     #[serde(default)]
     update_channel: Option<String>,
     #[serde(default)]
@@ -281,6 +294,16 @@ fn project_source(source: &SavedSource) -> App {
         provider: version::provider_for_url(&source.url),
         latest_version: latest.map(str::to_string),
         installed_version: installed.map(str::to_string),
+        installed_version_source: source.installed_version_source.clone(),
+        installed_version_detection_source: source
+            .installed_version_detection
+            .as_ref()
+            .map(|detection| detection.source.clone()),
+        installed_version_detection_confidence: source
+            .installed_version_detection
+            .as_ref()
+            .map(|detection| detection.confidence.clone()),
+        installed_version_detected_at: source.installed_version_detected_at.clone(),
         update_available: version::has_update(installed, latest, source.disabled.unwrap_or(false)),
         update_channel: version::update_channel(source.update_channel.as_deref()).to_string(),
         release_date: source.release_date.clone(),
@@ -318,6 +341,9 @@ mod tests {
                 "url": "https://github.com/owner/repo",
                 "version": "2.1.0",
                 "lastKnownInstalledVersion": "2.0.1",
+                "installedVersionSource": "detected",
+                "installedVersionDetection": { "source": "homebrew", "confidence": "high" },
+                "installedVersionDetectedAt": "2026-07-14T08:00:00Z",
                 "releaseDate": "2026-07-01T18:04:00Z",
                 "checkedAt": "2026-07-14T09:00:00Z",
                 "assetName": "app-2.1.0.AppImage"
@@ -355,6 +381,19 @@ mod tests {
         assert_eq!(first.provider, "github");
         assert_eq!(first.latest_version.as_deref(), Some("2.1.0"));
         assert_eq!(first.installed_version.as_deref(), Some("2.0.1"));
+        assert_eq!(first.installed_version_source.as_deref(), Some("detected"));
+        assert_eq!(
+            first.installed_version_detection_source.as_deref(),
+            Some("homebrew")
+        );
+        assert_eq!(
+            first.installed_version_detection_confidence.as_deref(),
+            Some("high")
+        );
+        assert_eq!(
+            first.installed_version_detected_at.as_deref(),
+            Some("2026-07-14T08:00:00Z")
+        );
         assert!(first.update_available);
         assert_eq!(first.update_channel, "stable");
         assert!(!first.check_failed);

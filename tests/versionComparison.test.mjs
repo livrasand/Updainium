@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   extractVersionNumbers,
+  compareVersions,
   resolveInstalledVersion,
   hasUpdate,
   versionsEqual,
@@ -60,4 +61,25 @@ test("hasUpdate does not offer canary to a pre-release installed channel", () =>
 
 test("hasUpdate does not offer pre-release to a stable installed channel", () => {
   assert.equal(hasUpdate("v1.2.3", "v1.2.4-beta.1", "stable", "pre-release"), false);
+});
+
+test("compareVersions normalizes prefixes, trailing zeros, and build metadata", () => {
+  assert.equal(compareVersions("v1.8.1", "1.8.1.0"), 0);
+  assert.equal(compareVersions("1.0.0+build1", "1.0.0+build2"), 0);
+  assert.equal(compareVersions("1.0.0+build1", "1.0.0"), 0);
+  assert.equal(compareVersions("1.0.0-beta+build1", "1.0.0-beta+build2"), 0);
+  assert.equal(getReleaseChannel("1.0.0+build-canary"), "stable");
+});
+
+test("compareVersions orders beta and rc identifiers correctly", () => {
+  assert.equal(compareVersions("1.0.0-alpha", "1.0.0-beta"), -1);
+  assert.equal(compareVersions("1.0.0-beta.2", "1.0.0-beta.10"), -1);
+  assert.equal(compareVersions("1.0.0-rc.1", "1.0.0"), -1);
+  assert.equal(compareVersions("1.0.0", "1.0.0-rc.1"), 1);
+});
+
+test("hasUpdate handles prereleases and ignores build metadata", () => {
+  assert.equal(hasUpdate("1.0.0-beta", "1.0.0"), true);
+  assert.equal(hasUpdate("1.0.0-alpha", "1.0.0-beta"), true);
+  assert.equal(hasUpdate("1.0.0+build1", "1.0.0+build2"), false);
 });

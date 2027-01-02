@@ -184,9 +184,21 @@ export function buildTrackedSource(
       currentSource?.url?.trim().toLowerCase() === normalizedUrl.toLowerCase()
         ? currentSource.installedVersionSource
         : undefined,
+    installedVersionDetection:
+      currentSource?.url?.trim().toLowerCase() === normalizedUrl.toLowerCase()
+        ? currentSource.installedVersionDetection
+        : undefined,
+    installedVersionDetectedAt:
+      currentSource?.url?.trim().toLowerCase() === normalizedUrl.toLowerCase()
+        ? currentSource.installedVersionDetectedAt
+        : undefined,
     iconUrl:
       currentSource?.url?.trim().toLowerCase() === normalizedUrl.toLowerCase()
         ? currentSource.iconUrl
+        : undefined,
+    iconCheckedAt:
+      currentSource?.url?.trim().toLowerCase() === normalizedUrl.toLowerCase()
+        ? currentSource.iconCheckedAt
         : undefined,
   };
 }

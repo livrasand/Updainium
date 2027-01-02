@@ -52,6 +52,24 @@ struct DownloadedAsset {
 
 #[derive(serde::Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
+struct InstalledVersionDetection {
+    version: String,
+    source: String,
+    confidence: &'static str,
+}
+
+impl InstalledVersionDetection {
+    fn new(version: String, source: &'static str, confidence: &'static str) -> Self {
+        Self {
+            version,
+            source: source.to_owned(),
+            confidence,
+        }
+    }
+}
+
+#[derive(serde::Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
 struct CachedInstaller {
     file_name: String,
     path: String,
@@ -364,6 +382,8 @@ pub fn run() {
             identify_installed_app_identifier,
             identify_app_identifier_from_path,
             get_installed_app_version,
+            get_installed_app_version_details,
+            get_installed_app_cache_fingerprint,
             get_installed_package_format,
             deep_link::get_url_handler_status,
             take_check_updates_request,
@@ -1977,11 +1997,18 @@ fn macos_app_directories() -> Vec<PathBuf> {
         PathBuf::from("/Applications"),
         PathBuf::from("/System/Applications"),
         PathBuf::from("/System/Applications/Utilities"),
+        PathBuf::from("/opt"),
     ];
     if let Some(home) = std::env::var_os("HOME") {
         directories.push(PathBuf::from(home).join("Applications"));
     }
     directories
+}
+
+#[cfg(target_os = "macos")]
+fn resolve_macos_app_path(path: &Path) -> Option<PathBuf> {
+    let path = fs::canonicalize(path).ok()?;
+    (path.extension().is_some_and(|extension| extension == "app") && path.is_dir()).then_some(path)
 }
 
 #[cfg(target_os = "macos")]
@@ -1996,10 +2023,9 @@ fn identify_macos_app_identifier(
             Err(_) => continue,
         };
         for entry in entries.flatten() {
-            let path = entry.path();
-            if path.extension().is_none_or(|extension| extension != "app") || !path.is_dir() {
+            let Some(path) = resolve_macos_app_path(&entry.path()) else {
                 continue;
-            }
+            };
             let info = path
                 .join("Contents/Info.plist")
                 .to_string_lossy()
@@ -2034,10 +2060,13 @@ fn identify_macos_app_identifier(
 
 #[cfg(target_os = "macos")]
 fn read_macos_plist_value(info: &str, key: &str) -> Option<String> {
-    let output = Command::new("defaults")
-        .args(["read", info, key])
-        .output()
-        .ok()?;
+    let argv = vec![
+        "defaults".to_owned(),
+        "read".to_owned(),
+        info.to_owned(),
+        key.to_owned(),
+    ];
+    let output = crate::package_managers::run_command(&argv, Some(Duration::from_secs(1))).ok()?;
     if !output.status.success() {
         return None;
     }
@@ -2045,34 +2074,91 @@ fn read_macos_plist_value(info: &str, key: &str) -> Option<String> {
     (!value.is_empty()).then_some(value)
 }
 
+#[cfg(windows)]
+const WINDOWS_UNINSTALL_ROOTS: &[&str] = &[
+    r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
+    r"HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
+    r"HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
+];
+
+#[cfg(any(windows, test))]
+struct WindowsUninstallEntry {
+    key: String,
+    display_name: Option<String>,
+    display_version: Option<String>,
+}
+
+#[cfg(any(windows, test))]
+fn parse_windows_uninstall_entries(output: &str) -> Vec<WindowsUninstallEntry> {
+    let mut entries = Vec::new();
+    let mut current: Option<WindowsUninstallEntry> = None;
+    for line in output.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("HKEY_") {
+            if let Some(entry) = current.take() {
+                entries.push(entry);
+            }
+            current = Some(WindowsUninstallEntry {
+                key: trimmed.to_owned(),
+                display_name: None,
+                display_version: None,
+            });
+            continue;
+        }
+        let Some(entry) = current.as_mut() else {
+            continue;
+        };
+        let fields: Vec<&str> = trimmed.split_whitespace().collect();
+        if fields.len() < 3 || !fields[1].starts_with("REG_") {
+            continue;
+        }
+        let value = fields[2..].join(" ");
+        if fields[0].eq_ignore_ascii_case("DisplayName") {
+            entry.display_name = Some(value);
+        } else if fields[0].eq_ignore_ascii_case("DisplayVersion") {
+            entry.display_version = Some(value);
+        }
+    }
+    if let Some(entry) = current {
+        entries.push(entry);
+    }
+    entries
+}
+
+#[cfg(any(windows, test))]
+fn windows_entry_matches(entry: &WindowsUninstallEntry, identifier: &str) -> bool {
+    let key_name = entry.key.rsplit('\\').next().unwrap_or(&entry.key);
+    let normalized_identifier = normalized_app_name(identifier);
+    key_name.eq_ignore_ascii_case(identifier)
+        || normalized_app_name(key_name) == normalized_identifier
+        || entry
+            .display_name
+            .as_deref()
+            .is_some_and(|name| normalized_app_name(name) == normalized_identifier)
+}
+
 #[cfg(target_os = "windows")]
 fn identify_windows_app_identifier(app_name: &str) -> Result<Option<String>, String> {
-    let roots = [
-        r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
-        r"HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
-        r"HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
-    ];
     let mut identifiers = Vec::new();
-    for root in roots {
-        let output = Command::new("reg")
-            .args(["query", root, "/s", "/v", "DisplayName"])
-            .creation_flags(0x08000000)
-            .output()
-            .map_err(|error| error.to_string())?;
-        let mut key = String::new();
-        for line in String::from_utf8_lossy(&output.stdout).lines() {
-            let trimmed = line.trim();
-            if trimmed.starts_with("HKEY_") {
-                key = trimmed.to_owned();
-            } else {
-                let fields: Vec<&str> = trimmed.split_whitespace().collect();
-                if fields.len() >= 3
-                    && fields[1].starts_with("REG_")
-                    && normalized_app_name(&fields[2..].join(" ")) == app_name
-                {
-                    if let Some(identifier) = key.rsplit('\\').next() {
-                        identifiers.push(identifier.to_owned());
-                    }
+    for &root in WINDOWS_UNINSTALL_ROOTS {
+        let argv = vec![
+            "reg".to_owned(),
+            "query".to_owned(),
+            root.to_owned(),
+            "/s".to_owned(),
+        ];
+        let output = match crate::package_managers::run_command(&argv, Some(Duration::from_secs(2)))
+        {
+            Ok(output) => output,
+            Err(_) => continue,
+        };
+        if !output.status.success() {
+            continue;
+        }
+        for entry in parse_windows_uninstall_entries(&String::from_utf8_lossy(&output.stdout)) {
+            if windows_entry_matches(&entry, app_name) {
+                if let Some(identifier) = entry.key.rsplit('\\').next() {
+                    identifiers.push(identifier.to_owned());
                 }
             }
         }
@@ -2149,12 +2235,165 @@ fn identify_linux_app_identifier(app_name: &str) -> Result<Option<String>, Strin
 
 #[tauri::command]
 async fn get_installed_app_version(identifier: String) -> Result<Option<String>, String> {
+    Ok(get_installed_app_version_details(identifier)
+        .await?
+        .map(|detection| detection.version))
+}
+
+fn parse_executable_version_from_line(line: &str) -> Option<String> {
+    line.split_whitespace().find_map(|token| {
+        let token = token.trim_matches(|character: char| {
+            !character.is_ascii_alphanumeric() && !matches!(character, '.' | '-' | '+' | '_')
+        });
+        let numeric = token
+            .strip_prefix('v')
+            .or_else(|| token.strip_prefix('V'))
+            .unwrap_or(token);
+        let first = numeric.split(['.', '-', '+']).next().unwrap_or("");
+        (!first.is_empty() && first.chars().all(|character| character.is_ascii_digit()))
+            .then(|| token.to_owned())
+    })
+}
+
+fn parse_executable_version(output: &str) -> Option<String> {
+    output
+        .lines()
+        .find_map(|line| {
+            if line.to_ascii_lowercase().contains("version") {
+                parse_executable_version_from_line(line)
+            } else {
+                None
+            }
+        })
+        .or_else(|| output.lines().find_map(parse_executable_version_from_line))
+}
+
+fn parse_executable_help_version(output: &str) -> Option<String> {
+    output.lines().find_map(|line| {
+        if line.to_ascii_lowercase().contains("version") {
+            parse_executable_version_from_line(line)
+        } else {
+            None
+        }
+    })
+}
+
+fn installed_executable_version(path: &str) -> Result<Option<InstalledVersionDetection>, String> {
+    validate_executable_path_identifier(path)?;
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    for arguments in [
+        &["--version"][..],
+        &["-v"][..],
+        &["--help"][..],
+        &["version"][..],
+    ] {
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        if remaining.is_zero() {
+            break;
+        }
+        let mut argv = vec![path.to_owned()];
+        argv.extend(arguments.iter().map(|argument| (*argument).to_owned()));
+        let output = match crate::package_managers::run_command(&argv, Some(remaining)) {
+            Ok(output) => output,
+            Err(_) => continue,
+        };
+        if !output.status.success() {
+            continue;
+        }
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let version = if arguments.first() == Some(&"--help") {
+            parse_executable_help_version(&stdout)
+                .or_else(|| parse_executable_help_version(&stderr))
+        } else {
+            parse_executable_version(&stdout).or_else(|| parse_executable_version(&stderr))
+        };
+        if let Some(version) = version {
+            return Ok(Some(InstalledVersionDetection::new(
+                version,
+                "executable",
+                "medium",
+            )));
+        }
+    }
+    Ok(None)
+}
+
+fn file_cache_fingerprint(path: &Path) -> Option<String> {
+    let metadata = fs::metadata(path).ok()?;
+    let modified = metadata
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|duration| duration.as_nanos())
+        .unwrap_or_default();
+    let canonical = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    Some(format!(
+        "{}:{}:{}",
+        canonical.display(),
+        metadata.len(),
+        modified
+    ))
+}
+
+#[cfg(target_os = "macos")]
+fn installed_macos_cache_fingerprint(identifier: &str) -> Option<String> {
+    for directory in macos_app_directories() {
+        let entries = match fs::read_dir(&directory) {
+            Ok(entries) => entries,
+            Err(_) => continue,
+        };
+        for entry in entries.flatten() {
+            let Some(path) = resolve_macos_app_path(&entry.path()) else {
+                continue;
+            };
+            let info = path.join("Contents/Info.plist");
+            if read_macos_plist_value(&info.to_string_lossy(), "CFBundleIdentifier").as_deref()
+                == Some(identifier)
+            {
+                return file_cache_fingerprint(&info);
+            }
+        }
+    }
+    None
+}
+
+#[tauri::command]
+async fn get_installed_app_cache_fingerprint(
+    identifier: String,
+) -> Result<Option<String>, String> {
     validate_identifier(&identifier)?;
-    if let Some(version) = portable::installed_version(&identifier) {
-        return Ok(version);
+    if let Some(fingerprint) = portable::cache_fingerprint(&identifier) {
+        return Ok(Some(fingerprint));
     }
     if is_executable_path_identifier(&identifier) {
-        return Ok(None);
+        return Ok(file_cache_fingerprint(Path::new(identifier.trim())));
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        return Ok(installed_macos_cache_fingerprint(&identifier));
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = identifier;
+    }
+    #[allow(unreachable_code)]
+    Ok(None)
+}
+
+#[tauri::command]
+async fn get_installed_app_version_details(
+    identifier: String,
+) -> Result<Option<InstalledVersionDetection>, String> {
+    validate_identifier(&identifier)?;
+    if let Some(version) = portable::installed_version(&identifier) {
+        return Ok(
+            version.map(|version| InstalledVersionDetection::new(version, "portable", "high"))
+        );
+    }
+    if is_executable_path_identifier(&identifier) {
+        return installed_executable_version(&identifier);
     }
 
     #[cfg(target_os = "macos")]
@@ -2163,7 +2402,8 @@ async fn get_installed_app_version(identifier: String) -> Result<Option<String>,
     }
     #[cfg(target_os = "windows")]
     {
-        return installed_windows_version(&identifier);
+        return Ok(installed_windows_version(&identifier)?
+            .map(|version| InstalledVersionDetection::new(version, "windows-registry", "high")));
     }
     #[cfg(target_os = "linux")]
     {
@@ -2171,7 +2411,13 @@ async fn get_installed_app_version(identifier: String) -> Result<Option<String>,
             return Ok(None);
         }
         if host::is_flatpak() {
-            return crate::packagekit::installed_package_version(&identifier).await;
+            return crate::packagekit::installed_package_version(&identifier)
+                .await
+                .map(|version| {
+                    version.map(|version| {
+                        InstalledVersionDetection::new(version, "packagekit", "high")
+                    })
+                });
         }
         return installed_linux_version(&identifier);
     }
@@ -2457,17 +2703,16 @@ fn uninstall_linux_app(identifier: &str) -> Result<(), String> {
 }
 
 #[cfg(target_os = "macos")]
-fn installed_macos_version(identifier: &str) -> Result<Option<String>, String> {
+fn installed_macos_version(identifier: &str) -> Result<Option<InstalledVersionDetection>, String> {
     for directory in macos_app_directories() {
         let entries = match fs::read_dir(&directory) {
             Ok(entries) => entries,
             Err(_) => continue,
         };
         for entry in entries.flatten() {
-            let path = entry.path();
-            if path.extension().is_none_or(|extension| extension != "app") || !path.is_dir() {
+            let Some(path) = resolve_macos_app_path(&entry.path()) else {
                 continue;
-            }
+            };
             let info = path
                 .join("Contents/Info.plist")
                 .to_string_lossy()
@@ -2477,16 +2722,25 @@ fn installed_macos_version(identifier: &str) -> Result<Option<String>, String> {
             }
             for key in ["CFBundleShortVersionString", "CFBundleVersion"] {
                 if let Some(version) = read_macos_plist_value(&info, key) {
-                    return Ok(Some(version));
+                    return Ok(Some(InstalledVersionDetection::new(
+                        version,
+                        "macos-app-bundle",
+                        "high",
+                    )));
                 }
             }
         }
     }
 
-    let package = Command::new("pkgutil")
-        .args(["--pkg-info", identifier])
-        .output()
-        .map_err(|error| error.to_string())?;
+    let argv = vec![
+        "pkgutil".to_owned(),
+        "--pkg-info".to_owned(),
+        identifier.to_owned(),
+    ];
+    let package = match crate::package_managers::run_command(&argv, Some(Duration::from_secs(2))) {
+        Ok(output) => output,
+        Err(_) => return Ok(None),
+    };
     if package.status.success() {
         let version = String::from_utf8_lossy(&package.stdout)
             .lines()
@@ -2494,61 +2748,63 @@ fn installed_macos_version(identifier: &str) -> Result<Option<String>, String> {
             .unwrap_or("")
             .trim()
             .to_owned();
-        return Ok(Some(version).filter(|version| !version.is_empty()));
+        return Ok(Some(version)
+            .filter(|version| !version.is_empty())
+            .map(|version| InstalledVersionDetection::new(version, "macos-package", "high")));
     }
     Ok(None)
 }
 
 #[cfg(target_os = "windows")]
 fn installed_windows_version(identifier: &str) -> Result<Option<String>, String> {
-    let roots = [
-        r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
-        r"HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
-        r"HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
-    ];
-    for root in roots {
-        let key = format!(r"{root}\{identifier}");
-        let entry = match Command::new("reg")
-            .args(["query", &key])
-            .creation_flags(0x08000000)
-            .output()
+    for &root in WINDOWS_UNINSTALL_ROOTS {
+        let argv = vec![
+            "reg".to_owned(),
+            "query".to_owned(),
+            root.to_owned(),
+            "/s".to_owned(),
+        ];
+        let output = match crate::package_managers::run_command(&argv, Some(Duration::from_secs(2)))
         {
             Ok(output) => output,
             Err(_) => continue,
         };
-        if !entry.status.success() {
+        if !output.status.success() {
             continue;
         }
-        let version = match Command::new("reg")
-            .args(["query", &key, "/v", "DisplayVersion"])
-            .creation_flags(0x08000000)
-            .output()
-        {
-            Ok(output) => output,
-            Err(_) => continue,
-        };
-        let value = String::from_utf8_lossy(&version.stdout)
-            .lines()
-            .find(|line| line.contains("DisplayVersion"))
-            .and_then(|line| line.split_once("REG_SZ").map(|(_, value)| value.trim()))
-            .unwrap_or("")
-            .to_owned();
-        if !value.is_empty() {
-            return Ok(Some(value));
+        for entry in parse_windows_uninstall_entries(&String::from_utf8_lossy(&output.stdout)) {
+            if !windows_entry_matches(&entry, identifier) {
+                continue;
+            }
+            if let Some(version) = entry
+                .display_version
+                .filter(|version| !version.trim().is_empty())
+            {
+                return Ok(Some(version.trim().to_owned()));
+            }
         }
     }
     Ok(None)
 }
 
 #[cfg(target_os = "linux")]
-fn installed_linux_version(identifier: &str) -> Result<Option<String>, String> {
+fn installed_linux_version(
+    identifier: &str,
+) -> Result<Option<InstalledVersionDetection>, String> {
     if host::is_flatpak() {
         return Ok(None);
     }
     let mut package_manager_found = false;
-    let dpkg = Command::new("dpkg-query")
-        .args(["--show", "--showformat=${Version}", "--", identifier])
-        .output();
+    let dpkg = crate::package_managers::run_command(
+        &[
+            "dpkg-query".to_owned(),
+            "--show".to_owned(),
+            "--showformat=${Version}".to_owned(),
+            "--".to_owned(),
+            identifier.to_owned(),
+        ],
+        Some(Duration::from_secs(2)),
+    );
     match dpkg {
         Ok(output) => {
             package_manager_found = true;
@@ -2561,26 +2817,87 @@ fn installed_linux_version(identifier: &str) -> Result<Option<String>, String> {
                     .rsplit_once('-')
                     .map_or(version, |(v, _)| v)
                     .to_owned();
-                return Ok(Some(version));
+                return Ok(Some(InstalledVersionDetection::new(
+                    version, "dpkg", "high",
+                )));
             }
         }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error.to_string()),
+        Err(_) => {}
     }
-    let rpm = Command::new("rpm")
-        .args(["-q", "--qf", "%{VERSION}", "--", identifier])
-        .output();
+    let rpm = crate::package_managers::run_command(
+        &[
+            "rpm".to_owned(),
+            "-q".to_owned(),
+            "--qf".to_owned(),
+            "%{VERSION}".to_owned(),
+            "--".to_owned(),
+            identifier.to_owned(),
+        ],
+        Some(Duration::from_secs(2)),
+    );
     match rpm {
         Ok(output) => {
             package_manager_found = true;
             if output.status.success() {
-                return Ok(Some(
+                return Ok(Some(InstalledVersionDetection::new(
                     String::from_utf8_lossy(&output.stdout).trim().to_owned(),
-                ));
+                    "rpm",
+                    "high",
+                )));
             }
         }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error.to_string()),
+        Err(_) => {}
+    }
+    if crate::package_managers::valid_package_name(identifier) {
+        let pacman = crate::package_managers::run_command(
+            &[
+                "pacman".to_owned(),
+                "-Q".to_owned(),
+                identifier.to_owned(),
+            ],
+            Some(Duration::from_secs(2)),
+        );
+        match pacman {
+            Ok(output) => {
+                package_manager_found = true;
+                if output.status.success() {
+                    if let Some(version) = crate::package_managers::second_field_of_line(
+                        &String::from_utf8_lossy(&output.stdout),
+                        identifier,
+                    ) {
+                        return Ok(Some(InstalledVersionDetection::new(
+                            version, "pacman", "high",
+                        )));
+                    }
+                }
+            }
+            Err(_) => {}
+        }
+        let apk = crate::package_managers::run_command(
+            &[
+                "apk".to_owned(),
+                "info".to_owned(),
+                "-v".to_owned(),
+                identifier.to_owned(),
+            ],
+            Some(Duration::from_secs(2)),
+        );
+        match apk {
+            Ok(output) => {
+                package_manager_found = true;
+                if output.status.success() {
+                    if let Some(version) = crate::package_managers::version_after_name(
+                        &String::from_utf8_lossy(&output.stdout),
+                        identifier,
+                    ) {
+                        return Ok(Some(InstalledVersionDetection::new(
+                            version, "apk", "high",
+                        )));
+                    }
+                }
+            }
+            Err(_) => {}
+        }
     }
     if package_manager_found {
         Ok(None)
@@ -3299,6 +3616,116 @@ mod tests {
             format!("{:x}", hasher.finalize()),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
+    }
+
+    #[test]
+    fn parses_executable_versions() {
+        assert_eq!(
+            parse_executable_version("app 1.8.1\n"),
+            Some("1.8.1".to_owned())
+        );
+        assert_eq!(
+            parse_executable_version("app v2.0.0-beta\n"),
+            Some("v2.0.0-beta".to_owned())
+        );
+        assert_eq!(parse_executable_version("no version"), None);
+    }
+
+    #[test]
+    fn parses_executable_help_versions() {
+        assert_eq!(
+            parse_executable_help_version("Usage: app\nVersion 2.1.0\nBuild 999\n"),
+            Some("2.1.0".to_owned())
+        );
+        assert_eq!(parse_executable_help_version("Build 999\n"), None);
+        assert_eq!(
+            parse_executable_version("Build 999\nVersion 2.1.0\n"),
+            Some("2.1.0".to_owned())
+        );
+    }
+
+    #[test]
+    fn parses_windows_entries_and_matches_names() {
+        let output = r#"HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Uninstall\App
+    DisplayName    REG_SZ    My App
+    DISPLAYVERSION    REG_SZ    1.8.1
+
+HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Uninstall\Other
+    DisplayName    REG_SZ    Other App
+    DisplayVersion    REG_SZ    2.0.0
+"#;
+        let entries = parse_windows_uninstall_entries(output);
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].display_version.as_deref(), Some("1.8.1"));
+        assert!(windows_entry_matches(&entries[0], "my app"));
+        assert!(windows_entry_matches(&entries[0], "app"));
+        assert!(!windows_entry_matches(&entries[0], "other"));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_directories_include_opt() {
+        assert!(macos_app_directories().contains(&PathBuf::from("/opt")));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn resolves_macos_app_symlinks() {
+        use std::os::unix::fs::symlink;
+
+        let root =
+            std::env::temp_dir().join(format!("updainium-macos-link-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let bundle = root.join("Real.app");
+        fs::create_dir_all(&bundle).unwrap();
+        let link = root.join("Link");
+        symlink(&bundle, &link).unwrap();
+        let resolved = resolve_macos_app_path(&link).unwrap();
+        assert_eq!(resolved, fs::canonicalize(&bundle).unwrap());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn detects_executable_version_with_version_flag() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let path = std::env::temp_dir().join(format!(
+            "updainium-executable-version-{}",
+            std::process::id()
+        ));
+        fs::write(&path, "#!/bin/sh\necho 'app 1.8.1'\n").unwrap();
+        let mut permissions = fs::metadata(&path).unwrap().permissions();
+        permissions.set_mode(0o755);
+        fs::set_permissions(&path, permissions).unwrap();
+        let result = installed_executable_version(path.to_str().unwrap());
+        let _ = fs::remove_file(&path);
+        let detection = result.unwrap().unwrap();
+        assert_eq!(detection.version, "1.8.1");
+        assert_eq!(detection.source, "executable");
+        assert_eq!(detection.confidence, "medium");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn detects_executable_version_from_help_stderr() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let path =
+            std::env::temp_dir().join(format!("updainium-executable-help-{}", std::process::id()));
+        fs::write(
+            &path,
+            "#!/bin/sh\nif [ \"$1\" = \"--help\" ]; then\n  echo 'Version 2.1.0' >&2\n  exit 0\nfi\nexit 1\n",
+        )
+        .unwrap();
+        let mut permissions = fs::metadata(&path).unwrap().permissions();
+        permissions.set_mode(0o755);
+        fs::set_permissions(&path, permissions).unwrap();
+        let result = installed_executable_version(path.to_str().unwrap());
+        let _ = fs::remove_file(&path);
+        let detection = result.unwrap().unwrap();
+        assert_eq!(detection.version, "2.1.0");
+        assert_eq!(detection.source, "executable");
     }
 
     #[test]

@@ -16,10 +16,30 @@ import type { Release } from "./providers/types";
 import { getUpdateChannel } from "./updateChannels.ts";
 import { t } from "./i18n.ts";
 
+export const DEFAULT_ICON_CACHE_MS = 3_600_000;
+
+export function iconCacheDurationMs(value: unknown): number {
+  if (value === undefined || value === null || value === "") return DEFAULT_ICON_CACHE_MS;
+  const seconds = Number(value);
+  return Number.isFinite(seconds) ? Math.max(0, seconds) * 1000 : DEFAULT_ICON_CACHE_MS;
+}
+
+export function shouldRefreshSourceIcon(
+  source: Pick<TrackedSource, "iconUrl" | "iconCheckedAt">,
+  nowMs: number,
+  cacheTtlMs = DEFAULT_ICON_CACHE_MS,
+): boolean {
+  if (cacheTtlMs <= 0 || !source.iconCheckedAt) return true;
+  const checkedAt = Date.parse(source.iconCheckedAt);
+  return !Number.isFinite(checkedAt) || nowMs - checkedAt >= cacheTtlMs;
+}
+
 export type ReleaseCheckDependencies = {
   fetchReleaseMetadata: (apiUrls: string[]) => Promise<unknown>;
   fetchRepositoryIcon?: (apiUrl: string) => Promise<string | null | undefined>;
   now?: () => string;
+  nowMs?: () => number;
+  iconCacheTtlMs?: number;
 };
 
 export type ReleaseCheckResult = {
@@ -200,10 +220,19 @@ export async function checkSourceFlow(
   try {
     const { provider, reference } = resolveProvider(source.url);
     let iconUrl = source.iconUrl;
-    if (!iconUrl && dependencies.fetchRepositoryIcon) {
+    let iconCheckedAt = source.iconCheckedAt;
+    if (
+      dependencies.fetchRepositoryIcon &&
+      shouldRefreshSourceIcon(
+        source,
+        dependencies.nowMs?.() ?? Date.now(),
+        dependencies.iconCacheTtlMs ?? DEFAULT_ICON_CACHE_MS,
+      )
+    ) {
       try {
         const fetchedIcon = await dependencies.fetchRepositoryIcon(provider.repoApiUrl(reference));
-        iconUrl = fetchedIcon ? fetchedIcon : undefined;
+        iconUrl = fetchedIcon || source.iconUrl;
+        iconCheckedAt = now();
       } catch {
       }
     }
@@ -279,6 +308,7 @@ export async function checkSourceFlow(
       checkedAt: now(),
       error: "",
       iconUrl: iconUrl ?? source.iconUrl,
+      iconCheckedAt,
       downloadPath: sameAsset ? source.downloadPath : undefined,
       downloadedSha256: sameAsset ? source.downloadedSha256 : undefined,
       hashVerified: sameAsset ? source.hashVerified : undefined,
