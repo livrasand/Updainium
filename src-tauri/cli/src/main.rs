@@ -64,6 +64,7 @@ fn run(cli: &Cli) -> Result<(), ErrorBody> {
         Command::Check { identifier } => commands::check(cli, identifier.as_deref())?,
         Command::Review => commands::review(cli)?,
         Command::Status => commands::status(cli)?,
+        Command::CacheClear => commands::cache_clear(cli)?,
         Command::ProfileList => profiles_cli::list_profiles(cli)?,
         Command::ProfileCurrent => profiles_cli::get_current_profile(cli)?,
         Command::ProfileInfo { name } => profiles_cli::get_profile_info(cli, name)?,

@@ -18,6 +18,7 @@ pub enum Command {
     },
     Review,
     Status,
+    CacheClear,
     ProfileList,
     ProfileCurrent,
     ProfileInfo {
@@ -211,6 +212,12 @@ impl Cli {
                     ));
                 }
                 Command::Status
+            }
+            Some("cache") => {
+                if rest.len() != 1 || rest[0] != "clear" {
+                    return Err(UsageError::new("Usage: upd cache clear"));
+                }
+                Command::CacheClear
             }
             Some("profile") => {
                 if rest.is_empty() {
@@ -460,7 +467,9 @@ COMMANDS:
     check [<id-or-url>]       Check one application, or every enabled application,
                               for updates. Uses the network.
     review                    List applications with an update available.
-    status                    Show instance status.
+    status                    Show instance status. Use --verbose for detection details.
+    cache clear               Clear the installed-version detection cache.
+                              Requires a running Updainium instance.
 
 FLAGS:
     --json                    Machine-readable JSON output (contract envelope).
@@ -554,6 +563,14 @@ mod tests {
                 identifier: Some("https://github.com/owner/repo".to_string())
             }
         );
+    }
+
+    #[test]
+    fn parses_cache_clear() {
+        let cli = parse(&["cache", "clear"]).expect("parses");
+        assert_eq!(cli.command, Command::CacheClear);
+        assert!(parse(&["cache"]).is_err());
+        assert!(parse(&["cache", "other"]).is_err());
     }
 
     #[test]

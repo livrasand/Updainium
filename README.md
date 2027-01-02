@@ -123,13 +123,32 @@ to the running instance over a local, user-only IPC channel and can also read
 the local catalog without opening the app.
 
 ```sh
-upd add https://github.com/owner/repo   # opens Updainium for confirmation
-upd list [--filter update=available]    # tracked applications
-upd search <query>                      # search the local catalog
-upd check [<id-or-url>]                 # check for updates (uses the network)
-upd review                              # applications with an update available
-upd status                              # instance status
+upd add <repository-url> [--profile <name>]  # opens Updainium for confirmation
+upd list [--filter <k=v,...>] [--page <n>] [--page-size <n>] [--profile <name>]
+upd search <query> [--page <n>] [--page-size <n>]
+upd check [<id-or-url>] [--verbose]           # check for updates (uses the network)
+upd review                                    # applications with an update available
+upd status [--verbose]                        # instance and detection details
+upd cache clear                               # clear detection cache; instance required
+
+upd profile list
+upd profile current
+upd profile info <name>
+upd profile switch <name>
+upd profile create <name> <workflow|platform> [subtype]
+upd profile rename <old-name> <new-name>
+upd profile delete <name>
+upd profile export <name>
+upd profile import <file-path>
 ```
+
+Global flags are `--json`, `--quiet`, `--verbose`, `--timeout <seconds>`,
+`--no-launch`, `--version` and `--help`. List filters are
+`update=available|none`, `channel=stable|pre-release`, and
+`state=enabled|disabled|favorite|discontinued`.
+
+`upd status --verbose` and a single `upd check <id-or-url>` also show the
+installed-version source, confidence and last detection time when available.
 
 Add `--json` on any command for machine-readable output that follows the
 [integration contract](./docs/integration/contract.md). To build launchers or

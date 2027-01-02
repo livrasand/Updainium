@@ -33,6 +33,25 @@
     "distribution": {
       "type": "string",
       "enum": ["installed", "portable"]
+    },
+    "detections": {
+      "type": "array",
+      "description": "Installed-version detection details for verbose status output.",
+      "items": {
+        "type": "object",
+        "required": ["id", "repo"],
+        "properties": {
+          "id": { "type": "string" },
+          "repo": { "type": "string" },
+          "source": { "type": ["string", "null"] },
+          "confidence": { "type": ["string", "null"] },
+          "detectedAt": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": true
+      }
     }
   },
   "additionalProperties": true

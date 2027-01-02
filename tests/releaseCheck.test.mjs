@@ -44,6 +44,39 @@ test("checkSourceFlow updates a tracked source when a matching release exists", 
   assert.equal(result.source.checkedAt, "2026-11-17T00:00:00.000Z");
 });
 
+test("checkSourceFlow caches the icon URL and refreshes it after one hour", async () => {
+  let nowMs = Date.parse("2026-11-17T00:00:00.000Z");
+  let iconCalls = 0;
+  const releasePayload = {
+    tag_name: "v1.0.0",
+    assets: [{ name: "tool-linux-x86_64", browser_download_url: "https://host/tool" }],
+  };
+  const dependencies = {
+    fetchReleaseMetadata: async () => releasePayload,
+    fetchRepositoryIcon: async () => {
+      iconCalls += 1;
+      return `https://icon/${iconCalls}`;
+    },
+    now: () => new Date(nowMs).toISOString(),
+    nowMs: () => nowMs,
+    iconCacheTtlMs: 3600000,
+  };
+  const cachedSource = {
+    ...source,
+    iconUrl: "https://icon/old",
+    iconCheckedAt: new Date(nowMs - 1000).toISOString(),
+  };
+  const cached = await checkSourceFlow(cachedSource, platform, dependencies);
+  assert.equal(iconCalls, 0);
+  assert.equal(cached.source.iconUrl, "https://icon/old");
+
+  nowMs += 3600001;
+  const refreshed = await checkSourceFlow(cached.source, platform, dependencies);
+  assert.equal(iconCalls, 1);
+  assert.equal(refreshed.source.iconUrl, "https://icon/1");
+  assert.equal(refreshed.source.iconCheckedAt, new Date(nowMs).toISOString());
+});
+
 test("checkSourceFlow records a useful error when no compatible asset exists", async () => {
   const releasePayload = {
     tag_name: "v1.2.3",

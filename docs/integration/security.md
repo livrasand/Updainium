@@ -49,7 +49,7 @@ implemented).
 | Token guessing or brute force | 256 bits of CSPRNG output, rotated per session; failures are answered without rate-limit side channels worth exploiting. |
 | Malformed or hostile request bodies | The pipeline is size-limited (2 MiB, same as deep links) and every line is parsed as JSON before dispatch; anything invalid gets `USAGE_ERROR` and the connection ends after one response. |
 | Symlink or pre-bind attacks on the socket path | The server removes a stale socket before binding, creates the parent directory itself and tightens its mode; the token file is written (not appended) with `0600`. On Unix a non-empty stale socket left by a foreign process is replaced. |
-| Unattended installs or updates through IPC | Impossible by construction: the only mutating command is `add`, which merely queues the GUI's add-app flow. See [the confirmation boundary](contract.md#the-confirmation-boundary). |
+| Unattended installs or updates through IPC | Impossible by construction: the only catalog-mutating command is `add`, which merely queues the GUI's add-app flow. `cache_clear` only clears the in-memory detection cache. See [the confirmation boundary](contract.md#the-confirmation-boundary). |
 | Privilege escalation | The channel performs no filesystem paths, shell commands or URL schemes supplied by the peer beyond validating `add` URLs as http(s); nothing runs with elevated rights. |
 
 ## Fallback behaviour
@@ -63,6 +63,8 @@ implemented).
 - **Mutating commands** (`add`, `check`) launch the instance through the
   `updainium://open` deep link when it is not running (disable with
   `--no-launch`), then wait for the socket and the token file to appear.
+- `cache_clear` requires a running instance and never launches one. It only
+  clears the installed-version detection cache.
 - If the token file exists but is unreadable to the caller, or the instance
   never publishes one, clients get `IPC_FORBIDDEN` (exit code `6`) instead of
   hanging. If the channel is otherwise unusable (permissions, socket missing,

@@ -24,6 +24,7 @@ fn print_human(envelope: &Envelope, verbose: bool) {
     match envelope.kind.as_str() {
         "list.v1" => print_list(envelope, verbose),
         "status.v1" => print_status(envelope, verbose),
+        "cache.v1" => println!("Detection cache cleared."),
         "ack.v1" => println!("Queued. Updainium is waiting for your confirmation."),
         _ => println!(
             "{}",
@@ -86,6 +87,18 @@ fn format_app(app: &App, verbose: bool) -> String {
     }
     if verbose {
         line.push_str(&format!("  id={}", app.id));
+        if let Some(source) = &app.installed_version_source {
+            line.push_str(&format!("  version-source={source}"));
+        }
+        if let Some(source) = &app.installed_version_detection_source {
+            line.push_str(&format!("  detection-source={source}"));
+        }
+        if let Some(confidence) = &app.installed_version_detection_confidence {
+            line.push_str(&format!("  confidence={confidence}"));
+        }
+        if let Some(detected_at) = &app.installed_version_detected_at {
+            line.push_str(&format!("  detected-at={detected_at}"));
+        }
     }
     line
 }
@@ -98,6 +111,9 @@ fn print_status(envelope: &Envelope, verbose: bool) {
         .unwrap_or(false);
     if !instance {
         println!("Updainium is not running.");
+        if verbose {
+            print_detection_details(data);
+        }
         return;
     }
     if let Some(version) = data.get("appVersion").and_then(|value| value.as_str()) {
@@ -122,5 +138,71 @@ fn print_status(envelope: &Envelope, verbose: bool) {
         if let Some(distribution) = data.get("distribution").and_then(|value| value.as_str()) {
             println!("Distribution: {distribution}");
         }
+        print_detection_details(data);
+    }
+}
+
+fn print_detection_details(data: &serde_json::Value) {
+    let Some(detections) = data.get("detections").and_then(|value| value.as_array()) else {
+        return;
+    };
+    if detections.is_empty() {
+        println!("No detection details.");
+        return;
+    }
+    println!("Detection details:");
+    for detection in detections {
+        let repo = detection
+            .get("repo")
+            .and_then(|value| value.as_str())
+            .unwrap_or("unknown");
+        let source = detection
+            .get("source")
+            .and_then(|value| value.as_str())
+            .unwrap_or("unknown");
+        let mut line = format!("  {repo}  source={source}");
+        if let Some(confidence) = detection.get("confidence").and_then(|value| value.as_str()) {
+            line.push_str(&format!("  confidence={confidence}"));
+        }
+        if let Some(detected_at) = detection.get("detectedAt").and_then(|value| value.as_str()) {
+            line.push_str(&format!("  detected-at={detected_at}"));
+        }
+        println!("{line}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn verbose_app_includes_detection_details() {
+        let app: App = serde_json::from_value(serde_json::json!({
+            "id": "app-1",
+            "repo": "owner/app",
+            "url": "https://github.com/owner/app",
+            "provider": "github",
+            "latestVersion": "2.0.0",
+            "installedVersion": "1.0.0",
+            "installedVersionSource": "detected",
+            "installedVersionDetectionSource": "homebrew",
+            "installedVersionDetectionConfidence": "high",
+            "installedVersionDetectedAt": "2026-01-02T03:04:05Z",
+            "updateAvailable": true,
+            "updateChannel": "stable",
+            "releaseDate": null,
+            "checkedAt": null,
+            "checkFailed": false,
+            "disabled": false,
+            "favorite": false,
+            "discontinued": false,
+            "assetName": null
+        }))
+        .expect("app JSON");
+        let line = format_app(&app, true);
+        assert!(line.contains("version-source=detected"));
+        assert!(line.contains("detection-source=homebrew"));
+        assert!(line.contains("confidence=high"));
+        assert!(line.contains("detected-at=2026-01-02T03:04:05Z"));
     }
 }

@@ -1,6 +1,14 @@
 import { isPortableAsset, type Architecture, type AssetPatternMode } from "./assets.ts";
 import type { UpdateSource } from "./packageManagers/types.ts";
 
+export type InstalledVersionConfidence = "high" | "medium" | "low";
+
+export type InstalledVersionDetectionMetadata = {
+  source: string;
+  confidence: InstalledVersionConfidence;
+  detectedAt?: string;
+};
+
 export type TrackedSource = {
   id: string;
   repo: string;
@@ -24,6 +32,7 @@ export type TrackedSource = {
   checkedAt: string;
   error: string;
   iconUrl?: string;
+  iconCheckedAt?: string;
   tags?: string[];
   downloadPath?: string;
   installedPath?: string;
@@ -35,6 +44,8 @@ export type TrackedSource = {
   signatureIdentity?: string;
   lastKnownInstalledVersion?: string;
   installedVersionSource?: "detected" | "manual";
+  installedVersionDetection?: InstalledVersionDetectionMetadata;
+  installedVersionDetectedAt?: string;
   updateChannel?: "stable" | "pre-release";
   skippedVersion?: string;
   ignoredUntil?: string;
@@ -168,6 +179,18 @@ export function isMajorVersionChange(
   return (latest[0] ?? 0) > (installed[0] ?? 0);
 }
 
+function isInstalledVersionDetectionMetadata(value: unknown): boolean {
+  if (typeof value !== "object" || value === null) return false;
+  const detection = value as Record<string, unknown>;
+  return (
+    typeof detection.source === "string" &&
+    (detection.confidence === "high" ||
+      detection.confidence === "medium" ||
+      detection.confidence === "low") &&
+    (detection.detectedAt === undefined || typeof detection.detectedAt === "string")
+  );
+}
+
 export function isValidTrackedSource(value: unknown): value is TrackedSource {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
   const source = value as Record<string, unknown>;
@@ -204,6 +227,10 @@ export function isValidTrackedSource(value: unknown): value is TrackedSource {
     (source.installedVersionSource === undefined ||
       source.installedVersionSource === "detected" ||
       source.installedVersionSource === "manual") &&
+    (source.installedVersionDetection === undefined ||
+      isInstalledVersionDetectionMetadata(source.installedVersionDetection)) &&
+    (source.installedVersionDetectedAt === undefined ||
+      typeof source.installedVersionDetectedAt === "string") &&
     (source.sha256 === undefined || typeof source.sha256 === "string") &&
     (source.downloadedSha256 === undefined || typeof source.downloadedSha256 === "string") &&
     (source.hashVerified === undefined || typeof source.hashVerified === "boolean") &&
@@ -213,6 +240,7 @@ export function isValidTrackedSource(value: unknown): value is TrackedSource {
       ["valid", "invalid", "unavailable"].includes(String(source.signatureStatus))) &&
     (source.signatureIdentity === undefined || typeof source.signatureIdentity === "string") &&
     (source.iconUrl === undefined || typeof source.iconUrl === "string") &&
+    (source.iconCheckedAt === undefined || typeof source.iconCheckedAt === "string") &&
     (source.installedPath === undefined || typeof source.installedPath === "string") &&
     (source.updateChannel === undefined ||
       source.updateChannel === "stable" ||

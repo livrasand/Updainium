@@ -37,6 +37,23 @@
       "type": ["string", "null"],
       "description": "Detected or manually set installed version."
     },
+    "installedVersionSource": {
+      "type": ["string", "null"],
+      "description": "How the installed version was set: detected or manual."
+    },
+    "installedVersionDetectionSource": {
+      "type": ["string", "null"],
+      "description": "Source used for automatic detection, such as homebrew or macos-app-bundle."
+    },
+    "installedVersionDetectionConfidence": {
+      "type": ["string", "null"],
+      "description": "Confidence of the automatic detection: high, medium or low."
+    },
+    "installedVersionDetectedAt": {
+      "type": ["string", "null"],
+      "description": "Last automatic detection time, RFC 3339 UTC.",
+      "format": "date-time"
+    },
     "updateAvailable": {
       "type": "boolean",
       "description": "Computed with the same rules as the GUI, including channel rules."

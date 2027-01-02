@@ -64,7 +64,7 @@ Global flags, valid for every command:
 | --- | --- | --- |
 | `--json` | boolean | Machine-readable output (default for `--json`-oriented tools). Human-readable output is the default on a terminal. |
 | `--quiet` | boolean | Suppress non-essential output; the exit code carries the result. |
-| `--verbose` | boolean | Show extra detail such as application ids. |
+| `--verbose` | boolean | Show extra detail such as application ids and installed-version detection details. |
 | `--timeout <seconds>` | integer (1–3600, default 10) | How long to wait for the running instance before failing with `TIMEOUT`. Batch `check` runs over large catalogs need a larger value. |
 | `--no-launch` | boolean | Never start the Updainium instance; fail with `INSTANCE_NOT_RUNNING` instead. |
 | `--help`, `-h` | boolean | Print usage. Exit code `0`. |
@@ -90,6 +90,7 @@ both installed and portable distributions (issue #240).
 | `check` | `upd check [<id-or-url>]` | Yes | No | Check metadata only | `updainium://refresh[?id=...]` |
 | `review` | `upd review` | No | No | No | — |
 | `status` | `upd status` | No | No | No | — |
+| `cache clear` | `upd cache clear` | No | No | No (cache only) | — |
 
 Classification rules:
 
@@ -97,6 +98,8 @@ Classification rules:
   the GUI (beyond what `--no-launch` forbids) and never make network requests.
 - `add` and `check` interact with the running instance; if it is not running,
   the CLI starts it unless `--no-launch` is given.
+- `cache clear` requires an already running instance and clears only the
+  installed-version detection cache.
 - There is deliberately **no** `install`, `update` or `remove` command. Those
   operations exist only inside the GUI (see
   [The confirmation boundary](#the-confirmation-boundary)).
@@ -161,7 +164,8 @@ network requests to the configured forges and updates the check metadata
 downloads, installs or modifies anything else.
 
 Response `kind`: `list.v1` containing the checked applications with their
-post-check state.
+post-check state. Checking one app includes detection details in human output;
+`--verbose` includes them for batch checks too.
 
 ### `review`
 
@@ -184,7 +188,21 @@ upd status
 Reports whether the instance is reachable and its versions. No network access
 beyond the local IPC handshake.
 
-Response `kind`: `status.v1`.
+Response `kind`: `status.v1`. With `--verbose`, the response can include a
+`detections` array with the installed-version source, confidence and detection
+time for each tracked application.
+
+### `cache clear`
+
+```
+upd cache clear
+```
+
+Clears the installed-version detection cache in the running Updainium instance.
+It does not download, install or update applications. The instance must already
+be running; this command does not launch it.
+
+Response `kind`: `cache.v1` with `data.cleared` set to `true`.
 
 ## The JSON envelope
 
@@ -231,7 +249,8 @@ Conventions:
   "contractVersion": "1.0",
   "catalogSize": 42,
   "pendingUpdates": 3,
-  "distribution": "installed"
+  "distribution": "installed",
+  "detections": []
 }
 ```
 
@@ -242,6 +261,8 @@ Conventions:
 - `distribution` is `installed` or `portable`. Discovery of a running
   instance across distributions follows
   [The local IPC transport](#the-local-ipc-transport).
+- `detections` is optional. Each item contains `id`, `repo`, `source`,
+  `confidence` and `detectedAt`; null means that the value is not available.
 
 ### `app` object
 
@@ -257,6 +278,10 @@ of the contract:
   "provider": "github",
   "latestVersion": "2.1.0",
   "installedVersion": "2.0.1",
+  "installedVersionSource": "detected",
+  "installedVersionDetectionSource": "homebrew",
+  "installedVersionDetectionConfidence": "high",
+  "installedVersionDetectedAt": "2026-07-14T08:00:00Z",
   "updateAvailable": true,
   "updateChannel": "stable",
   "releaseDate": "2026-07-01T18:04:00Z",
@@ -277,6 +302,10 @@ of the contract:
 | `provider` | string | Provider id: `github`, `gitlab`, `gitea` or a plugin provider id. |
 | `latestVersion` | string \| null | Latest release version seen at the last check. |
 | `installedVersion` | string \| null | Detected or manually set installed version. |
+| `installedVersionSource` | string \| null | `detected` or `manual`, when known. |
+| `installedVersionDetectionSource` | string \| null | Automatic detection source, such as `homebrew` or `macos-app-bundle`. |
+| `installedVersionDetectionConfidence` | string \| null | `high`, `medium` or `low` confidence. |
+| `installedVersionDetectedAt` | string \| null | Last automatic detection time, RFC 3339 UTC. |
 | `updateAvailable` | boolean | Computed with the same rules as the GUI (`hasUpdate` in `src/lib/versionComparison.ts`, including channel rules). |
 | `updateChannel` | string | `stable` or `pre-release`. |
 | `releaseDate` | string \| null | Publication date of the latest release. |
@@ -522,6 +551,7 @@ in [`schemas/`](./schemas/):
 | `app.schema.json` | The `app` object. |
 | `list.schema.json` | `list.v1` (used by `list`, `search`, `check` and `review`). |
 | `ack.schema.json` | `ack.v1`. |
+| `cache.schema.json` | `cache.v1`. |
 
 The schemas allow additional properties everywhere: they assert the shape of
 known fields, never the absence of future ones.

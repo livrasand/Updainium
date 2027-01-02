@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://updainium.dev/schemas/v1/cache.schema.json",
+  "title": "Updainium cache response (cache.v1)",
+  "description": "Data payload of the cache clear command.",
+  "type": "object",
+  "required": ["cleared"],
+  "properties": {
+    "cleared": {
+      "type": "boolean",
+      "description": "Whether the installed-version detection cache was cleared."
+    }
+  },
+  "additionalProperties": true
+}

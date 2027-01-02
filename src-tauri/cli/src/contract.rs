@@ -169,6 +169,14 @@ pub struct App {
     pub latest_version: Option<String>,
     #[serde(rename = "installedVersion")]
     pub installed_version: Option<String>,
+    #[serde(default)]
+    pub installed_version_source: Option<String>,
+    #[serde(default)]
+    pub installed_version_detection_source: Option<String>,
+    #[serde(default)]
+    pub installed_version_detection_confidence: Option<String>,
+    #[serde(default)]
+    pub installed_version_detected_at: Option<String>,
     #[serde(rename = "updateAvailable")]
     pub update_available: bool,
     #[serde(rename = "updateChannel")]
@@ -291,6 +299,10 @@ mod tests {
             provider: "github".into(),
             latest_version: Some("2.1.0".into()),
             installed_version: Some("2.0.1".into()),
+            installed_version_source: Some("detected".into()),
+            installed_version_detection_source: Some("homebrew".into()),
+            installed_version_detection_confidence: Some("high".into()),
+            installed_version_detected_at: Some("2026-01-02T03:04:05Z".into()),
             update_available: true,
             update_channel: "stable".into(),
             release_date: None,
@@ -303,6 +315,10 @@ mod tests {
         };
         let text = serde_json::to_string(&app).expect("serializes");
         assert!(text.contains("\"latestVersion\":\"2.1.0\""));
+        assert!(text.contains("\"installedVersionSource\":\"detected\""));
+        assert!(text.contains("\"installedVersionDetectionSource\":\"homebrew\""));
+        assert!(text.contains("\"installedVersionDetectionConfidence\":\"high\""));
+        assert!(text.contains("\"installedVersionDetectedAt\":\"2026-01-02T03:04:05Z\""));
         assert!(text.contains("\"updateAvailable\":true"));
         assert!(text.contains("\"assetName\":null"));
     }

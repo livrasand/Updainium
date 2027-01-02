@@ -21,7 +21,7 @@ fn argv(parts: &[&str]) -> Vec<String> {
     parts.iter().map(|part| part.to_string()).collect()
 }
 
-fn valid_package_name(name: &str) -> bool {
+pub(crate) fn valid_package_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 128
         && !name.starts_with('-')
@@ -123,7 +123,7 @@ fn validated_spec(manager: &str, package: &str) -> Result<Spec, String> {
     spec(manager, package)
 }
 
-fn second_field_of_line(output: &str, name: &str) -> Option<String> {
+pub(crate) fn second_field_of_line(output: &str, name: &str) -> Option<String> {
     output.lines().find_map(|line| {
         let fields: Vec<&str> = line.split_whitespace().collect();
         if fields.first() == Some(&name) {
@@ -150,7 +150,7 @@ fn first_token_of_output(output: &str, _name: &str) -> Option<String> {
         .map(|token| token.to_string())
 }
 
-fn version_after_name(output: &str, name: &str) -> Option<String> {
+pub(crate) fn version_after_name(output: &str, name: &str) -> Option<String> {
     let prefix = format!("{name}-");
     output.lines().find_map(|line| {
         line.trim()
@@ -222,7 +222,7 @@ fn elevated_argv(argv: &[String]) -> Vec<String> {
     }
 }
 
-fn run_command(argv: &[String], timeout: Option<Duration>) -> Result<Output, String> {
+pub(crate) fn run_command(argv: &[String], timeout: Option<Duration>) -> Result<Output, String> {
     let mut command = Command::new(&argv[0]);
     command.args(&argv[1..]);
     #[cfg(windows)]

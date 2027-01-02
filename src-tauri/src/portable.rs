@@ -476,6 +476,37 @@ pub(crate) fn installed_version(identifier: &str) -> Option<Option<String>> {
     None
 }
 
+pub(crate) fn cache_fingerprint(identifier: &str) -> Option<String> {
+    let path = Path::new(identifier.trim());
+    if !path.is_absolute() {
+        return None;
+    }
+    let mut current = Some(path);
+    for _ in 0..6 {
+        let Some(directory) = current else {
+            break;
+        };
+        let metadata_path = directory.join(METADATA_FILE);
+        if metadata_path.is_file() {
+            let metadata = fs::metadata(&metadata_path).ok()?;
+            let modified = metadata
+                .modified()
+                .ok()
+                .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|duration| duration.as_nanos())
+                .unwrap_or_default();
+            return Some(format!(
+                "{}:{}:{}",
+                metadata_path.display(),
+                metadata.len(),
+                modified
+            ));
+        }
+        current = directory.parent();
+    }
+    None
+}
+
 pub(crate) fn uninstall_directory(directory: &str) -> Result<(), String> {
     let path = Path::new(directory.trim());
     if !path.is_absolute() || !path.is_dir() {
@@ -696,6 +727,18 @@ mod tests {
             assert!(safe_relative_path(path).is_err(), "{path}");
         }
         assert_eq!(safe_relative_path("bin/app.exe").unwrap(), PathBuf::from("bin/app.exe"));
+    }
+
+    #[test]
+    fn cache_fingerprint_changes_with_portable_metadata() {
+        let root = temp_dir("portable-cache");
+        let metadata = root.join(METADATA_FILE);
+        fs::write(&metadata, b"{}").unwrap();
+        let first = cache_fingerprint(root.to_str().unwrap()).unwrap();
+        fs::write(&metadata, b"{ \"version\": \"1.0.0\" }").unwrap();
+        let second = cache_fingerprint(root.to_str().unwrap()).unwrap();
+        assert_ne!(first, second);
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
